@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: nexus-search
+  profiles:
+    active: local
+  servlet:
+    multipart:
+      max-file-size: 10MB
+  session:
+    timeout: 7d
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    default-property-inclusion: non_null
+
+server:
+  port: 8101
+  servlet:
+    context-path: /api
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      logic-delete-field: isDelete
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+logging:
+  level:
+    root: info
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized

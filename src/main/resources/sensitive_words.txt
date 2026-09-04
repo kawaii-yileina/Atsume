@@ -1,0 +1,7 @@
+# NexusSearch 敏感词库（每行一词，# 开头为注释，可热更新后调用 /datasource/reload/words）
+示例敏感词1
+示例敏感词2
+赌博
+诈骗
+毒品
+代开发票

@@ -1,0 +1,43 @@
+package com.elaina.search.datasource;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.elaina.search.model.entity.User;
+import com.elaina.search.model.vo.UserVO;
+import com.elaina.search.service.UserService;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+/**
+ * 用户数据源（适配器模式）
+ * <p>适配动机：用户存储在 MySQL（未入 ES），检索走 QueryWrapper 模糊匹配，
+ * 与统一搜索接口异构，由本类适配。普通访客只能搜到脱敏后的用户信息（VO 出参保证）。</p>
+ *
+ * @author elaina
+ */
+@Component
+@Slf4j
+@RequiredArgsConstructor
+public class UserDataSource implements TypedDataSource<UserVO> {
+
+    private final UserService userService;
+
+    @Override
+    public String getType() {
+        return "user";
+    }
+
+    @Override
+    public IPage<UserVO> doSearch(String searchText, long pageNum, long pageSize) {
+        // 复用用户域的受控查询：queryRequest=null 的登录上下文，按普通访客权限约束查询条件
+        com.elaina.search.model.dto.user.UserQueryRequest queryRequest =
+                new com.elaina.search.model.dto.user.UserQueryRequest();
+        queryRequest.setUserName(searchText);
+        queryRequest.setCurrent(pageNum);
+        queryRequest.setPageSize(pageSize);
+        IPage<User> userPage = userService.pageUsers(queryRequest, null);
+        return userService.getUserVOPage(userPage);
+    }
+}

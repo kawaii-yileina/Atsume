@@ -1,0 +1,109 @@
+package com.elaina.search.model.dto.post;
+
+import java.io.Serializable;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.json.JSONUtil;
+import com.elaina.search.model.entity.Post;
+import com.elaina.search.model.enums.SearchTypeEnum;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.elasticsearch.annotations.DateFormat;
+import org.springframework.data.elasticsearch.annotations.Document;
+import org.springframework.data.elasticsearch.annotations.Field;
+import org.springframework.data.elasticsearch.annotations.FieldType;
+import org.springframework.data.elasticsearch.annotations.Setting;
+
+/**
+ * 帖子 ES 文档模型
+ * <p>三种同步方式（双写 / 定时增量 / Logstash）写入的文档结构必须与本项目录保持同构，
+ * 避免不同来源数据互相覆盖时出现字段缺失。</p>
+ *
+ * @author elaina
+ */
+@Document(indexName = "post_info")
+@Setting(shards = 1, replicas = 0)
+@JsonIgnoreProperties(ignoreUnknown = true)
+@Data
+public class PostEsDTO implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    /**
+     * 文档主键，与 MySQL post.id 一致，保证 upsert 幂等
+     */
+    @Id
+    private Long id;
+
+    /**
+     * 标题（ik 分词）
+     */
+    @Field(type = FieldType.Text, analyzer = "ik_max_word", searchAnalyzer = "ik_smart")
+    private String title;
+
+    /**
+     * 正文（ik 分词）
+     */
+    @Field(type = FieldType.Text, analyzer = "ik_max_word", searchAnalyzer = "ik_smart")
+    private String content;
+
+    /**
+     * 标签（keyword 精确匹配）
+     */
+    @Field(type = FieldType.Keyword)
+    private List<String> tags;
+
+    @Field(type = FieldType.Long)
+    private Long userId;
+
+    @Field(type = FieldType.Long)
+    private Long thumbCount;
+
+    @Field(type = FieldType.Long)
+    private Long favourCount;
+
+    /**
+     * Jackson 序列化 LocalDateTime 需要显式格式，与索引 mapping 的 date 格式对应
+     */
+    @Field(type = FieldType.Date, format = DateFormat.date_time)
+    @JsonProperty("createTime")
+    private LocalDateTime createTime;
+
+    @Field(type = FieldType.Date, format = DateFormat.date_time)
+    @JsonProperty("updateTime")
+    private LocalDateTime updateTime;
+
+    /**
+     * 逻辑删除标记（同步删除态到 ES，检索时过滤）
+     */
+    @Field(type = FieldType.Integer)
+    private Integer isDelete;
+
+    /**
+     * 实体转 ES 文档
+     */
+    public static PostEsDTO objToDto(Post post) {
+        if (post == null) {
+            return null;
+        }
+        PostEsDTO dto = new PostEsDTO();
+        BeanUtil.copyProperties(post, dto);
+        dto.setTags(SearchTypeEnum.fromJsonTags(post.getTags()));
+        return dto;
+    }
+
+    /**
+     * ES 文档转实体（回填 MySQL 模型供 VO 转换复用）
+     */
+    public Post toObj() {
+        Post post = new Post();
+        BeanUtil.copyProperties(this, post);
+        post.setTags(this.tags == null ? "[]" : JSONUtil.toJsonStr(this.tags));
+        return post;
+    }
+}

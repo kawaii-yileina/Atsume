@@ -1,0 +1,52 @@
+# =====================================================
+# 生产配置模板（复制为 application-prod.yml 并通过环境变量注入凭据）
+# 敏感项一律 ${ENV_VAR} 形式，禁止明文
+# =====================================================
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST}:${MYSQL_PORT:3306}/nexus_search?useUnicode=true&characterEncoding=utf8&useSSL=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true
+    username: ${MYSQL_USERNAME}
+    password: ${MYSQL_PASSWORD}
+  # Spring Boot 3 的 ES 连接属性前缀是 spring.elasticsearch（不是 spring.data.elasticsearch）
+  elasticsearch:
+    uris: ${ES_URIS:http://localhost:9200}
+    # ES 关闭安全模式（xpack.security.enabled=false）时凭据可为空，仅作占位兜底
+    username: ${ES_USERNAME:}
+    password: ${ES_PASSWORD:}
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+nexus:
+  github:
+    client-id: ${GITHUB_CLIENT_ID}
+    client-secret: ${GITHUB_CLIENT_SECRET}
+    redirect-uri: ${GITHUB_REDIRECT_URI}
+  sync:
+    dual-write: true
+    inc-sync-enabled: true
+    inc-window-minutes: 5
+    inc-batch-size: 500
+  crawler:
+    timeout-millis: 3000
+    max-body-size: 5242880
+    user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36
+    cache-ttl-minutes: 5
+    max-redirects: 1
+  search:
+    aggregate-timeout-millis: 3000
+    web-result-size: 10
+    picture-page-size: 10
+
+logging:
+  level:
+    root: warn
+    com.elaina.search: info
+  file:
+    name: logs/nexus-search.log
+  logback:
+    rollingpolicy:
+      max-file-size: 100MB
+      max-history: 14

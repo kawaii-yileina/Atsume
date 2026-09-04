@@ -1,0 +1,106 @@
+name: nexus-search
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: nexus-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-123456}
+      MYSQL_DATABASE: nexus_search
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 首次启动自动建表 + 初始化管理员
+      - ./sql/create_table.sql:/docker-entrypoint-initdb.d/create_table.sql:ro
+    ports:
+      - "3308:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_PASSWORD:-123456}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  elasticsearch:
+    # 自定义镜像：官方 8.11.4 + ik 分词器（版本严格对齐）
+    build:
+      context: ./docker
+      dockerfile: es.Dockerfile
+    container_name: nexus-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+
+  kibana:
+    image: kibana:8.11.4
+    container_name: nexus-kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  logstash:
+    image: logstash:8.11.4
+    container_name: nexus-logstash
+    environment:
+      - MYSQL_HOST=mysql
+      - MYSQL_USERNAME=root
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-123456}
+      - ES_URIS=http://elasticsearch:9200
+    volumes:
+      - ./doc/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    # 演示用默认关闭：需要验证方式三时取消下方 profile 注释
+    profiles:
+      - logstash
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+
+  backend:
+    build: .
+    container_name: nexus-backend
+    environment:
+      MYSQL_HOST: mysql
+      # 容器间通信走 MySQL 容器内端口 3306（宿主机映射端口 3308 只影响外部连接）
+      MYSQL_PORT: "3306"
+      MYSQL_USERNAME: root
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-123456}
+      ES_URIS: http://elasticsearch:9200
+      ES_USERNAME: ""
+      ES_PASSWORD: ""
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-http://localhost/oauth/redirect}
+    ports:
+      - "8101:8101"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: nexus-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql-data:
+  es-data:
