@@ -13,8 +13,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 用户级限流管理器（编码要求 §3：爬虫类接口 1 QPS/用户/IP）
- * <p>Guava RateLimiter 按维度懒创建；突发允许 2 个令牌，避免偶发双击误伤。</p>
+ * 用户级限流管理器
+ * <p>Guava RateLimiter 按维度+速率懒创建；每请求消耗 1 个许可，
+ * 非阻塞 tryAcquire，超限直接 42900（保证接口 RT 可控）。</p>
+ *
+ * <p>实现注意：RateLimiter 创建初期无存储许可，若一次 tryAcquire 多个许可会
+ * 导致"首次请求必拒"——因此固定每次消耗 1 个许可，用速率控制强度。</p>
  *
  * @author elaina
  */
@@ -22,38 +26,36 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class RateLimiterManager {
 
-    /**
-     * 每秒许可数
-     */
-    private static final double PERMITS_PER_SECOND = 1.0;
-
-    /**
-     * 突发许可数
-     */
-    private static final int BURST_PERMITS = 2;
-
     private final LoadingCache<String, RateLimiter> limiters = CacheBuilder.newBuilder()
             .expireAfterAccess(Duration.ofMinutes(10))
             .build(new CacheLoader<>() {
                 @Override
                 public RateLimiter load(String key) {
-                    RateLimiter limiter = RateLimiter.create(PERMITS_PER_SECOND);
-                    limiter.tryAcquire(); // 预热，避免首个请求被突发额度放大
-                    return limiter;
+                    // key 格式：dimension:rate
+                    double rate = Double.parseDouble(key.substring(key.lastIndexOf(':') + 1));
+                    return RateLimiter.create(rate);
                 }
             });
 
     /**
-     * 尝试获取许可，超限抛 42900（不阻塞等待，保证接口 RT 可控）
+     * 尝试获取许可，超限抛 42900（不阻塞等待）
      *
      * @param dimension 限流维度（用户 id 或 IP）
-     * @param action    动作标识（日志用，如 web-search / picture-search）
+     * @param action    动作标识（日志用，如 agent-chat / web-search）
+     * @param perSecond 每秒允许次数
      */
-    public void checkRate(String dimension, String action) {
-        RateLimiter limiter = limiters.getUnchecked(dimension);
-        if (!limiter.tryAcquire(BURST_PERMITS)) {
+    public void checkRate(String dimension, String action, double perSecond) {
+        RateLimiter limiter = limiters.getUnchecked(dimension + ":" + perSecond);
+        if (!limiter.tryAcquire()) {
             log.warn("rate limited, action={}, dimension={}", action, dimension);
             throw new BusinessException(ErrorCode.TOO_MANY_REQUEST_ERROR);
         }
+    }
+
+    /**
+     * 默认速率 1 QPS（爬虫类接口）
+     */
+    public void checkRate(String dimension, String action) {
+        checkRate(dimension, action, 1.0);
     }
 }

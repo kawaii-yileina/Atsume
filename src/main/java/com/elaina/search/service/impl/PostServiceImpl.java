@@ -8,7 +8,7 @@ import java.util.stream.Collectors;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HtmlUtil;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -113,19 +113,19 @@ public class PostServiceImpl extends ServiceImpl<PostMapper, Post> implements Po
     @Override
     public IPage<Post> pagePosts(PostQueryRequest queryRequest, LoginUserVO loginUser) {
         queryRequest.clamp();
-        QueryWrapper<Post> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq(queryRequest.getId() != null, "id", queryRequest.getId());
-        queryWrapper.eq(queryRequest.getUserId() != null, "userId", queryRequest.getUserId());
-        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getTitle()), "title", queryRequest.getTitle());
-        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getContent()), "content", queryRequest.getContent());
+        LambdaQueryWrapper<Post> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(queryRequest.getId() != null, Post::getId, queryRequest.getId());
+        queryWrapper.eq(queryRequest.getUserId() != null, Post::getUserId, queryRequest.getUserId());
+        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getTitle()), Post::getTitle, queryRequest.getTitle());
+        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getContent()), Post::getContent, queryRequest.getContent());
         if (CollectionUtils.isNotEmpty(queryRequest.getTags())) {
             for (String tag : queryRequest.getTags()) {
-                queryWrapper.like("tags", "\"" + HtmlUtil.escape(tag) + "\"");
+                queryWrapper.like(Post::getTags, "\"" + HtmlUtil.escape(tag) + "\"");
             }
         }
         if (Boolean.TRUE.equals(queryRequest.getMy())) {
             ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
-            queryWrapper.eq("userId", loginUser.getId());
+            queryWrapper.eq(Post::getUserId, loginUser.getId());
         }
         return this.page(new Page<>(queryRequest.getCurrent(), queryRequest.getPageSize()), queryWrapper);
     }

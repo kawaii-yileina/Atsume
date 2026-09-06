@@ -34,6 +34,11 @@ public class ChatMessageEntity implements Serializable {
 
     private String content;
 
+    /**
+     * AI 消息附带结果块 JSON（前端刷新后仍可渲染结果卡片）
+     */
+    private String blocks;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 }

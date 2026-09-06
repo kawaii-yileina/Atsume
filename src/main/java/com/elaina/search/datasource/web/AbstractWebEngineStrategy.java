@@ -95,12 +95,14 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎数据获取异常");
         }
 
-        // 手动重定向：每一跳的目标域名都必须再次通过白名单校验
+        // 手动重定向：每一跳的目标域名都必须再次通过白名单校验；
+        // 白名单内站点的 http 跳转（如搜狗 302 到 http）强制升级为 https 后跟随
         int status = response.statusCode();
         if (status >= 300 && status < 400) {
             String location = response.header("Location");
             if (location != null && remainingRedirects > 0) {
                 String nextUrl = URI.create(url).resolve(location).toString();
+                nextUrl = upgradeToHttpsIfWhitelisted(nextUrl);
                 return fetchWithProtection(nextUrl, remainingRedirects - 1);
             }
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎重定向超限");
@@ -115,6 +117,20 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
             log.warn("engine {} parse failed", engine(), e);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎数据解析异常");
         }
+    }
+
+    /**
+     * 白名单内站点的 http 地址升级为 https（跟随重定向时使用，仍走白名单校验）
+     */
+    private String upgradeToHttpsIfWhitelisted(String url) {
+        URI uri = URI.create(url);
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+        String host = uri.getHost() == null ? "" : uri.getHost();
+        if ("http".equals(scheme) && ALLOWED_HOSTS.contains(host)) {
+            return "https://" + host + (uri.getRawPath() == null ? "" : uri.getRawPath())
+                    + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+        }
+        return url;
     }
 
     /**

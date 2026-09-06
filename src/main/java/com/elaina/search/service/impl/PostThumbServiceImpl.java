@@ -1,7 +1,7 @@
 package com.elaina.search.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
@@ -35,17 +35,17 @@ public class PostThumbServiceImpl extends ServiceImpl<PostThumbMapper, PostThumb
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean doThumb(long postId, long userId) {
-        PostThumb existing = this.getOne(new QueryWrapper<PostThumb>()
-                .eq("postId", postId)
-                .eq("userId", userId));
+        PostThumb existing = this.getOne(new LambdaQueryWrapper<PostThumb>()
+                .eq(PostThumb::getPostId, postId)
+                .eq(PostThumb::getUserId, userId));
         if (existing != null) {
             // 已点赞 → 取消（物理删除），原子减计数
             boolean removed = this.removeById(existing.getId());
             if (!removed) {
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "取消点赞失败");
             }
-            postMapper.update(null, new UpdateWrapper<com.elaina.search.model.entity.Post>()
-                    .eq("id", postId)
+            postMapper.update(null, new LambdaUpdateWrapper<com.elaina.search.model.entity.Post>()
+                    .eq(com.elaina.search.model.entity.Post::getId, postId)
                     .setSql("thumb_count = GREATEST(thumb_count - 1, 0)"));
             return false;
         }
@@ -61,8 +61,8 @@ public class PostThumbServiceImpl extends ServiceImpl<PostThumbMapper, PostThumb
             return true;
         }
         // 仅插入成功方计数，保证计数与记录一致
-        int updated = postMapper.update(null, new UpdateWrapper<com.elaina.search.model.entity.Post>()
-                .eq("id", postId)
+        int updated = postMapper.update(null, new LambdaUpdateWrapper<com.elaina.search.model.entity.Post>()
+                .eq(com.elaina.search.model.entity.Post::getId, postId)
                 .setSql("thumb_count = thumb_count + 1"));
         if (updated != 1) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "帖子不存在");

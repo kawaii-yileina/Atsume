@@ -3,7 +3,7 @@ package com.elaina.search.ai;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.elaina.search.ai.memory.DbChatMemoryStore;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
@@ -37,9 +37,9 @@ public class AgentSessionService {
      * 我的会话列表（登录用户视角，最多 50 条）
      */
     public List<AgentSessionVO> listSessions(long userId) {
-        return chatSessionMapper.selectList(new QueryWrapper<ChatSession>()
-                        .eq("userId", userId)
-                        .orderByDesc("updateTime")
+        return chatSessionMapper.selectList(new LambdaQueryWrapper<ChatSession>()
+                        .eq(ChatSession::getUserId, userId)
+                        .orderByDesc(ChatSession::getUpdateTime)
                         .last("LIMIT 50"))
                 .stream()
                 .map(session -> AgentSessionVO.builder()
@@ -61,9 +61,9 @@ public class AgentSessionService {
             ThrowUtils.throwIf(currentUserId == null, ErrorCode.NOT_LOGIN_ERROR);
             ThrowUtils.throwIf(!session.getUserId().equals(currentUserId), ErrorCode.NO_AUTH_ERROR);
         }
-        return chatMessageMapper.selectList(new QueryWrapper<ChatMessageEntity>()
-                .eq("sessionKey", sessionKey)
-                .orderByAsc("createTime", "id"));
+        return chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessageEntity>()
+                .eq(ChatMessageEntity::getSessionKey, sessionKey)
+                .orderByAsc(ChatMessageEntity::getCreateTime, ChatMessageEntity::getId));
     }
 
     /**
@@ -76,8 +76,8 @@ public class AgentSessionService {
     }
 
     private ChatSession requireSession(String sessionKey) {
-        ChatSession session = chatSessionMapper.selectOne(new QueryWrapper<ChatSession>()
-                .eq("sessionKey", sessionKey));
+        ChatSession session = chatSessionMapper.selectOne(new LambdaQueryWrapper<ChatSession>()
+                .eq(ChatSession::getSessionKey, sessionKey));
         if (session == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "会话不存在");
         }

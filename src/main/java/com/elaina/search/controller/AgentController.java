@@ -1,5 +1,6 @@
 package com.elaina.search.controller;
 
+import java.io.IOException;
 import java.util.List;
 
 import com.elaina.search.ai.AgentChatResponse;
@@ -8,6 +9,7 @@ import com.elaina.search.ai.AgentSessionService;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
+import com.elaina.search.config.AiProperties;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.manager.RateLimiterManager;
 import com.elaina.search.model.entity.ChatMessageEntity;
@@ -16,11 +18,15 @@ import com.elaina.search.model.vo.LoginUserVO;
 import com.elaina.search.service.UserService;
 import com.elaina.search.utils.NetUtils;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import dev.langchain4j.service.TokenStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.http.MediaType;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,10 +35,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * AI 智能体会话接口（/agent 独立入口，与 /search 完全解耦）
- * <p>控制器仅做参数校验与编排，会话管理委托 AgentSessionService（架构守卫：不直访 mapper）。</p>
+ * <p>对话走 SSE 流式（事件：delta 增量文本 / tool 工具提示 / done 完成 / error 异常）；
+ * 会话管理委托 AgentSessionService（架构守卫：不直访 mapper）。</p>
  *
  * @author elaina
  */
@@ -51,6 +61,8 @@ public class AgentController {
 
     private final RateLimiterManager rateLimiterManager;
 
+    private final ObjectMapper objectMapper;
+
     /**
      * 对话请求体
      */
@@ -64,18 +76,84 @@ public class AgentController {
     }
 
     /**
-     * 发起对话（限流 10 次/分钟/IP）
+     * 流式对话（限流：每 IP 每分钟 10 次）
+     * 事件流：
+     *  delta：回复增量文本
+     *  tool：工具调用提示（展示"正在搜索"）
+     *  done：完成，data 为完整 AgentChatResponse JSON（含结果块）
+     *  error：异常提示文本
+     *
      */
-    @PostMapping("/chat")
-    public BaseResponse<AgentChatResponse> chat(@RequestBody AgentChatRequest chatRequest,
-                                                HttpServletRequest request) {
-        rateLimiterManager.checkRate(NetUtils.getClientIp(request), "agent-chat");
+    @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter chatStream(@RequestBody AgentChatRequest chatRequest,
+                                 HttpServletRequest request) {
+        rateLimiterManager.checkRate(NetUtils.getClientIp(request), "agent-chat",
+                AiProperties.RATE_LIMIT_AGENT_PER_MINUTE / 60.0);
         ThrowUtils.throwIf(chatRequest.getMessage().length() > 500,
                 ErrorCode.PARAMS_ERROR, "消息最长 500 字");
         LoginUserVO loginUser = userService.getLoginUser(request);
         Long userId = loginUser == null ? null : loginUser.getId();
-        return ResultUtils.success(agentChatService.chat(
-                chatRequest.getSessionId(), chatRequest.getMessage(), userId));
+        String sessionKey = chatRequest.getSessionId();
+        String message = chatRequest.getMessage();
+
+        // 5 分钟：GLM 多轮工具往返 + 爬虫源耗时可能超过 2 分钟，120s 会误伤正常请求
+        SseEmitter emitter = new SseEmitter(300_000L);
+        // 超时/断开清场：防止结果缓存泄漏与后台任务残留
+        final String streamSessionKey = sessionKey;
+        emitter.onTimeout(() -> agentChatService.cleanupOnError(streamSessionKey));
+        emitter.onError(e -> agentChatService.cleanupOnError(streamSessionKey));
+
+        // AI 未启用：走降级事件流（mode=fallback），不 5xx
+        if (!agentChatService.isAiAvailable()) {
+            sendDone(emitter, fallbackResponse());
+            return emitter;
+        }
+
+        // 流式全文累积：所见即所得，完成后整体落库（用户在流式中看到的全部 AI 文本都保留）
+        StringBuilder accumulated = new StringBuilder();
+
+        try {
+            TokenStream tokenStream = agentChatService.prepareAndStream(sessionKey, message, userId);
+            tokenStream
+                    // 增量文本：推送前端 + 服务端累积
+                    .onPartialResponse(delta -> {
+                        accumulated.append(delta);
+                        sendEvent(emitter, "delta", delta);
+                    })
+                    // 工具调用提示（前端展示"正在搜索"）
+                    .onToolExecuted(tool -> sendEvent(emitter, "tool",
+                            tool.request() == null ? "search" : tool.request().name()))
+                    // 完成：以累积全文落库（清理多余空行），结果块一并持久化（Jackson 序列化，兼容 record 类型）
+                    .onCompleteResponse(response -> {
+                        String reply = cleanReply(!accumulated.isEmpty()
+                                ? accumulated.toString()
+                                : StringUtils.defaultString(response.aiMessage().text()));
+                        List<AgentChatResponse.ResultBlock> blocks = agentChatService.drainBlocks(sessionKey);
+                        try {
+                            String blocksJson = objectMapper.writeValueAsString(blocks);
+                            agentChatService.persistAiDisplay(sessionKey, reply, blocksJson);
+                            sendDone(emitter, new AgentChatResponse("ai", reply, blocks));
+                        } catch (JsonProcessingException e) {
+                            log.warn("agent blocks serialize failed, sessionKey={}", sessionKey, e);
+                            agentChatService.persistAiDisplay(sessionKey, reply, null);
+                            sendDone(emitter, new AgentChatResponse("ai", reply, List.of()));
+                        }
+                    })
+                    // 异常：告警并优雅收尾（不 5xx）
+                    .onError(throwable -> {
+                        log.warn("agent stream failed, sessionKey={}", sessionKey, throwable);
+                        agentChatService.cleanupOnError(sessionKey);
+                        sendEvent(emitter, "error", "AI 回复中断，请重试");
+                        emitter.complete();
+                    })
+                    .start();
+        } catch (Exception e) {
+            // 记忆准备阶段异常：清场并降级
+            log.warn("agent stream init failed, sessionKey={}", sessionKey, e);
+            agentChatService.cleanupOnError(sessionKey);
+            sendDone(emitter, fallbackResponse());
+        }
+        return emitter;
     }
 
     /**
@@ -106,5 +184,49 @@ public class AgentController {
                                                HttpServletRequest request) {
         LoginUserVO loginUser = userService.getLoginUserMustLogin(request);
         return ResultUtils.success(agentSessionService.deleteSession(sessionKey, loginUser.getId()));
+    }
+
+    // ==================== 私有方法 ====================
+
+    private AgentChatResponse fallbackResponse() {
+        return new AgentChatResponse("fallback",
+                "AI 智能体未启用（需要配置 nexus.ai.enabled=true 并配置模型 Key），"
+                        + "请使用普通搜索，或联系管理员开启 AI 能力。",
+                List.of());
+    }
+
+    /**
+     * 回复文本清理：去首尾空白、压缩 3 个以上连续换行（模型工具轮次间常输出整段空行）
+     */
+    private String cleanReply(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.strip().replaceAll("\n{3,}", "\n\n");
+    }
+
+    /**
+     * 发送完成事件（data 为完整响应 JSON；用 Jackson 序列化——Hutool 不识别 record 访问器，
+     * 会导致 WebResult 等记录类型字段全部变空串）
+     */
+    private void sendDone(SseEmitter emitter, AgentChatResponse response) {
+        try {
+            emitter.send(SseEmitter.event().name("done")
+                    .data(objectMapper.writeValueAsString(response), MediaType.APPLICATION_JSON));
+            emitter.complete();
+        } catch (IOException e) {
+            emitter.completeWithError(e);
+        }
+    }
+
+    /**
+     * 安全发送单个事件（客户端断开时不抛出干扰主流程）
+     */
+    private void sendEvent(SseEmitter emitter, String eventName, String data) {
+        try {
+            emitter.send(SseEmitter.event().name(eventName).data(data));
+        } catch (IOException e) {
+            // 客户端断开：交由容器终止连接
+        }
     }
 }

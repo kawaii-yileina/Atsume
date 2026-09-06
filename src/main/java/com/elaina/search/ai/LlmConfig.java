@@ -1,7 +1,9 @@
 package com.elaina.search.ai;
 
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
+import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 import com.elaina.search.config.AiProperties;
 
 import lombok.RequiredArgsConstructor;
@@ -39,6 +41,23 @@ public class LlmConfig {
                 .modelName(aiProperties.getModel())
                 .temperature(0.2)
                 .timeout(Duration.ofSeconds(30))
+                .build();
+    }
+
+    /**
+     * 流式模型 Bean：/agent 会话 SSE 输出（与同步模型同配置）
+     */
+    @Bean
+    public StreamingChatModel streamingChatModel() {
+        if (!aiProperties.isEnabled()) {
+            return null;
+        }
+        return OpenAiStreamingChatModel.builder()
+                .baseUrl(aiProperties.getBaseUrl())
+                .apiKey(aiProperties.getApiKey())
+                .modelName(aiProperties.getModel())
+                .temperature(0.2)
+                .timeout(Duration.ofSeconds(60))
                 .build();
     }
 }

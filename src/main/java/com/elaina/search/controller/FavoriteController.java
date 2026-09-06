@@ -7,10 +7,13 @@ import com.elaina.search.common.PageRequest;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.model.dto.favorite.FavoriteAddRequest;
+import com.elaina.search.model.dto.favorite.FavoriteExistsRequest;
 import com.elaina.search.model.entity.FavoriteItem;
 import com.elaina.search.model.vo.LoginUserVO;
 import com.elaina.search.service.FavoriteService;
 import com.elaina.search.service.UserService;
+
+import java.util.List;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -70,5 +73,43 @@ public class FavoriteController {
         ThrowUtils.throwIf(pageSize > PageRequest.MAX_PAGE_SIZE, ErrorCode.PARAMS_ERROR);
         return ResultUtils.success(favoriteService.listMyFavorites(
                 loginUser.getId(), contentType, Math.max(current, 1), Math.min(pageSize, PageRequest.MAX_PAGE_SIZE)));
+    }
+
+    /**
+     * 是否已收藏（卡片回显状态；未登录一律 false，前端不弹登录引导）
+     */
+    @GetMapping("/exists")
+    public BaseResponse<Boolean> isFavorited(@RequestParam String contentType,
+                                             @RequestParam String contentKey,
+                                             HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUser(request);
+        if (loginUser == null) {
+            return ResultUtils.success(false);
+        }
+        return ResultUtils.success(favoriteService.isFavorited(
+                loginUser.getId(), contentType, contentKey));
+    }
+
+    /**
+     * 收藏开关：未收藏则收藏（true），已收藏则取消（false）
+     */
+    @PostMapping("/toggle")
+    public BaseResponse<Boolean> toggleFavorite(@RequestBody @Valid FavoriteAddRequest addRequest,
+                                                HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUserMustLogin(request);
+        return ResultUtils.success(favoriteService.toggleFavorite(addRequest, loginUser.getId()));
+    }
+
+    /**
+     * 批量查询收藏状态：一次 IO 回显整页卡片（替代逐卡片 N+1 请求）
+     */
+    @PostMapping("/exists/batch")
+    public BaseResponse<List<String>> existsBatch(@RequestBody @Valid FavoriteExistsRequest existsRequest,
+                                                  HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUser(request);
+        if (loginUser == null) {
+            return ResultUtils.success(List.of());
+        }
+        return ResultUtils.success(favoriteService.listExistingKeys(loginUser.getId(), existsRequest.getItems()));
     }
 }

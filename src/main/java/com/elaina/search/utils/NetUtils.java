@@ -2,6 +2,8 @@ package com.elaina.search.utils;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.net.URI;
+
 /**
  * 网络工具类
  *
@@ -35,7 +37,7 @@ public final class NetUtils {
             return "";
         }
         try {
-            java.net.URI uri = java.net.URI.create(url);
+            URI uri = URI.create(url);
             String host = uri.getHost() == null ? "unknown" : uri.getHost();
             return uri.getScheme() + "://" + host;
         } catch (IllegalArgumentException e) {

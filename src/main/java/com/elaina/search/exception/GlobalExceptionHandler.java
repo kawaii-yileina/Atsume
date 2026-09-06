@@ -12,6 +12,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 
 /**
  * 全局异常处理器：统一返回体、不向客户端暴露堆栈
@@ -21,6 +22,15 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+
+    /**
+     * SSE 异步超时：连接已由容器按超时语义结束，仅记录日志，
+     * 不能再向 text/event-stream 写 JSON（否则二次异常刷屏）
+     */
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    public void handleAsyncTimeout(AsyncRequestTimeoutException e) {
+        log.warn("sse async request timeout: {}", e.getMessage());
+    }
 
     @ExceptionHandler(BusinessException.class)
     public BaseResponse<Void> handleBusinessException(BusinessException e) {

@@ -2,7 +2,7 @@ package com.elaina.search.ai.memory;
 
 import java.util.List;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.mapper.ChatMessageMapper;
@@ -10,9 +10,11 @@ import com.elaina.search.mapper.ChatSessionMapper;
 import com.elaina.search.model.entity.ChatMessageEntity;
 import com.elaina.search.model.entity.ChatSession;
 
+import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ChatMessageDeserializer;
 import dev.langchain4j.data.message.ChatMessageSerializer;
+import dev.langchain4j.data.message.UserMessage;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
@@ -62,16 +64,16 @@ public class DbChatMemoryStore implements PersistedChatMemoryStore {
         update.setMemoryState("[]");
         chatSessionMapper.updateById(update);
         // 展示消息同步清除（隐私红线：用户可清空会话）
-        chatMessageMapper.delete(new QueryWrapper<ChatMessageEntity>()
-                .eq("sessionKey", session.getSessionKey()));
+        chatMessageMapper.delete(new LambdaQueryWrapper<ChatMessageEntity>()
+                .eq(ChatMessageEntity::getSessionKey, session.getSessionKey()));
     }
 
     @Override
     public List<ChatMessage> getDisplayMessages(Object memoryId) {
         ChatSession session = requireSession(memoryId);
-        return chatMessageMapper.selectList(new QueryWrapper<ChatMessageEntity>()
-                        .eq("sessionKey", session.getSessionKey())
-                        .orderByAsc("createTime", "id"))
+        return chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessageEntity>()
+                        .eq(ChatMessageEntity::getSessionKey, session.getSessionKey())
+                        .orderByAsc(ChatMessageEntity::getCreateTime, ChatMessageEntity::getId))
                 .stream()
                 .map(this::toLangChainMessage)
                 .toList();
@@ -84,16 +86,42 @@ public class DbChatMemoryStore implements PersistedChatMemoryStore {
         ChatMessageEntity entity = new ChatMessageEntity();
         entity.setSessionKey(session.getSessionKey());
         entity.setRole(message.type().name().toLowerCase());
-        entity.setContent(StringUtils.abbreviate(message.toString(), 60000));
+        // 只落纯文本内容：直接用 toString() 会把 "AiMessage { text=... }" 对象串写进库
+        entity.setContent(StringUtils.abbreviate(extractText(message), 60000));
         chatMessageMapper.insert(entity);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void appendAiDisplayMessage(Object memoryId, String text, String blocksJson) {
+        ChatSession session = requireSession(memoryId);
+        ChatMessageEntity entity = new ChatMessageEntity();
+        entity.setSessionKey(session.getSessionKey());
+        entity.setRole("ai");
+        entity.setContent(StringUtils.abbreviate(StringUtils.defaultString(text), 60000));
+        entity.setBlocks(blocksJson);
+        chatMessageMapper.insert(entity);
+    }
+
+    /**
+     * 提取消息纯文本（按具体消息类型取值，兜底 toString）
+     */
+    private String extractText(ChatMessage message) {
+        if (message instanceof AiMessage aiMessage) {
+            return StringUtils.defaultString(aiMessage.text());
+        }
+        if (message instanceof UserMessage userMessage) {
+            return StringUtils.defaultString(userMessage.singleText());
+        }
+        return message.toString();
     }
 
     /**
      * 确保会话存在（首次对话时惰性创建），并回填实体供后续操作
      */
     public ChatSession ensureSession(String sessionKey, Long userId) {
-        ChatSession session = chatSessionMapper.selectOne(new QueryWrapper<ChatSession>()
-                .eq("sessionKey", sessionKey));
+        ChatSession session = chatSessionMapper.selectOne(new LambdaQueryWrapper<ChatSession>()
+                .eq(ChatSession::getSessionKey, sessionKey));
         if (session != null) {
             return session;
         }
@@ -125,8 +153,8 @@ public class DbChatMemoryStore implements PersistedChatMemoryStore {
         if (memoryId == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "会话 id 缺失");
         }
-        ChatSession session = chatSessionMapper.selectOne(new QueryWrapper<ChatSession>()
-                .eq("sessionKey", memoryId.toString()));
+        ChatSession session = chatSessionMapper.selectOne(new LambdaQueryWrapper<ChatSession>()
+                .eq(ChatSession::getSessionKey, memoryId.toString()));
         if (session == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "会话不存在");
         }

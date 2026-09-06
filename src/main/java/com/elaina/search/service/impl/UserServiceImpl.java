@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.crypto.digest.BCrypt;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -95,7 +95,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         ThrowUtils.throwIf(!loginAttemptLimiter.allow(ip, account),
                 ErrorCode.TOO_MANY_REQUEST_ERROR, "尝试次数过多，请一分钟后再试");
 
-        User user = getOne(new QueryWrapper<User>().eq("userAccount", account));
+        User user = getOne(new LambdaQueryWrapper<User>().eq(User::getUserAccount, account));
         if (user == null || !BCrypt.checkpw(password, user.getUserPassword())) {
             loginAttemptLimiter.recordFailure(ip, account);
             // 错误提示模糊化，不暴露账号是否存在
@@ -113,7 +113,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Transactional(rollbackFor = Exception.class)
     public LoginUserVO githubLogin(GitHubUserInfo githubUserInfo, HttpServletRequest request) {
         String openid = githubUserInfo.openid();
-        User user = getOne(new QueryWrapper<User>().eq("unionid", openid));
+        User user = getOne(new LambdaQueryWrapper<User>().eq(User::getUnionid, openid));
         if (user == null) {
             user = createGitHubUser(githubUserInfo);
             log.info("github user created, id={}, openid={}", user.getId(), openid);
@@ -213,13 +213,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             }
         }
 
-        QueryWrapper<User> queryWrapper = new QueryWrapper<>();
-        queryWrapper.eq(queryRequest.getId() != null, "id", queryRequest.getId());
-        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getUserName()), "userName", queryRequest.getUserName());
+        LambdaQueryWrapper<User> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(queryRequest.getId() != null, User::getId, queryRequest.getId());
+        queryWrapper.like(StringUtils.isNotBlank(queryRequest.getUserName()), User::getUserName,
+                queryRequest.getUserName());
         if (isAdmin) {
-            queryWrapper.eq(StringUtils.isNotBlank(queryRequest.getUserAccount()), "userAccount",
+            queryWrapper.eq(StringUtils.isNotBlank(queryRequest.getUserAccount()), User::getUserAccount,
                     queryRequest.getUserAccount());
-            queryWrapper.eq(StringUtils.isNotBlank(queryRequest.getUserRole()), "userRole",
+            queryWrapper.eq(StringUtils.isNotBlank(queryRequest.getUserRole()), User::getUserRole,
                     queryRequest.getUserRole());
         }
         return this.page(new Page<>(current, pageSize), queryWrapper);
@@ -275,7 +276,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     // ==================== 私有方法 ====================
 
     private boolean accountExists(String userAccount) {
-        return this.count(new QueryWrapper<User>().eq("userAccount", userAccount)) > 0;
+        return this.count(new LambdaQueryWrapper<User>().eq(User::getUserAccount, userAccount)) > 0;
     }
 
     private void validatePasswordRule(String password) {

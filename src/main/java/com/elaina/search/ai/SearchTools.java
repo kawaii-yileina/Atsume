@@ -9,13 +9,15 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.manager.SensitiveWordManager;
-import com.elaina.search.service.PostService;
-import com.elaina.search.service.UserService;
 import com.elaina.search.model.dto.post.PostQueryRequest;
 import com.elaina.search.model.dto.user.UserQueryRequest;
+import com.elaina.search.model.enums.SearchTypeEnum;
+import com.elaina.search.service.PostService;
+import com.elaina.search.service.UserService;
 
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -25,6 +27,9 @@ import org.springframework.stereotype.Component;
  * 智能体工具集（@Tool）：AI 权限的具象化边界
  * <p>安全约束：工具内强制类型白名单（注册表校验）+ 敏感词 DFA 脱敏 + 分页上限；
  * AI 无法通过任何工具触及注册表之外的执行能力。</p>
+ *
+ * <p>会话传递：@ToolMemoryId 由 LangChain4j 注入（流式模式下工具执行在异步线程，
+ * 不能用 ThreadLocal）。</p>
  *
  * @author elaina
  */
@@ -43,26 +48,18 @@ public class SearchTools {
 
     private final UserService userService;
 
-    /**
-     * 会话 id 通过 ThreadLocal 传递（工具无记忆上下文，由调用方在请求线程内设置）
-     */
-    private static final ThreadLocal<String> CURRENT_SESSION = new ThreadLocal<>();
-
-    public static void bindSession(String sessionId) {
-        CURRENT_SESSION.set(sessionId);
-    }
-
-    public static void clearSession() {
-        CURRENT_SESSION.remove();
-    }
-
     @Tool("列出当前可用的数据源类型及能力说明，搜索前必须先调用本工具")
-    public String listCapabilities() {
+    public String listCapabilities(@ToolMemoryId String sessionId) {
         Map<String, String> capabilities = new LinkedHashMap<>();
-        capabilities.put("post", "站内帖子全文检索（Elasticsearch），适合教程/经验/话题");
-        capabilities.put("user", "站内用户昵称模糊搜索，适合找人");
-        capabilities.put("picture", "必应图片实时搜索，适合看单张图片");
-        capabilities.put("web", "必应/百度/搜狗网页结果聚合，适合查资料/追外站内容");
+        // 类型键统一取自 SearchTypeEnum（约定字符串的唯一事实来源，禁止硬编码）
+        capabilities.put(SearchTypeEnum.POST.getValue(), "站内帖子全文检索（Elasticsearch），适合教程/经验/话题");
+        capabilities.put(SearchTypeEnum.USER.getValue(), "站内用户昵称模糊搜索，适合找人");
+        capabilities.put(SearchTypeEnum.PICTURE.getValue(), "必应图片实时搜索，适合看单张图片");
+        capabilities.put(SearchTypeEnum.WEB.getValue(), "必应/百度/搜狗网页结果聚合，适合查资料/追外站内容");
+        capabilities.put(SearchTypeEnum.ILLUSTRATION.getValue(), "插画脚本多源（Yande.re 标签 API + Pixiv），适合找动漫/游戏角色插画；"
+                + "Yande.re 关键词用英文角色名；Pixiv 可能需要用户登录 Cookie，用户拒绝提供时改用 Yande.re");
+        capabilities.put(SearchTypeEnum.ALBUM.getValue(), "Cosplay 图集专栏（封面+标题卡片，点开按上传顺序浏览整组图片/视频），"
+                + "适合找 cosplay/写真专栏，关键词用角色名或人物名（如 rem、elaina）");
         // 动态过滤：仅列出注册表真实注册的类型（未来新增数据源自动出现）
         List<String> registered = dataSourceRegistry.getRegisteredTypes();
         return capabilities.entrySet().stream()
@@ -72,7 +69,8 @@ public class SearchTools {
     }
 
     @Tool("按数据源类型执行搜索，返回精简结果列表；type 必须来自 listCapabilities 返回的类型")
-    public String executeSearchPlan(@P("数据源类型") String type,
+    public String executeSearchPlan(@ToolMemoryId String sessionId,
+                                   @P("数据源类型") String type,
                                    @P("搜索关键词") String keyword,
                                    @P("页码，从 1 开始") int page) {
         // 1. 类型白名单：注册表双重校验
@@ -87,14 +85,12 @@ public class SearchTools {
         int safePage = Math.max(page, 1);
         int pageSize = 10;
 
-        String sessionId = CURRENT_SESSION.get();
         try {
             IPage<?> resultPage = doRoute(type, searchText, safePage, pageSize);
             List<?> items = resultPage.getRecords() == null ? List.of() : resultPage.getRecords();
             // 空结果也入缓存：前端需要展示该源的空态
-            if (sessionId != null) {
-                agentResultCache.append(sessionId, new AgentChatResponse.ResultBlock(type, items));
-            }
+            log.debug("agent tool append, sessionId={}, type={}, items={}", sessionId, type, items.size());
+            agentResultCache.append(sessionId, new AgentChatResponse.ResultBlock(type, items));
             // 给 LLM 的是精简摘要，完整数据经缓存直达前端
             return "共 " + items.size() + " 条结果（已展示给用户），请用一句话概括这些结果";
         } catch (Exception e) {

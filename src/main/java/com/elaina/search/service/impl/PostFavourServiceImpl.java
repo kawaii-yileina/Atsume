@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -47,16 +47,16 @@ public class PostFavourServiceImpl extends ServiceImpl<PostFavourMapper, PostFav
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean doFavour(long postId, long userId) {
-        PostFavour existing = this.getOne(new QueryWrapper<PostFavour>()
-                .eq("postId", postId)
-                .eq("userId", userId));
+        PostFavour existing = this.getOne(new LambdaQueryWrapper<PostFavour>()
+                .eq(PostFavour::getPostId, postId)
+                .eq(PostFavour::getUserId, userId));
         if (existing != null) {
             boolean removed = this.removeById(existing.getId());
             if (!removed) {
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "取消收藏失败");
             }
-            postMapper.update(null, new UpdateWrapper<Post>()
-                    .eq("id", postId)
+            postMapper.update(null, new LambdaUpdateWrapper<Post>()
+                    .eq(Post::getId, postId)
                     .setSql("favour_count = GREATEST(favour_count - 1, 0)"));
             return false;
         }
@@ -69,8 +69,8 @@ public class PostFavourServiceImpl extends ServiceImpl<PostFavourMapper, PostFav
             log.info("duplicate favour ignored, postId={}, userId={}", postId, userId);
             return true;
         }
-        int updated = postMapper.update(null, new UpdateWrapper<Post>()
-                .eq("id", postId)
+        int updated = postMapper.update(null, new LambdaUpdateWrapper<Post>()
+                .eq(Post::getId, postId)
                 .setSql("favour_count = favour_count + 1"));
         if (updated != 1) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "帖子不存在");
@@ -81,7 +81,8 @@ public class PostFavourServiceImpl extends ServiceImpl<PostFavourMapper, PostFav
     @Override
     public IPage<PostVO> listMyFavourPostByPage(long userId, long current, long pageSize) {
         Page<PostFavour> favourPage = this.page(new Page<>(current, pageSize),
-                new QueryWrapper<PostFavour>().eq("userId", userId).orderByDesc("createTime"));
+                new LambdaQueryWrapper<PostFavour>().eq(PostFavour::getUserId, userId)
+                        .orderByDesc(PostFavour::getCreateTime));
         List<PostFavour> favours = favourPage.getRecords();
         IPage<PostVO> voPage = new Page<>(current, pageSize, favourPage.getTotal());
         if (CollectionUtils.isEmpty(favours)) {

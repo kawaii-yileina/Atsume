@@ -21,4 +21,9 @@ public interface PersistedChatMemoryStore extends ChatMemoryStore {
      * 追加一条展示消息（用户/AI 回复入审计与 UI）
      */
     void appendDisplayMessage(Object memoryId, ChatMessage message);
+
+    /**
+     * 追加 AI 展示消息（含结果块 JSON，刷新后仍可渲染卡片）
+     */
+    void appendAiDisplayMessage(Object memoryId, String text, String blocksJson);
 }

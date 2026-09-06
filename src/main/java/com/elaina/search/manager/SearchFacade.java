@@ -153,6 +153,7 @@ public class SearchFacade {
         IPage<?> page = dataSource.doSearch(searchText, searchRequest.getCurrent(), pageSize);
         SearchVO searchVO = new SearchVO();
         searchVO.setDataList(page.getRecords() == null ? List.of() : page.getRecords());
+        searchVO.setTotal(page.getTotal());
         return searchVO;
     }
 

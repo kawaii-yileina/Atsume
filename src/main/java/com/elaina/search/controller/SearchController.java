@@ -5,7 +5,10 @@ import com.elaina.search.common.ResultUtils;
 import com.elaina.search.manager.RateLimiterManager;
 import com.elaina.search.manager.SearchFacade;
 import com.elaina.search.model.dto.search.SearchRequest;
+import com.elaina.search.model.vo.LoginUserVO;
 import com.elaina.search.model.vo.SearchVO;
+import com.elaina.search.service.FavoriteService;
+import com.elaina.search.service.UserService;
 import com.elaina.search.utils.NetUtils;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,13 +35,19 @@ public class SearchController {
 
     private final RateLimiterManager rateLimiterManager;
 
+    private final FavoriteService favoriteService;
+
+    private final UserService userService;
+
     /**
      * 全源聚合搜索（网页/帖子/用户/图片并发聚合，单源降级）
      */
     @PostMapping("/all")
     public BaseResponse<SearchVO> searchAll(@RequestBody @Valid SearchRequest searchRequest,
                                             HttpServletRequest request) {
-        return ResultUtils.success(searchFacade.searchAll(searchRequest));
+        SearchVO vo = searchFacade.searchAll(searchRequest);
+        favoriteService.fillFavoritedKeys(vo, currentUserId(request));
+        return ResultUtils.success(vo);
     }
 
     /**
@@ -53,6 +62,16 @@ public class SearchController {
             String dimension = NetUtils.getClientIp(request);
             rateLimiterManager.checkRate(dimension, "type-search:" + type);
         }
-        return ResultUtils.success(searchFacade.searchByType(searchRequest));
+        SearchVO vo = searchFacade.searchByType(searchRequest);
+        favoriteService.fillFavoritedKeys(vo, currentUserId(request));
+        return ResultUtils.success(vo);
+    }
+
+    /**
+     * 收藏状态回填的登录态（未登录返回 null，VO 不带 favoritedKeys）
+     */
+    private Long currentUserId(HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUser(request);
+        return loginUser == null ? null : loginUser.getId();
     }
 }

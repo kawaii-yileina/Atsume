@@ -20,6 +20,11 @@ spring:
         secure: true
 
 nexus:
+  ai:
+    enabled: ${AI_ENABLED:false}
+    base-url: ${AI_BASE_URL:}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:glm-4-flash}
   github:
     client-id: ${GITHUB_CLIENT_ID}
     client-secret: ${GITHUB_CLIENT_SECRET}
@@ -39,6 +44,22 @@ nexus:
     aggregate-timeout-millis: 3000
     web-result-size: 10
     picture-page-size: 10
+  # 脚本沙箱（A2 多源插件化）：默认仅内置脚本，外部目录按需开启热加载
+  script:
+    enabled: ${SCRIPT_ENABLED:true}
+    external-dir: ${SCRIPT_EXTERNAL_DIR:}
+    timeout-millis: 10000
+    statement-limit: 2000000
+    # 被墙源（yande.re/pixiv/telegraph）需要的出站代理，空 = 直连
+    proxy-host: ${SCRIPT_PROXY_HOST:}
+    proxy-port: ${SCRIPT_PROXY_PORT:0}
+  # 订阅更新流（A2.4）：单订阅 3 小时一查（用户决策）
+  subscription:
+    enabled: ${SUBSCRIPTION_ENABLED:true}
+    poll-interval-minutes: ${SUBSCRIPTION_POLL_MINUTES:180}
+    scan-interval-minutes: 10
+    max-per-user: 20
+    snapshot-size: 50
 
 logging:
   level:

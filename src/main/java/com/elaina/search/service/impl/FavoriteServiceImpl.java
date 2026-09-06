@@ -1,16 +1,22 @@
 package com.elaina.search.service.impl;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import cn.hutool.core.util.StrUtil;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.elaina.search.model.GalleryItem;
+import com.elaina.search.model.dto.favorite.FavoriteExistsRequest;
+import com.elaina.search.model.vo.SearchVO;
+import com.elaina.search.utils.FavoriteKeyUtils;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.mapper.FavoriteItemMapper;
@@ -48,8 +54,8 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
             SearchTypeEnum.USER.getValue(),
             SearchTypeEnum.PICTURE.getValue(),
             SearchTypeEnum.WEB.getValue(),
-            "album",
-            "illustration"
+            SearchTypeEnum.ALBUM.getValue(),
+            SearchTypeEnum.ILLUSTRATION.getValue()
     );
 
     @Override
@@ -75,16 +81,16 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         item.setTitle(StrUtil.trim(addRequest.getTitle()));
         item.setCoverUrl(addRequest.getCoverUrl());
         item.setDetailUrl(addRequest.getDetailUrl());
-        item.setTags(com.elaina.search.model.enums.SearchTypeEnum.toJsonTags(normalizedTags));
+        item.setTags(SearchTypeEnum.toJsonTags(normalizedTags));
         try {
             this.save(item);
             return item.getId();
         } catch (DuplicateKeyException e) {
             // 重复收藏幂等返回：查出已有记录 id
-            FavoriteItem existing = this.getOne(new QueryWrapper<FavoriteItem>()
-                    .eq("userId", userId)
-                    .eq("contentType", addRequest.getContentType())
-                    .eq("contentKey", addRequest.getContentKey()));
+            FavoriteItem existing = this.getOne(new LambdaQueryWrapper<FavoriteItem>()
+                    .eq(FavoriteItem::getUserId, userId)
+                    .eq(FavoriteItem::getContentType, addRequest.getContentType())
+                    .eq(FavoriteItem::getContentKey, addRequest.getContentKey()));
             log.info("duplicate favorite ignored, userId={}, type={}, key={}",
                     userId, addRequest.getContentType(), StringUtils.abbreviate(addRequest.getContentKey(), 64));
             return existing == null ? 0L : existing.getId();
@@ -103,12 +109,125 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
 
     @Override
     public IPage<FavoriteItem> listMyFavorites(long userId, String contentType, long current, long pageSize) {
-        QueryWrapper<FavoriteItem> queryWrapper = new QueryWrapper<FavoriteItem>()
-                .eq("userId", userId)
-                .orderByDesc("createTime");
+        LambdaQueryWrapper<FavoriteItem> queryWrapper = new LambdaQueryWrapper<FavoriteItem>()
+                .eq(FavoriteItem::getUserId, userId)
+                .orderByDesc(FavoriteItem::getCreateTime);
         if (StringUtils.isNotBlank(contentType)) {
-            queryWrapper.eq("contentType", contentType);
+            queryWrapper.eq(FavoriteItem::getContentType, contentType);
         }
         return this.page(new Page<>(Math.max(current, 1), Math.min(pageSize, 50)), queryWrapper);
+    }
+
+    @Override
+    public boolean isFavorited(long userId, String contentType, String contentKey) {
+        if (StringUtils.isAnyBlank(contentType, contentKey)) {
+            return false;
+        }
+        return this.exists(new LambdaQueryWrapper<FavoriteItem>()
+                .eq(FavoriteItem::getUserId, userId)
+                .eq(FavoriteItem::getContentType, contentType.trim())
+                .eq(FavoriteItem::getContentKey, contentKey.trim()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean toggleFavorite(FavoriteAddRequest addRequest, long userId) {
+        // 参数兜底校验（类型白名单复用 add 的同一套约束）
+        ThrowUtils.throwIf(!ALLOWED_TYPES.contains(addRequest.getContentType()),
+                ErrorCode.PARAMS_ERROR, "不支持收藏该类型内容");
+        String contentKey = StrUtil.trimToEmpty(addRequest.getContentKey());
+        ThrowUtils.throwIf(contentKey.isEmpty(), ErrorCode.PARAMS_ERROR, "内容标识不能为空");
+        FavoriteItem existing = this.getBaseMapper().selectOneIncludeDelete(userId, addRequest.getContentType(), addRequest.getContentKey());
+        if (existing != null) {
+            if (existing.getIsDelete().equals(1)) {
+                this.baseMapper.unDelete(existing.getId());
+                return true;
+            } else {
+                // 已收藏 → 取消（按主键删除，保留越权防护语义）
+                this.removeById(existing.getId());
+                return false;
+            }
+
+        }
+        addFavorite(addRequest, userId);
+        return true;
+    }
+
+    @Override
+    public void fillFavoritedKeys(SearchVO vo, Long userId) {
+        if (vo == null || userId == null) {
+            return;
+        }
+        // 1. 从各结果列表提取 (类型, 内容键) 对（键提取规则与前端卡片 content-key 严格对齐）
+        List<String[]> pairs = new ArrayList<>();
+        collectPairs(vo.getWebList(), SearchTypeEnum.WEB.getValue(), pairs);
+        collectPairs(vo.getPostList(), SearchTypeEnum.POST.getValue(), pairs);
+        collectPairs(vo.getUserList(), SearchTypeEnum.USER.getValue(), pairs);
+        collectPairs(vo.getPictureList(), SearchTypeEnum.PICTURE.getValue(), pairs);
+        if (vo.getDataList() != null) {
+            for (Object item : vo.getDataList()) {
+                // 脚本源条目：kind=gallery → album，其余 → illustration
+                String type = item instanceof GalleryItem galleryItem
+                        && "gallery".equals(galleryItem.getKind()) ? SearchTypeEnum.ALBUM.getValue() : SearchTypeEnum.ILLUSTRATION.getValue();
+                collectPairs(List.of(item), type, pairs);
+            }
+        }
+        if (pairs.isEmpty()) {
+            vo.setFavoritedKeys(List.of());
+            return;
+        }
+        vo.setFavoritedKeys(queryExistingComposites(userId, pairs));
+    }
+
+    @Override
+    public List<String> listExistingKeys(long userId,
+                                         List<FavoriteExistsRequest.Item> items) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        List<String[]> pairs = items.stream()
+                .filter(item -> StrUtil.isNotBlank(item.getContentType()) && StrUtil.isNotBlank(item.getContentKey()))
+                .map(item -> new String[]{item.getContentType().trim(), item.getContentKey().trim()})
+                .toList();
+        if (pairs.isEmpty()) {
+            return List.of();
+        }
+        return queryExistingComposites(userId, pairs);
+    }
+
+    /**
+     * 一次 SQL 查出已收藏的复合键（"类型:键"），按类型分组走 IN 查询
+     */
+    private List<String> queryExistingComposites(long userId, List<String[]> pairs) {
+        Map<String, List<String>> byType = pairs.stream().collect(
+                Collectors.groupingBy(pair -> pair[0],
+                        Collectors.mapping(pair -> pair[1], Collectors.toList())));
+        // 动态拼装 (type = ? and key in (...)) or (...) 单条查询
+        LambdaQueryWrapper<FavoriteItem> wrapper = new LambdaQueryWrapper<FavoriteItem>()
+                .eq(FavoriteItem::getUserId, userId)
+                .and(outer -> {
+                    for (Map.Entry<String, List<String>> entry : byType.entrySet()) {
+                        outer.or(inner -> inner.eq(FavoriteItem::getContentType, entry.getKey())
+                                .in(FavoriteItem::getContentKey, entry.getValue()));
+                    }
+                });
+        return this.list(wrapper).stream()
+                .map(item -> item.getContentType() + ":" + item.getContentKey())
+                .toList();
+    }
+
+    /**
+     * 提取单类结果列表的内容键对（键提取统一走 utils，避免 service 依赖 datasource 模型）
+     */
+    private void collectPairs(List<?> items, String type, List<String[]> pairs) {
+        if (items == null) {
+            return;
+        }
+        for (Object item : items) {
+            String key = FavoriteKeyUtils.extract(item);
+            if (StringUtils.isNotBlank(key)) {
+                pairs.add(new String[]{type, key});
+            }
+        }
     }
 }

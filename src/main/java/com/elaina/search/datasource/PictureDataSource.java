@@ -79,12 +79,51 @@ public class PictureDataSource implements TypedDataSource<Picture> {
             }
             String title = titleNode == null ? "" : titleNode.attr("aria-label");
             pictures.add(new Picture(title, murl));
-            if (pictures.size() >= pageSize) {
+            if (pictures.size() >= (int) pageSize * 3) {
                 break;
             }
         }
+        // 相关性过滤：必应对长尾关键词/深翻页偶发返回完全无关的推广结果，
+        // 保留标题或 URL 命中任一关键词分词的条目；全被过滤时降级返回原始结果（可用性优先）
+        List<Picture> relevant = filterByRelevance(pictures, searchText);
+        List<Picture> finalList = relevant.isEmpty() ? pictures : relevant;
+        if (finalList.size() > (int) pageSize) {
+            finalList = new ArrayList<>(finalList.subList(0, (int) pageSize));
+        }
         Page<Picture> page = new Page<>(pageNum, pageSize);
-        page.setRecords(pictures);
+        page.setRecords(finalList);
+        // 渐进式总数：必应爬虫拿不到全量 total，与脚本源同一约定
+        // （当前页之前的确切数 + 当前页 + 有余量时预支一页，供前端分页器翻页）
+        boolean hasMore = (long) pictures.size() >= pageSize;
+        page.setTotal((pageNum - 1) * pageSize + finalList.size() + (hasMore ? pageSize : 0));
         return page;
+    }
+
+    /**
+     * 关键词相关性过滤：按空白/标点切分关键词取有效词根（长度 ≥ 2），
+     * 标题或 URL 命中任一词根才算相关；无有效词根时跳过过滤
+     */
+    private List<Picture> filterByRelevance(List<Picture> pictures, String keyword) {
+        List<String> tokens = new ArrayList<>();
+        for (String token : keyword.split("[\\s，。,、！!？?（）()\\[\\]]+")) {
+            String trimmed = token.trim();
+            if (trimmed.length() >= 2) {
+                tokens.add(trimmed.toLowerCase());
+            }
+        }
+        if (tokens.isEmpty()) {
+            return pictures;
+        }
+        List<Picture> relevant = new ArrayList<>();
+        for (Picture picture : pictures) {
+            String haystack = (picture.getTitle() + " " + picture.getUrl()).toLowerCase();
+            for (String token : tokens) {
+                if (haystack.contains(token)) {
+                    relevant.add(picture);
+                    break;
+                }
+            }
+        }
+        return relevant;
     }
 }

@@ -85,6 +85,16 @@ services:
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-http://localhost/oauth/redirect}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-glm-4-flash}
+      # 被墙源（danbooru/pixiv/telegraph）出站代理：本机 Clash 填 host.docker.internal + 7890
+      SCRIPT_PROXY_HOST: ${SCRIPT_PROXY_HOST:-}
+      SCRIPT_PROXY_PORT: ${SCRIPT_PROXY_PORT:-0}
+    extra_hosts:
+      # Linux 兼容；Docker Desktop 自带 host.docker.internal
+      - "host.docker.internal:host-gateway"
     ports:
       - "8101:8101"
     depends_on:

@@ -47,4 +47,9 @@ public class AiProperties {
      * AI 接口限流：每维度每分钟次数
      */
     private int rateLimitPerMinute = 10;
+
+    /**
+     * Agent 对话限流常量（次/分钟，供控制器换算速率）
+     */
+    public static final double RATE_LIMIT_AGENT_PER_MINUTE = 10.0;
 }

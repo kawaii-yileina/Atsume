@@ -1,0 +1,30 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+/**
+ * 路由表（PRD §10.1 页面清单）
+ * 路由懒加载：视图组件按需加载，减小首屏体积
+ */
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', name: 'home', component: () => import('../views/HomeView.vue') },
+    { path: '/search', name: 'search', component: () => import('../views/SearchView.vue') },
+    // AI 智能体独立入口（与 /search 完全解耦）
+    { path: '/agent', name: 'agent', component: () => import('../views/AgentView.vue') },
+    { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
+    { path: '/register', name: 'register', component: () => import('../views/RegisterView.vue') },
+    // GitHub OAuth 回调中转页：解析 code 后调用后端完成登录
+    { path: '/oauth/redirect', name: 'oauth', component: () => import('../views/OAuthRedirectView.vue') },
+    { path: '/post/:id', name: 'post-detail', component: () => import('../views/PostDetailView.vue') },
+    // 图集浏览页（A2.3）：query.url 指向专栏地址
+    { path: '/gallery', name: 'gallery', component: () => import('../views/GalleryView.vue') },
+    { path: '/post/write', name: 'post-write', component: () => import('../views/PostWriteView.vue') },
+    { path: '/user/:id', name: 'user-profile', component: () => import('../views/UserProfileView.vue') },
+    { path: '/my', name: 'my', component: () => import('../views/MyView.vue') },
+    { path: '/admin/post', name: 'admin-post', component: () => import('../views/admin/AdminPostView.vue') },
+    { path: '/admin/user', name: 'admin-user', component: () => import('../views/admin/AdminUserView.vue') },
+    { path: '/admin/datasource', name: 'admin-ds', component: () => import('../views/admin/AdminDataSourceView.vue') },
+  ],
+})
+
+export default router

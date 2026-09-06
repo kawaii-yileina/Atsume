@@ -1,0 +1,95 @@
+/**
+ * NexusSearch Design Tokens（PRD §9.2）
+ * 全站唯一色彩/字体来源：组件内禁止硬编码颜色，一律引用本文件变量
+ */
+:root {
+  /* 品牌主色与渐变 */
+  --nx-primary: #4f6bff;
+  --nx-gradient: linear-gradient(135deg, #4f6bff 0%, #8a5cff 55%, #c34dff 100%);
+  --nx-gradient-soft: linear-gradient(135deg, rgba(79, 107, 255, 0.12), rgba(195, 77, 255, 0.08));
+
+  /* 背景与表面 */
+  --nx-bg-page: #f7f8fc;
+  --nx-bg-dark: #0e1230;
+  --nx-bg-dark-2: #171c46;
+  --nx-surface: #ffffff;
+
+  /* 文本层级 */
+  --nx-text-1: #1c2044;
+  --nx-text-2: #5a607f;
+  --nx-text-3: #9aa0bc;
+  --nx-text-inverse: #ffffff;
+
+  /* 数据来源色：仅用于 Tag / 图标 / 左侧描边，禁止大面积填充 */
+  --nx-src-web: #00b782;
+  --nx-src-post: #4f6bff;
+  --nx-src-user: #ff8a3d;
+  --nx-src-picture: #c34dff;
+
+  /* 语义色 */
+  --nx-success: #23b862;
+  --nx-warning: #ffb020;
+  --nx-error: #f25555;
+
+  /* 圆角 / 阴影 / 焦点光晕 */
+  --nx-radius-card: 12px;
+  --nx-radius-pill: 24px;
+  --nx-shadow-hover: 0 6px 24px rgba(28, 32, 68, 0.08);
+  --nx-focus-glow: 0 0 0 3px rgba(79, 107, 255, 0.15);
+
+  /* 字体族 */
+  --nx-font: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --nx-font-mono: 'JetBrains Mono', Consolas, monospace;
+}
+
+/* 全局基础 */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--nx-font);
+  color: var(--nx-text-1);
+  background: var(--nx-bg-page);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* 无障碍：键盘焦点可见 */
+:focus-visible {
+  outline: 2px solid var(--nx-primary);
+  outline-offset: 2px;
+}
+
+/* 遵循系统减动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 搜索词高亮（后端 em 标记或前端渲染） */
+mark.nx-hl,
+em.nx-hl {
+  background: transparent;
+  color: var(--nx-primary);
+  font-weight: 600;
+}
+
+/* 通用卡片入场：交错淡入上移（≤240ms） */
+@keyframes nx-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nx-fade-up {
+  animation: nx-fade-up 240ms ease both;
+}

@@ -31,4 +31,17 @@ public class SearchVO {
      * 分类搜索时的统一结果出口
      */
     private List<?> dataList;
+
+    /**
+     * 分类搜索的总条数估计（爬虫/脚本源无法拿到精确总数，
+     * 采用"渐进式总数"：当前页之前的确切数 + 当前页 + 有下一页时再加一页，
+     * 保证前端分页器能翻到下一页）
+     */
+    private Long total;
+
+    /**
+     * 本页结果中当前用户已收藏的内容键集合（"类型:键" 复合格式；未登录为 null）。
+     * 后端一次 SQL 回填，避免前端逐卡片 N+1 查询
+     */
+    private java.util.List<String> favoritedKeys;
 }

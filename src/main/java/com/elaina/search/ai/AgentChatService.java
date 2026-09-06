@@ -7,11 +7,14 @@ import com.elaina.search.config.AiProperties;
 import com.elaina.search.model.entity.ChatSession;
 
 import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.service.AiServices;
-import lombok.RequiredArgsConstructor;
+import dev.langchain4j.service.TokenStream;
+import dev.langchain4j.service.tool.HallucinatedToolNameStrategy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -25,10 +28,11 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class AgentChatService {
 
     private final ObjectProvider<ChatModel> chatModelProvider;
+
+    private final ObjectProvider<StreamingChatModel> streamingModelProvider;
 
     private final DbChatMemoryStore memoryStore;
 
@@ -43,43 +47,68 @@ public class AgentChatService {
      */
     private volatile SearchAgent searchAgent;
 
-    /**
-     * 单轮对话：记忆持久化 → Agent 推理（工具调用）→ 展示消息落库 → 组装结构化响应
-     */
-    public AgentChatResponse chat(String sessionKey, String message, Long userId) {
-        ChatModel model = chatModelProvider.getIfAvailable();
-        if (!aiProperties.isEnabled() || model == null) {
-            return new AgentChatResponse("fallback",
-                    "AI 智能体未启用（需要配置 nexus.ai.enabled=true 并配置模型 Key），"
-                            + "请使用普通搜索，或联系管理员开启 AI 能力。",
-                    List.of());
-        }
-
-        SearchAgent agent = obtainAgent();
-        ChatSession session = memoryStore.ensureSession(sessionKey, userId);
-        memoryStore.fillTitleIfAbsent(session, message);
-
-        // 展示消息（用户侧）入审计
-        memoryStore.appendDisplayMessage(sessionKey, UserMessage.from(message));
-
-        // Agent 推理：工具产生的结构化结果经 AgentResultCache 暂存（会话通过 ThreadLocal 绑定）
-        SearchTools.bindSession(sessionKey);
-        String reply;
-        try {
-            reply = agent.chat(sessionKey, message);
-        } finally {
-            SearchTools.clearSession();
-        }
-        List<AgentChatResponse.ResultBlock> blocks = agentResultCache.drain(sessionKey);
-
-        // 展示消息（AI 侧）入审计
-        memoryStore.appendDisplayMessage(sessionKey, AiMessage.from(reply));
-
-        return new AgentChatResponse("ai", reply, blocks);
+    public AgentChatService(ObjectProvider<ChatModel> chatModelProvider,
+                            ObjectProvider<StreamingChatModel> streamingModelProvider,
+                            DbChatMemoryStore memoryStore,
+                            AgentResultCache agentResultCache,
+                            AiProperties aiProperties,
+                            SearchTools searchTools) {
+        this.chatModelProvider = chatModelProvider;
+        this.streamingModelProvider = streamingModelProvider;
+        this.memoryStore = memoryStore;
+        this.agentResultCache = agentResultCache;
+        this.aiProperties = aiProperties;
+        this.searchTools = searchTools;
     }
 
     /**
-     * Agent 实例懒构建（仅构建一次）
+     * AI 是否可用（总开关 + 模型 Bean 存在）
+     */
+    public boolean isAiAvailable() {
+        return aiProperties.isEnabled() && chatModelProvider.getIfAvailable() != null;
+    }
+
+    /**
+     * 流式对话（/agent 主链路）：调用前完成记忆准备，返回 TokenStream 供控制器绑定 SSE 回调；
+     * 完成回调中负责 AI 展示消息落库与结果块交付
+     */
+    public TokenStream prepareAndStream(String sessionKey, String message, Long userId) {
+        StreamingChatModel model = streamingModelProvider.getIfAvailable();
+        if (!aiProperties.isEnabled() || model == null) {
+            // 正常流程控制器会先做 isAiAvailable 检查，此处仅作防御性兜底
+            throw new IllegalStateException("AI disabled");
+        }
+        SearchAgent agent = obtainAgent();
+        ChatSession session = memoryStore.ensureSession(sessionKey, userId);
+        memoryStore.fillTitleIfAbsent(session, message);
+        // 用户展示消息入审计（AI 侧消息在 onCompleteResponse 回调中落库）
+        memoryStore.appendDisplayMessage(sessionKey, UserMessage.from(message));
+
+        // 工具内的会话上下文由 @MemoryId 注入（异步线程安全）
+        return agent.chatStream(sessionKey, message);
+    }
+
+    /**
+     * 流式完成收尾（控制器在 onCompleteResponse 中调用）：
+     * 1) 结果块出栈交给控制器序列化；2) AI 全文 + 结果块 JSON 落库（刷新后仍可渲染）
+     */
+    public List<AgentChatResponse.ResultBlock> drainBlocks(String sessionKey) {
+        return agentResultCache.drain(sessionKey);
+    }
+
+    public void persistAiDisplay(String sessionKey, String replyText, String blocksJson) {
+        memoryStore.appendAiDisplayMessage(sessionKey, replyText, blocksJson);
+    }
+
+    /**
+     * 异常清场（丢弃本轮半成品结果块）
+     */
+    public void cleanupOnError(String sessionKey) {
+        agentResultCache.drain(sessionKey);
+    }
+
+    /**
+     * Agent 实例懒构建（仅构建一次；同步/流式模型同时注册）
      */
     private SearchAgent obtainAgent() {
         SearchAgent agent = searchAgent;
@@ -89,13 +118,22 @@ public class AgentChatService {
         synchronized (this) {
             if (searchAgent == null) {
                 ChatModel model = chatModelProvider.getObject();
+                StreamingChatModel streamingModel = streamingModelProvider.getObject();
                 searchAgent = AiServices.builder(SearchAgent.class)
                         .chatModel(model)
+                        .streamingChatModel(streamingModel)
                         .chatMemoryProvider(memoryId -> MessageWindowChatMemory.builder()
                                 .id(memoryId)
                                 .maxMessages(aiProperties.getMemoryWindow())
                                 .chatMemoryStore(memoryStore)
                                 .build())
+                        .hallucinatedToolNameStrategy(toolExecutionRequest -> {
+                            String retryMessage = String.format(
+                                    "Tool '%s' does not exist. Available tools are: %s. " +
+                                            "Please use one of the available tools.",
+                                    toolExecutionRequest.name(), "listCapabilities,executeSearchPlan");
+                            return ToolExecutionResultMessage.from(toolExecutionRequest, retryMessage);
+                        })
                         .tools(searchTools)
                         .build();
                 log.info("SearchAgent assembled, model={}", aiProperties.getModel());

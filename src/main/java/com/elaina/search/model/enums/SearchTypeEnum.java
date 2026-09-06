@@ -23,7 +23,15 @@ public enum SearchTypeEnum {
     /**
      * 视频源：OCP 自证演示值（演示"新增数据源仅枚举加一行"），随 VideoDataSource 桩接入
      */
-    VIDEO("video", "视频");
+    VIDEO("video", "视频"),
+    /**
+     * 插画源（A2 脚本化多源：danbooru.js + pixiv.js，结果合并展示）
+     */
+    ILLUSTRATION("illustration", "插画"),
+    /**
+     * 图集源（A2 脚本化：cosplaytele.js，Telegraph 相册）
+     */
+    ALBUM("album", "图集");
 
     private final String value;
 
