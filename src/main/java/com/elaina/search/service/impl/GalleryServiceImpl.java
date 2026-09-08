@@ -22,6 +22,7 @@ import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.vo.GalleryDetailVO;
 import com.elaina.search.service.GalleryService;
+import com.elaina.search.utils.JsonUtils;
 import com.elaina.search.utils.NetUtils;
 
 import lombok.extern.slf4j.Slf4j;
@@ -77,8 +78,8 @@ public class GalleryServiceImpl implements GalleryService {
 
         com.fasterxml.jackson.databind.JsonNode posts;
         try {
-            posts = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body);
-        } catch (IOException e) {
+            posts = JsonUtils.readTree(body);
+        } catch (RuntimeException e) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "图集数据解析失败");
         }
         if (!posts.isArray() || posts.isEmpty()) {

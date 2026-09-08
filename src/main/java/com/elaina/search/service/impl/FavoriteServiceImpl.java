@@ -24,7 +24,9 @@ import com.elaina.search.model.dto.favorite.FavoriteAddRequest;
 import com.elaina.search.model.entity.FavoriteItem;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.service.FavoriteService;
+import com.elaina.search.service.TasteProfileService;
 
+import com.elaina.search.utils.JsonUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -45,6 +47,8 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         implements FavoriteService {
 
     private final SensitiveWordManager sensitiveWordManager;
+
+    private final TasteProfileService tasteProfileService;
 
     /**
      * 允许收藏的内容类型白名单（必须是注册表可产出或平台自有内容）
@@ -84,6 +88,10 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         item.setTags(SearchTypeEnum.toJsonTags(normalizedTags));
         try {
             this.save(item);
+            // 口味画像沉淀（旁路增强，失败静默）：收藏标签是强偏好信号
+            if (!normalizedTags.isEmpty()) {
+                tasteProfileService.recordFavoriteTags(userId, normalizedTags);
+            }
             return item.getId();
         } catch (DuplicateKeyException e) {
             // 重复收藏幂等返回：查出已有记录 id
@@ -141,6 +149,10 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         if (existing != null) {
             if (existing.getIsDelete().equals(1)) {
                 this.baseMapper.unDelete(existing.getId());
+                List<String> normalizedTags = JsonUtils.toList(existing.getTags(), String.class);
+                if (!normalizedTags.isEmpty()) {
+                    tasteProfileService.recordFavoriteTags(userId, normalizedTags);
+                }
                 return true;
             } else {
                 // 已收藏 → 取消（按主键删除，保留越权防护语义）

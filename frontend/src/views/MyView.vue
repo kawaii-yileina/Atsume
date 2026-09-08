@@ -17,11 +17,12 @@ import {
   removeSubscription,
   type SubscriptionVO,
 } from '../api/subscription'
+import { clearMyTasteProfile, getMyTasteProfile, type TasteProfile } from '../api/taste'
 
 const auth = useAuthStore()
 const router = useRouter()
 
-const activeTab = ref<'posts' | 'favour' | 'library' | 'subs'>('posts')
+const activeTab = ref<'posts' | 'favour' | 'library' | 'subs' | 'taste'>('posts')
 const posts = ref<PostVO[]>([])
 const loading = ref(false)
 const error = ref(false)
@@ -37,6 +38,10 @@ const subType = ref('album')
 const subKeyword = ref('')
 const subLoading = ref(false)
 const subChecking = ref(0)
+
+// ---- 我的画像（A3.1，隐私红线：可查看/可清除） ----
+const taste = ref<TasteProfile | null>(null)
+const tasteLoading = ref(false)
 
 const SUB_TYPE_OPTIONS = [
   { value: 'album', label: '图集专栏' },
@@ -76,6 +81,8 @@ async function load() {
     } else if (activeTab.value === 'subs') {
       subLoading.value = true
       subs.value = await listSubscriptions()
+    } else if (activeTab.value === 'taste') {
+      taste.value = await getMyTasteProfile()
     } else {
       posts.value = []
     }
@@ -131,6 +138,13 @@ async function onCheckSub(item: SubscriptionVO) {
   }
 }
 
+/** 一键清除画像（隐私红线） */
+async function onClearTaste() {
+  await clearMyTasteProfile()
+  taste.value = await getMyTasteProfile()
+  message.success('画像已清除，后续行为会重新沉淀')
+}
+
 /** 查看更新：清红点并跳到对应搜索页 */
 async function onOpenSub(item: SubscriptionVO) {
   if (item.newCount > 0) {
@@ -156,6 +170,7 @@ onMounted(load)
           </a-badge>
         </template>
       </a-tab-pane>
+      <a-tab-pane key="taste" tab="我的画像" />
     </a-tabs>
 
     <!-- 订阅更新流（A2.4）：关键词红点 + 立即检查 + 点击直达 -->
@@ -204,6 +219,41 @@ onMounted(load)
           </div>
         </div>
       </div>
+    </template>
+
+    <!-- 我的画像（A3.1）：显式行为沉淀，隐私红线 = 可查看 + 可一键清除 -->
+    <template v-else-if="activeTab === 'taste'">
+      <a-spin :spinning="tasteLoading">
+        <div class="nx-taste-head">
+          <span class="nx-lib-tag">画像仅来自你的显式行为（搜索/收藏/订阅），随时可清除</span>
+          <a-popconfirm title="确定清除全部画像？" @confirm="onClearTaste">
+            <a-button size="small" danger>清除画像</a-button>
+          </a-popconfirm>
+        </div>
+
+        <template v-if="taste">
+          <div v-if="taste.tags.length" class="nx-taste-section">
+            <h3 class="nx-taste-title">偏好标签</h3>
+            <div class="nx-taste-chips">
+              <a-tag v-for="entry in taste.tags" :key="entry.tag" color="purple" class="nx-taste-chip">
+                {{ entry.tag }} · {{ entry.weight }}
+              </a-tag>
+            </div>
+          </div>
+          <div v-if="taste.keywords.length" class="nx-taste-section">
+            <h3 class="nx-taste-title">偏好关键词</h3>
+            <div class="nx-taste-chips">
+              <a-tag v-for="entry in taste.keywords" :key="entry.keyword" color="cyan" class="nx-taste-chip">
+                {{ entry.keyword }} · {{ entry.weight }}
+              </a-tag>
+            </div>
+          </div>
+          <a-empty
+            v-if="!taste.tags.length && !taste.keywords.length"
+            description="画像还是空的：去搜索、收藏、订阅，画像会自动沉淀"
+          />
+        </template>
+      </a-spin>
     </template>
 
     <!-- 我的帖子 / 我的收藏（原逻辑） -->
@@ -335,5 +385,27 @@ onMounted(load)
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.nx-taste-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.nx-taste-section {
+  margin-bottom: 20px;
+}
+.nx-taste-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.nx-taste-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nx-taste-chip {
+  font-size: 13px;
 }
 </style>

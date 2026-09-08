@@ -15,6 +15,7 @@ import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.script.ScriptDefinition;
 import com.elaina.search.script.ScriptRegistry;
 import com.elaina.search.service.PostService;
+import com.elaina.search.service.TasteProfileService;
 import com.elaina.search.service.UserService;
 
 import dev.langchain4j.agent.tool.P;
@@ -51,6 +52,8 @@ public class SearchTools {
     private final UserService userService;
 
     private final ScriptRegistry scriptRegistry;
+
+    private final TasteProfileService tasteProfileService;
 
     @Tool("列出当前可用的数据源类型及能力说明，搜索前必须先调用本工具")
     public String listCapabilities(@ToolMemoryId String sessionId) {
@@ -95,6 +98,9 @@ public class SearchTools {
             // 空结果也入缓存：前端需要展示该源的空态
             log.debug("agent tool append, sessionId={}, type={}, items={}", sessionId, type, items.size());
             agentResultCache.append(sessionId, new AgentChatResponse.ResultBlock(type, items));
+            // 口味画像沉淀（旁路增强，失败静默）：搜索关键词是核心偏好信号
+            Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
+            tasteProfileService.recordSearchKeyword(userId, searchText);
             // 给 LLM 的是精简摘要，完整数据经缓存直达前端
             return "共 " + items.size() + " 条结果（已展示给用户），请用一句话概括这些结果";
         } catch (Exception e) {

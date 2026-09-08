@@ -5,17 +5,28 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="33abdabe-ace7-4944-a60b-a32a59624d60" name="更改" comment="第一次提交">
+      <change afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/utils/JsonUtils.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/doc/AI智能搜索需求与设计.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/AI智能搜索需求与设计.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/doc/PRD.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/PRD.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/doc/需求文档.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/需求文档.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchAgent.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchAgent.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/components.d.ts" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/components.d.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/src/components/search/WebResultCard.vue" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/components/search/WebResultCard.vue" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/frontend/src/views/MyView.vue" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/views/MyView.vue" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchTools.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchTools.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/FavoriteServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/FavoriteServiceImpl.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/SubscriptionServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/SubscriptionServiceImpl.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/test/java/com/elaina/search/ai/SearchToolsTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/test/java/com/elaina/search/ai/SearchToolsTest.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
     <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="FileTemplateManagerImpl">
+    <option name="RECENT_TEMPLATES">
+      <list>
+        <option value="Class" />
+      </list>
+    </option>
   </component>
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -105,7 +116,7 @@
       <workItem from="1788512903398" duration="6778000" />
       <workItem from="1788587294193" duration="18594000" />
       <workItem from="1788679752378" duration="3266000" />
-      <workItem from="1788850213551" duration="490000" />
+      <workItem from="1788850213551" duration="7333000" />
     </task>
     <task id="LOCAL-00001" summary="第一次提交">
       <option name="closed" value="true" />

@@ -11,6 +11,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.utils.JsonUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
@@ -97,7 +98,7 @@ public class GalleryScriptEngine {
                 } else {
                     // 以 JSON 为桥接：Map → JSON → 原生 JS 对象，
                     // 避免 Map 宿主对象属性访问语义差异（opts.tag 在 Map 上取不到）
-                    String optsJson = new ObjectMapper().writeValueAsString(opts);
+                    String optsJson = JsonUtils.toJson(opts);
                     optsValue = context.eval("js", "JSON.parse").execute(optsJson);
                 }
                 Value result = searchFn.execute(keyword, page, optsValue);

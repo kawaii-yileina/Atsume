@@ -11,7 +11,9 @@ import com.elaina.search.model.entity.Post;
 import com.elaina.search.model.vo.PostVO;
 import com.elaina.search.script.ScriptRegistry;
 import com.elaina.search.service.PostService;
+import com.elaina.search.service.TasteProfileService;
 import com.elaina.search.service.UserService;
+
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,9 +49,10 @@ class SearchToolsTest {
         UserService userService = mock(UserService.class);
         ScriptRegistry scriptRegistry = mock(ScriptRegistry.class);
         when(scriptRegistry.getDefinitions()).thenReturn(List.of());
+        TasteProfileService tasteProfileService = mock(TasteProfileService.class);
         agentResultCache = new AgentResultCache();
         searchTools = new SearchTools(dataSourceRegistry, new SensitiveWordManager(),
-                agentResultCache, postService, userService, scriptRegistry);
+                agentResultCache, postService, userService, scriptRegistry, tasteProfileService);
     }
 
     @Test

@@ -25,7 +25,6 @@ const SOURCE_LABELS: Record<string, string> = {
         :content-key="result.url"
         :title="result.title"
         :detail-url="result.url"
-        :tags="[result.source]"
       />
     </div>
     <p v-if="result.snippet" class="nx-web-snippet">{{ result.snippet }}</p>

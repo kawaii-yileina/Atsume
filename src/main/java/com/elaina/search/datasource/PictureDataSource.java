@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import cn.hutool.json.JSONUtil;
+import com.elaina.search.utils.JsonUtils;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
@@ -72,7 +72,7 @@ public class PictureDataSource implements TypedDataSource<Picture> {
                 continue;
             }
             String metaJson = meta.attr("m");
-            String murl = JSONUtil.parseObj(metaJson).getStr("murl");
+            String murl = JsonUtils.readTree(metaJson).path("murl").asText("");
             Element titleNode = card.selectFirst(".inflnk");
             if (murl == null || murl.isBlank()) {
                 continue;

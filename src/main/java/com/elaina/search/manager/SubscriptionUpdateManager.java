@@ -15,6 +15,7 @@ import com.elaina.search.mapper.SubscriptionMapper;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.entity.Picture;
 import com.elaina.search.model.entity.Subscription;
+import com.elaina.search.utils.JsonUtils;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -99,7 +100,7 @@ public class SubscriptionUpdateManager {
         update.setId(subscription.getId());
         update.setLastSyncTime(LocalDateTime.now());
         // 快照滚动为最新一页；首检仅建立基线（seen 为空），避免刚订阅就满屏红点
-        update.setLastSeenKeys(JSONUtil.toJsonStr(
+        update.setLastSeenKeys(JsonUtils.toJson(
                 currentKeys.stream().limit(properties.getSnapshotSize()).toList()));
         if (!seen.isEmpty() && fresh > 0) {
             int newCount = Math.min(MAX_NEW_COUNT,
@@ -124,7 +125,7 @@ public class SubscriptionUpdateManager {
         if (item instanceof WebResult webResult) {
             return webResult.url();
         }
-        String json = JSONUtil.toJsonStr(item);
+        String json = JsonUtils.toJson(item);
         return json.length() > 300 ? DigestUtil.md5Hex(json) : json;
     }
 
@@ -133,7 +134,7 @@ public class SubscriptionUpdateManager {
             return Set.of();
         }
         try {
-            return new HashSet<>(JSONUtil.toList(json, String.class));
+            return new HashSet<>(JsonUtils.toList(json, String.class));
         } catch (Exception e) {
             return Set.of();
         }

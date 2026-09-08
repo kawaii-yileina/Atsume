@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.utils.JsonUtils;
 import com.elaina.search.utils.NetUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -122,13 +123,8 @@ public class ScriptHttpClient {
             }
             throw new ScriptExecutionException("脚本 HTTP 请求失败: " + NetUtils.maskUrl(url), e);
         }
-        // record 直接走 Jackson：保证 body 内容被正确转义为合法 JSON
-        try {
-            return new ObjectMapper()
-                    .writeValueAsString(new ScriptHttpResponse(status, body));
-        } catch (IOException e) {
-            throw new ScriptExecutionException("脚本 HTTP 响应序列化失败", e);
-        }
+        // record 直接走统一 JSON 工具：保证 body 内容被正确转义为合法 JSON
+        return JsonUtils.toJson(new ScriptHttpResponse(status, body));
     }
 
     /**

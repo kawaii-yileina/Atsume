@@ -9,6 +9,7 @@ import com.elaina.search.ai.AgentSessionService;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
+import com.elaina.search.utils.JsonUtils;
 import com.elaina.search.config.AiProperties;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.manager.RateLimiterManager;
@@ -37,7 +38,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.elaina.search.utils.JsonUtils;
 
 /**
  * AI 智能体会话接口（/agent 独立入口，与 /search 完全解耦）
@@ -60,8 +61,6 @@ public class AgentController {
     private final UserService userService;
 
     private final RateLimiterManager rateLimiterManager;
-
-    private final ObjectMapper objectMapper;
 
     /**
      * 对话请求体
@@ -130,10 +129,10 @@ public class AgentController {
                                 : StringUtils.defaultString(response.aiMessage().text()));
                         List<AgentChatResponse.ResultBlock> blocks = agentChatService.drainBlocks(sessionKey);
                         try {
-                            String blocksJson = objectMapper.writeValueAsString(blocks);
+                            String blocksJson = JsonUtils.toJson(blocks);
                             agentChatService.persistAiDisplay(sessionKey, reply, blocksJson);
                             sendDone(emitter, new AgentChatResponse("ai", reply, blocks));
-                        } catch (JsonProcessingException e) {
+                        } catch (RuntimeException e) {
                             log.warn("agent blocks serialize failed, sessionKey={}", sessionKey, e);
                             agentChatService.persistAiDisplay(sessionKey, reply, null);
                             sendDone(emitter, new AgentChatResponse("ai", reply, List.of()));
@@ -212,7 +211,7 @@ public class AgentController {
     private void sendDone(SseEmitter emitter, AgentChatResponse response) {
         try {
             emitter.send(SseEmitter.event().name("done")
-                    .data(objectMapper.writeValueAsString(response), MediaType.APPLICATION_JSON));
+                    .data(JsonUtils.toJson(response), MediaType.APPLICATION_JSON));
             emitter.complete();
         } catch (IOException e) {
             emitter.completeWithError(e);

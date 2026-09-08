@@ -2,9 +2,9 @@ package com.elaina.search.model.enums;
 
 import java.util.Arrays;
 
-import cn.hutool.json.JSONUtil;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
+import com.elaina.search.utils.JsonUtils;
 
 import lombok.Getter;
 
@@ -62,19 +62,19 @@ public enum SearchTypeEnum {
     }
 
     /**
-     * 标签列表与 json 串互转的唯一入口，避免散落的字符串拼接
+     * 标签列表与 json 串互转的唯一入口，避免散落的字符串拼接（序列化统一走 JsonUtils）
      */
     public static String toJsonTags(java.util.List<String> tags) {
         if (tags == null || tags.isEmpty()) {
             return "[]";
         }
-        return JSONUtil.toJsonStr(tags);
+        return JsonUtils.toJson(tags);
     }
 
     public static java.util.List<String> fromJsonTags(String tagsJson) {
         if (tagsJson == null || tagsJson.isBlank()) {
             return java.util.Collections.emptyList();
         }
-        return JSONUtil.toList(tagsJson, String.class);
+        return JsonUtils.toList(tagsJson, String.class);
     }
 }

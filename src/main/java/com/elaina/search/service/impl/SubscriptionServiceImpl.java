@@ -14,6 +14,7 @@ import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.model.vo.SubscriptionVO;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.service.SubscriptionService;
+import com.elaina.search.service.TasteProfileService;
 
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Resource
     private SubscriptionUpdateManager subscriptionUpdateManager;
 
+    @Resource
+    private TasteProfileService tasteProfileService;
+
     private final SubscriptionProperties properties;
 
     public SubscriptionServiceImpl(SubscriptionProperties properties) {
@@ -82,6 +86,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         subscription.setLastSeenKeys("[]");
         try {
             subscriptionMapper.insert(subscription);
+            // 口味画像沉淀（旁路增强，失败静默）：订阅是长线偏好信号
+            tasteProfileService.recordSearchKeyword(userId, keyword);
             return subscription.getId();
         } catch (DuplicateKeyException e) {
             // uk 幂等兜底：重复订阅返回已有 id

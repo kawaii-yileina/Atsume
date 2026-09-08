@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 
 import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.model.enums.SearchTypeEnum;
+import com.elaina.search.utils.JsonUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -194,10 +195,9 @@ public class ScriptRegistry {
 
     private ScriptMeta parseMeta(String json, String location) {
         try {
-            ScriptMeta meta = new ObjectMapper()
-                    .readValue(json, ScriptMeta.class);
+            ScriptMeta meta = JsonUtils.fromJson(json, ScriptMeta.class);
             return meta == null ? new ScriptMeta() : meta;
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             log.warn("脚本元数据 JSON 解析失败，按空元数据处理: {} ({})", location, e.getMessage());
             return new ScriptMeta();
         }
