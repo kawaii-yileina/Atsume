@@ -42,6 +42,10 @@ public class AgentChatService {
 
     private final SearchTools searchTools;
 
+    private final SiteCapabilityTools siteCapabilityTools;
+
+    private final DiscoveryTools discoveryTools;
+
     /**
      * Agent 实例懒加载缓存（模型 Bean 可用时构建一次；AiServices 实例线程安全）
      */
@@ -52,13 +56,17 @@ public class AgentChatService {
                             DbChatMemoryStore memoryStore,
                             AgentResultCache agentResultCache,
                             AiProperties aiProperties,
-                            SearchTools searchTools) {
+                            SearchTools searchTools,
+                            SiteCapabilityTools siteCapabilityTools,
+                            DiscoveryTools discoveryTools) {
         this.chatModelProvider = chatModelProvider;
         this.streamingModelProvider = streamingModelProvider;
         this.memoryStore = memoryStore;
         this.agentResultCache = agentResultCache;
         this.aiProperties = aiProperties;
         this.searchTools = searchTools;
+        this.siteCapabilityTools = siteCapabilityTools;
+        this.discoveryTools = discoveryTools;
     }
 
     /**
@@ -93,7 +101,10 @@ public class AgentChatService {
      * 1) 结果块出栈交给控制器序列化；2) AI 全文 + 结果块 JSON 落库（刷新后仍可渲染）
      */
     public List<AgentChatResponse.ResultBlock> drainBlocks(String sessionKey) {
-        return agentResultCache.drain(sessionKey);
+        List<AgentChatResponse.ResultBlock> blocks = agentResultCache.drain(sessionKey);
+        // 非破坏性副本：站内能力工具（收藏第 N 条）跨轮读取最近结果
+        agentResultCache.putLatest(sessionKey, blocks);
+        return blocks;
     }
 
     public void persistAiDisplay(String sessionKey, String replyText, String blocksJson) {
@@ -134,7 +145,7 @@ public class AgentChatService {
                                     toolExecutionRequest.name(), "listCapabilities,executeSearchPlan");
                             return ToolExecutionResultMessage.from(toolExecutionRequest, retryMessage);
                         })
-                        .tools(searchTools)
+                        .tools(searchTools, siteCapabilityTools, discoveryTools)
                         .build();
                 log.info("SearchAgent assembled, model={}", aiProperties.getModel());
             }

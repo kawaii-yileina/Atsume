@@ -37,4 +37,28 @@ public class AgentResultCache {
         List<AgentChatResponse.ResultBlock> blocks = cache.asMap().remove(sessionId);
         return blocks == null ? List.of() : blocks;
     }
+
+    /**
+     * 最新一轮结果块的"非破坏性"副本：drain 会清空缓存，但站内能力工具
+     * （如"收藏上一轮的第 N 条"）需要跨轮访问最近结果，这里另存一份供读取
+     */
+    private final Cache<String, List<AgentChatResponse.ResultBlock>> latestBlocks = Caffeine.newBuilder()
+            .expireAfterAccess(Duration.ofMinutes(60))
+            .maximumSize(2000)
+            .build();
+
+    /**
+     * 覆盖记录最新一轮结果块（每轮响应完成时调用）
+     */
+    public void putLatest(String sessionId, List<AgentChatResponse.ResultBlock> blocks) {
+        latestBlocks.put(sessionId, List.copyOf(blocks == null ? List.of() : blocks));
+    }
+
+    /**
+     * 读取最新一轮结果块（不存在返回空列表；读取不清空）
+     */
+    public List<AgentChatResponse.ResultBlock> getLatest(String sessionId) {
+        List<AgentChatResponse.ResultBlock> blocks = latestBlocks.getIfPresent(sessionId);
+        return blocks == null ? List.of() : blocks;
+    }
 }
