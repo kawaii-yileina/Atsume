@@ -12,6 +12,8 @@ import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.dto.post.PostQueryRequest;
 import com.elaina.search.model.dto.user.UserQueryRequest;
 import com.elaina.search.model.enums.SearchTypeEnum;
+import com.elaina.search.script.ScriptDefinition;
+import com.elaina.search.script.ScriptRegistry;
 import com.elaina.search.service.PostService;
 import com.elaina.search.service.UserService;
 
@@ -47,6 +49,8 @@ public class SearchTools {
     private final PostService postService;
 
     private final UserService userService;
+
+    private final ScriptRegistry scriptRegistry;
 
     @Tool("列出当前可用的数据源类型及能力说明，搜索前必须先调用本工具")
     public String listCapabilities(@ToolMemoryId String sessionId) {
@@ -123,5 +127,65 @@ public class SearchTools {
                 yield dataSource.doSearch(searchText, page, pageSize);
             }
         };
+    }
+
+    @Tool("列出脚本化数据源（插件源）的名称、能力与健康状况；需要诊断某个脚本源时先从本工具结果里取脚本名")
+    public String listScriptSources(@ToolMemoryId String sessionId) {
+        List<ScriptDefinition> definitions = scriptRegistry.getDefinitions();
+        if (definitions.isEmpty()) {
+            return "当前没有装载任何脚本数据源";
+        }
+        return definitions.stream()
+                .map(def -> {
+                    int failures = scriptRegistry.failureCount(def.meta().getName());
+                    String health = failures == 0 ? "健康" : failures < 3 ? "波动（最近失败 " + failures + " 次）"
+                            : "异常（连续失败 " + failures + " 次，建议用 diagnoseSource 诊断）";
+                    return "- " + def.meta().getName() + "（" + def.meta().getDisplayName() + "）"
+                            + " type=" + def.meta().getSearchType()
+                            + (def.meta().isRequiresAuth() ? " [需要用户登录凭据，用户拒绝提供时请换用其他源]" : "")
+                            + " 状态=" + health
+                            + "｜" + def.meta().getDescription();
+                })
+                .collect(Collectors.joining("\n"));
+    }
+
+    @Tool("热重载脚本数据源：重新装载全部插件脚本。仅在脚本文件已被修复/更新后调用，不要连续重复调用")
+    public String reloadScriptSources(@ToolMemoryId String sessionId) {
+        try {
+            scriptRegistry.reload();
+            List<String> names = scriptRegistry.getDefinitions().stream()
+                    .map(def -> def.meta().getName())
+                    .toList();
+            return "热重载完成，当前装载脚本：" + String.join(", ", names)
+                    + "；可再用 diagnoseSource 确认目标源是否恢复";
+        } catch (Exception e) {
+            log.warn("agent reload script sources failed", e);
+            return "热重载失败：" + e.getMessage();
+        }
+    }
+
+    @Tool("诊断脚本数据源健康状态：返回失败计数与处置建议；源连续失败时调用本工具并向用户说明原因")
+    public String diagnoseSource(@ToolMemoryId String sessionId,
+                                 @P("脚本名，来自 listScriptSources") String scriptName) {
+        ScriptDefinition definition = scriptRegistry.getDefinition(StringUtils.trimToEmpty(scriptName));
+        if (definition == null) {
+            return "脚本不存在: " + scriptName + "（可用脚本见 listScriptSources）";
+        }
+        int failures = scriptRegistry.failureCount(definition.meta().getName());
+        StringBuilder report = new StringBuilder();
+        report.append("脚本 ").append(definition.meta().getName())
+                .append("（").append(definition.meta().getDisplayName()).append("）诊断：\n");
+        report.append("- 连续失败次数：").append(failures).append("\n");
+        if (failures == 0) {
+            report.append("- 状态：健康，可直接使用 executeSearchPlan 搜索");
+        } else if (failures < 3) {
+            report.append("- 状态：偶发波动，可重试一次；若再次失败请如实告知用户该源暂不可用");
+        } else {
+            report.append("- 状态：持续异常，常见原因：站点改版导致脚本失效、目标站点网络不可达。\n");
+            report.append("- 处置建议：告知用户该源暂时不可用并推荐其他可用源；");
+            report.append("管理员可执行脚本热重载（POST /api/script/reload）尝试恢复，");
+            report.append("若为站点改版需要更新脚本代码后 reload");
+        }
+        return report.toString();
     }
 }

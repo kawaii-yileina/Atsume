@@ -9,6 +9,7 @@ import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.dto.post.PostQueryRequest;
 import com.elaina.search.model.entity.Post;
 import com.elaina.search.model.vo.PostVO;
+import com.elaina.search.script.ScriptRegistry;
 import com.elaina.search.service.PostService;
 import com.elaina.search.service.UserService;
 
@@ -44,9 +45,11 @@ class SearchToolsTest {
         dataSourceRegistry = mock(DataSourceRegistry.class);
         postService = mock(PostService.class);
         UserService userService = mock(UserService.class);
+        ScriptRegistry scriptRegistry = mock(ScriptRegistry.class);
+        when(scriptRegistry.getDefinitions()).thenReturn(List.of());
         agentResultCache = new AgentResultCache();
         searchTools = new SearchTools(dataSourceRegistry, new SensitiveWordManager(),
-                agentResultCache, postService, userService);
+                agentResultCache, postService, userService, scriptRegistry);
     }
 
     @Test

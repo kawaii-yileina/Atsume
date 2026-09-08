@@ -5,39 +5,11 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="33abdabe-ace7-4944-a60b-a32a59624d60" name="更改" comment="第一次提交">
-      <change afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/pom.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/AgentChatService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/AgentChatService.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/AgentSessionService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/AgentSessionService.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/LlmConfig.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/LlmConfig.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/doc/AI智能搜索需求与设计.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/AI智能搜索需求与设计.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/doc/PRD.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/PRD.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/doc/需求文档.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/需求文档.md" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchAgent.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchAgent.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchTools.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchTools.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/memory/DbChatMemoryStore.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/memory/DbChatMemoryStore.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/memory/PersistedChatMemoryStore.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/memory/PersistedChatMemoryStore.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/config/AiProperties.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/config/AiProperties.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/controller/AgentController.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/controller/AgentController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/controller/FavoriteController.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/controller/FavoriteController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/controller/SearchController.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/controller/SearchController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/DataSource.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/DataSource.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/PictureDataSource.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/PictureDataSource.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/TypedDataSource.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/TypedDataSource.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/web/AbstractWebEngineStrategy.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/datasource/web/AbstractWebEngineStrategy.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/exception/GlobalExceptionHandler.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/exception/GlobalExceptionHandler.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/manager/RateLimiterManager.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/manager/RateLimiterManager.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/manager/SearchFacade.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/manager/SearchFacade.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/mapper/FavoriteItemMapper.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/mapper/FavoriteItemMapper.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/model/entity/ChatMessageEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/model/entity/ChatMessageEntity.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/model/enums/SearchTypeEnum.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/model/enums/SearchTypeEnum.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/model/vo/SearchVO.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/model/vo/SearchVO.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/FavoriteService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/FavoriteService.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/FavoriteServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/FavoriteServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/PostFavourServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/PostFavourServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/PostServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/PostServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/PostThumbServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/PostThumbServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/UserServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/UserServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/utils/NetUtils.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/utils/NetUtils.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/application-prod.yml" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/application-prod.yml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/test/java/com/elaina/search/ai/SearchToolsTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/test/java/com/elaina/search/ai/SearchToolsTest.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -70,34 +42,34 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;Maven.NexusSearch [clean].executor&quot;: &quot;Run&quot;,
-    &quot;Maven.NexusSearch [compile].executor&quot;: &quot;Run&quot;,
-    &quot;Maven.NexusSearch [package].executor&quot;: &quot;Run&quot;,
-    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
-    &quot;RequestMappingsPanelOrder0&quot;: &quot;0&quot;,
-    &quot;RequestMappingsPanelOrder1&quot;: &quot;1&quot;,
-    &quot;RequestMappingsPanelWidth0&quot;: &quot;75&quot;,
-    &quot;RequestMappingsPanelWidth1&quot;: &quot;75&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
-    &quot;Spring Boot.NexusSearchApplication.executor&quot;: &quot;Debug&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;master&quot;,
-    &quot;last_opened_file_path&quot;: &quot;D:/java_learn/NexusSearch&quot;,
-    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
-    &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
-    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
-    &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
-    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
-    &quot;project.structure.last.edited&quot;: &quot;模块&quot;,
-    &quot;project.structure.proportion&quot;: &quot;0.0&quot;,
-    &quot;project.structure.side.proportion&quot;: &quot;0.0&quot;,
-    &quot;settings.editor.selected.configurable&quot;: &quot;MavenSettings&quot;,
-    &quot;vue.rearranger.settings.migration&quot;: &quot;true&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "Maven.NexusSearch [clean].executor": "Run",
+    "Maven.NexusSearch [compile].executor": "Run",
+    "Maven.NexusSearch [package].executor": "Run",
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RequestMappingsPanelOrder0": "0",
+    "RequestMappingsPanelOrder1": "1",
+    "RequestMappingsPanelWidth0": "75",
+    "RequestMappingsPanelWidth1": "75",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "Spring Boot.NexusSearchApplication.executor": "Debug",
+    "git-widget-placeholder": "master",
+    "last_opened_file_path": "D:/java_learn/NexusSearch",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "project.structure.last.edited": "模块",
+    "project.structure.proportion": "0.0",
+    "project.structure.side.proportion": "0.0",
+    "settings.editor.selected.configurable": "MavenSettings",
+    "vue.rearranger.settings.migration": "true"
   }
-}</component>
+}]]></component>
   <component name="RecentsManager">
     <key name="CopyFile.RECENT_KEYS">
       <recent name="D:\java_learn\NexusSearch" />
@@ -132,7 +104,8 @@
       <workItem from="1788506863455" duration="3477000" />
       <workItem from="1788512903398" duration="6778000" />
       <workItem from="1788587294193" duration="18594000" />
-      <workItem from="1788679752378" duration="1144000" />
+      <workItem from="1788679752378" duration="3266000" />
+      <workItem from="1788850213551" duration="490000" />
     </task>
     <task id="LOCAL-00001" summary="第一次提交">
       <option name="closed" value="true" />
@@ -161,6 +134,8 @@
   </component>
   <component name="VcsManagerConfiguration">
     <MESSAGE value="第一次提交" />
-    <option name="LAST_COMMIT_MESSAGE" value="第一次提交" />
+    <MESSAGE value="AI 智能体搜索(SSE流式+受限工具+会话持久化)、脚本化多源(GraalJS沙箱:yandere/pixiv/cosplaytele)、图集浏览页、订阅更新流(3h diff红点)、跨源收藏闭环(批量回显+开关语义)、渐进式分页；" />
+    <MESSAGE value="AI 智能体搜索(SSE流式+受限工具+会话持久化)、脚本化多源(GraalJS沙箱:yandere/pixiv/cosplaytele)、图集浏览页、订阅更新流(3h diff红点)、跨源收藏闭环(批量回显+开关语义)、渐进式分页；" />
+    <option name="LAST_COMMIT_MESSAGE" value="AI 智能体搜索(SSE流式+受限工具+会话持久化)、脚本化多源(GraalJS沙箱:yandere/pixiv/cosplaytele)、图集浏览页、订阅更新流(3h diff红点)、跨源收藏闭环(批量回显+开关语义)、渐进式分页；" />
   </component>
 </project>

@@ -382,7 +382,7 @@ post_favour(id, post_id, user_id, create_time, update_time,
 | 跨源收藏 | `/favorite/add` `/favorite/{id}` `/favorite/my/list` | POST/DELETE/GET | 登录 |
 | 图集 | `/gallery/detail?url=` | GET | 公开（限流） |
 | 订阅 | `/subscription/add` `/subscription/my/list` `/subscription/{id}/read` `/subscription/{id}/check` `/subscription/{id}` `/subscription/unread-count` | POST/GET/DELETE | 登录 |
-| 脚本 | `/script/reload`（A2.5 规划） | POST | admin |
+| 脚本 | `/script/reload` `/script/list` | POST/GET | admin |
 
 ### 7.2 关键接口定义
 
@@ -567,7 +567,7 @@ response: { "code": 0, "data": { "dataList": [...], "total": 100 } }
 | M5 前端 | 首页/结果页/详情/个人中心/后台全部页面 + UI 规范落地 + URL 状态同步 | 与本 PRD 9/10 章规范一致 |
 | M6 调优交付 | 压测对比报告、docker-compose、README、Kibana 看板 | 一键启动演示成功 |
 | A1 AI 智能体与跨源收藏（已完成） | /agent 会话式 AI 搜索（SSE 流式 + 受限工具 + 会话持久化）+ 跨源收藏夹 + 收藏集成 AI 卡片 | 用户实测通过：流式回答/结果卡片/收藏/刷新还原 |
-| A2 脚本化多源与订阅（进行中） | GraalJS 沙箱多源（yandere/pixiv/cosplaytele）+ 图集浏览页 + 订阅更新流（3h diff 红点）+ 渐进式分页 +（A2.5）AI 自诊断与脚本热重载 | 三源真实数据可搜可翻页、图集可顺序浏览、订阅红点闭环；A2.5 验收后关闭 |
+| A2 脚本化多源与订阅（已完成） | GraalJS 沙箱多源（yandere/pixiv/cosplaytele）+ 图集浏览页 + 订阅更新流（3h diff 红点）+ 渐进式分页 + A2.5 AI 自诊断（listScriptSources/diagnoseSource）与脚本热重载（/script/reload） | 三源真实数据可搜可翻页、图集可顺序浏览、订阅红点闭环、AI 可诊断源故障——均已实测通过 |
 
 ---
 
