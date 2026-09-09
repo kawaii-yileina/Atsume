@@ -207,8 +207,8 @@ chat_message(id, session_id, role['user','ai','tool'], content MEDIUMTEXT,
 | A1（✅ 已完成） | LlmConfig + 会话记忆持久化 + SearchAgent（对话+executeSearchPlan）+ **跨源统一收藏（favorite 表：album/illustration/post 统一承载 + 统一标签体系表）** | /agent 多轮对话可搜可收藏；跨源收藏夹一个入口 —— 已实测交付 |
 | A2（✅ 已完成，2026-09） | 脚本沙箱体系（GraalJS：yandere/pixiv/cosplaytele，白名单+代理）+ album/illustration 类型 + 图集浏览页 + 订阅更新流（3h diff 红点）+ A2.5 自升级闭环（listScriptSources 健康自述 / diagnoseSource 诊断 / reloadScriptSources 热重载工具 + 管理端 /script/reload） | 三源可搜可翻页、图集顺序浏览、订阅红点、AI 源诊断与热重载——均已实测交付；原"Feed 页"以个人中心订阅 Tab 承载；"AI 自动改写脚本"归入 A4 ScriptDoctorAgent |
 | A3（✅ 已完成，2026-09——画像/推荐为 v1 基础版，质量专项 R24 待基础功能完善后优先实施） | DiscoveryTools + SourceDiscoveryAgent + 审核台 + **口味画像（A3.1 v1：显式行为沉淀，隐私可查可清）** + 站内全能力 Agent（A3.2：收藏/订阅/画像工具 + discoverNewContent）+ Feed 页与喜好反馈（A3.3：discovery_item 池 + /discover 页 + 反馈闭环 + 跨会话去重）+ 审核台（A3.4：发掘池管理/下架 + 脚本健康记录）；**已知缺陷定稿 → 需求文档 R24 专项（反馈信号错位、衰减失忆、语义无层级）** | 发掘闭环跑通（v1）；画像质量专项 R24 达标后兑现"比人工翻站高效"的核心价值 |
-| A4（⏳ 待开发） | ScriptDoctorAgent + **以图搜图（上传图片 → pHash 索引匹配：原图/同套/同画师）** + /agent 完整前端（SSE/会话列表/图集卡/上传入口） | 上传截图找到原图与同套图集 |
-| A5（⏳ 待开发） | 质量基建（死链过滤/pHash 去重/源健康分）+ ArchUnit 增补 + 单测 + 全量回归 + 文档同步 PRD | 全绿 + 完整体验闭环演示 |
+| A4（🔨 规划重定，2026-09：以图搜图砍掉——大站逆向搜索能力碾压、无自建价值（用户决策）；改为脚本自愈 + 搜索质量基建） | A4.1 ScriptDoctorAgent：外部脚本目录 + AI 读源脚本/生成修复提案（script_revision 表，**提案-审核制**：管理员放行才热加载）+ 源自愈闭环；A4.2 搜索质量基建（原 A5 提前）：死链过滤、跨源重复结果去重、源健康分与降级展示；A4.3 /agent 前端完善（结果卡片交互、发掘/收藏对话体验、会话管理优化） | 模拟站点改版 → AI 诊断 → 提案 → 管理员放行 → 源恢复；聚合结果无死链无重复 |
+| A5（⏳ 待开发） | 质量基建剩余（源健康分深度治理）+ ArchUnit 增补 + 单测补全 + 全量回归 + 文档同步 PRD + **R24 画像与推荐质量专项（基础功能完善后优先启动，需求文档已定稿）** | 全绿 + 完整体验闭环演示 |
 
 > 口味画像的实现约束：偏好沉淀必须显式可查看/可清除（个人中心"我的画像"），遵守编码要求隐私红线。
 > 以图搜图的实现约束：pHash 64 位汉明距离匹配，索引存 MySQL（百万级内够用），不引入向量库。
