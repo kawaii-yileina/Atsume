@@ -4,18 +4,7 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="33abdabe-ace7-4944-a60b-a32a59624d60" name="更改" comment="第一次提交">
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/utils/JsonUtils.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/doc/AI智能搜索需求与设计.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/AI智能搜索需求与设计.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/doc/需求文档.md" beforeDir="false" afterPath="$PROJECT_DIR$/doc/需求文档.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/frontend/components.d.ts" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/components.d.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/frontend/src/components/search/WebResultCard.vue" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/components/search/WebResultCard.vue" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/frontend/src/views/MyView.vue" beforeDir="false" afterPath="$PROJECT_DIR$/frontend/src/views/MyView.vue" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchTools.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/ai/SearchTools.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/FavoriteServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/FavoriteServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/SubscriptionServiceImpl.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/elaina/search/service/impl/SubscriptionServiceImpl.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/test/java/com/elaina/search/ai/SearchToolsTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/test/java/com/elaina/search/ai/SearchToolsTest.java" afterDir="false" />
-    </list>
+    <list default="true" id="33abdabe-ace7-4944-a60b-a32a59624d60" name="更改" comment="第一次提交" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -53,34 +42,34 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "Maven.NexusSearch [clean].executor": "Run",
-    "Maven.NexusSearch [compile].executor": "Run",
-    "Maven.NexusSearch [package].executor": "Run",
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "RequestMappingsPanelOrder0": "0",
-    "RequestMappingsPanelOrder1": "1",
-    "RequestMappingsPanelWidth0": "75",
-    "RequestMappingsPanelWidth1": "75",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "Spring Boot.NexusSearchApplication.executor": "Debug",
-    "git-widget-placeholder": "master",
-    "last_opened_file_path": "D:/java_learn/NexusSearch",
-    "node.js.detected.package.eslint": "true",
-    "node.js.detected.package.tslint": "true",
-    "node.js.selected.package.eslint": "(autodetect)",
-    "node.js.selected.package.tslint": "(autodetect)",
-    "nodejs_package_manager_path": "npm",
-    "project.structure.last.edited": "模块",
-    "project.structure.proportion": "0.0",
-    "project.structure.side.proportion": "0.0",
-    "settings.editor.selected.configurable": "MavenSettings",
-    "vue.rearranger.settings.migration": "true"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;Maven.NexusSearch [clean].executor&quot;: &quot;Run&quot;,
+    &quot;Maven.NexusSearch [compile].executor&quot;: &quot;Run&quot;,
+    &quot;Maven.NexusSearch [package].executor&quot;: &quot;Run&quot;,
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RequestMappingsPanelOrder0&quot;: &quot;0&quot;,
+    &quot;RequestMappingsPanelOrder1&quot;: &quot;1&quot;,
+    &quot;RequestMappingsPanelWidth0&quot;: &quot;75&quot;,
+    &quot;RequestMappingsPanelWidth1&quot;: &quot;75&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;Spring Boot.NexusSearchApplication.executor&quot;: &quot;Debug&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;master&quot;,
+    &quot;last_opened_file_path&quot;: &quot;D:/java_learn/NexusSearch&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.detected.package.tslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;node.js.selected.package.tslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;project.structure.last.edited&quot;: &quot;模块&quot;,
+    &quot;project.structure.proportion&quot;: &quot;0.0&quot;,
+    &quot;project.structure.side.proportion&quot;: &quot;0.0&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;MavenSettings&quot;,
+    &quot;vue.rearranger.settings.migration&quot;: &quot;true&quot;
   }
-}]]></component>
+}</component>
   <component name="RecentsManager">
     <key name="CopyFile.RECENT_KEYS">
       <recent name="D:\java_learn\NexusSearch" />
@@ -116,7 +105,9 @@
       <workItem from="1788512903398" duration="6778000" />
       <workItem from="1788587294193" duration="18594000" />
       <workItem from="1788679752378" duration="3266000" />
-      <workItem from="1788850213551" duration="7333000" />
+      <workItem from="1788850213551" duration="11813000" />
+      <workItem from="1788920112644" duration="6000" />
+      <workItem from="1788928588329" duration="1244000" />
     </task>
     <task id="LOCAL-00001" summary="第一次提交">
       <option name="closed" value="true" />
