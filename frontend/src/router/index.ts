@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
 
 /**
  * 路由表（PRD §10.1 页面清单）
@@ -29,6 +30,30 @@ const router = createRouter({
     // 审核台（A3.4）：发掘池管理 + 脚本健康记录
     { path: '/admin/audit', name: 'admin-audit', component: () => import('../views/admin/AdminAuditView.vue') },
   ],
+})
+
+/**
+ * 全局路由守卫（前后端双重拦截的前端侧）：
+ * 1. /admin/** 仅管理员可进，未登录去登录页、非管理员去首页（后端 @AuthCheck 仍是最终防线）；
+ * 2. /my、/discover、/post/write 需登录；
+ * 3. 首次导航先 ensureLoaded 恢复登录态，避免刷新后守卫误判
+ */
+const LOGIN_REQUIRED = ['/my', '/discover', '/post/write']
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  await auth.ensureLoaded()
+  const user = auth.loginUser
+
+  if (to.path.startsWith('/admin')) {
+    if (!user) return { path: '/login', query: { redirect: to.fullPath } }
+    if (!auth.isAdmin()) return { path: '/' }
+    return true
+  }
+  if (LOGIN_REQUIRED.some((prefix) => to.path.startsWith(prefix)) && !user) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  return true
 })
 
 export default router

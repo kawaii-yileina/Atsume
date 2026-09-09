@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // 登录页：账号密码 + GitHub OAuth 入口（居中卡片布局）
 import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { GithubOutlined } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { login } from '../api/user'
 import { useAuthStore } from '../stores/auth'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const loading = ref(false)
 
@@ -26,7 +27,9 @@ async function onSubmit() {
     const loginUser = await login({ ...form })
     auth.setLoginUser(loginUser)
     message.success('登录成功')
-    router.push('/')
+    // 路由守卫拦截时会带 redirect 参数：登录后回到原目标页
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    router.push(redirect)
   } finally {
     loading.value = false
   }
