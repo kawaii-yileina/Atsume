@@ -206,7 +206,7 @@ chat_message(id, session_id, role['user','ai','tool'], content MEDIUMTEXT,
 | --- | --- | --- |
 | A1（✅ 已完成） | LlmConfig + 会话记忆持久化 + SearchAgent（对话+executeSearchPlan）+ **跨源统一收藏（favorite 表：album/illustration/post 统一承载 + 统一标签体系表）** | /agent 多轮对话可搜可收藏；跨源收藏夹一个入口 —— 已实测交付 |
 | A2（✅ 已完成，2026-09） | 脚本沙箱体系（GraalJS：yandere/pixiv/cosplaytele，白名单+代理）+ album/illustration 类型 + 图集浏览页 + 订阅更新流（3h diff 红点）+ A2.5 自升级闭环（listScriptSources 健康自述 / diagnoseSource 诊断 / reloadScriptSources 热重载工具 + 管理端 /script/reload） | 三源可搜可翻页、图集顺序浏览、订阅红点、AI 源诊断与热重载——均已实测交付；原"Feed 页"以个人中心订阅 Tab 承载；"AI 自动改写脚本"归入 A4 ScriptDoctorAgent |
-| A3（🔨 进行中：A3.1/A3.2/A3.3 已交付） | DiscoveryTools + SourceDiscoveryAgent + 审核台 + **口味画像（A3.1：显式行为沉淀+衰减+信号黑名单+负反馈可遗忘，隐私可查可清）** + 站内全能力 Agent（A3.2：收藏/订阅/画像工具 + discoverNewContent）+ Feed 页与喜好反馈（A3.3：discovery_item 池 + /discover 页 + 喜欢/不喜欢回写画像 + 跨会话去重）；**已知短板（用户反馈，规划专项）：关键词语义分层缺失**——"cosplay"（分类）与其下 coser/角色 IP（实体）被同等对待，需三层标签体系（可借 booru 标签 character:/copyright:/artist: 前缀映射），建议 A5 落地；待办：审核台、画像影响 Feed 排序 | 发掘闭环跑通；画像影响结果排序可演示 |
+| A3（🔨 进行中：A3.1~A3.3 已交付基础版 v1） | DiscoveryTools + SourceDiscoveryAgent + 审核台 + **口味画像（A3.1 v1：显式行为沉淀，隐私可查可清）** + 站内全能力 Agent（A3.2：收藏/订阅/画像工具 + discoverNewContent）+ Feed 页与喜好反馈（A3.3：discovery_item 池 + /discover 页 + 反馈闭环 + 跨会话去重）；**画像/推荐质量为 v1 基础版，已知缺陷（反馈信号错位、衰减失忆、语义无层级）已定稿专项计划 → 需求文档 R24，待基础功能完善后优先实施**；待办：审核台（A3.4） | 发掘闭环跑通（v1）；画像质量专项 R24 达标后兑现"比人工翻站高效"的核心价值 |
 | A4（⏳ 待开发） | ScriptDoctorAgent + **以图搜图（上传图片 → pHash 索引匹配：原图/同套/同画师）** + /agent 完整前端（SSE/会话列表/图集卡/上传入口） | 上传截图找到原图与同套图集 |
 | A5（⏳ 待开发） | 质量基建（死链过滤/pHash 去重/源健康分）+ ArchUnit 增补 + 单测 + 全量回归 + 文档同步 PRD | 全绿 + 完整体验闭环演示 |
 
