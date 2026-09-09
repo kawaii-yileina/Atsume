@@ -61,6 +61,11 @@ public class ScriptRegistry {
      */
     private final Map<String, AtomicInteger> failureCounters = new ConcurrentHashMap<>();
 
+    /**
+     * 最近一次热重载时间（管理端脚本健康记录展示）
+     */
+    private volatile java.time.LocalDateTime lastReloadTime;
+
     public ScriptRegistry(ScriptProperties properties, GalleryScriptEngine engine) {
         this.properties = properties;
         this.engine = engine;
@@ -77,6 +82,7 @@ public class ScriptRegistry {
             loadExternalScripts(map);
         }
         this.definitions = Collections.unmodifiableMap(map);
+        this.lastReloadTime = java.time.LocalDateTime.now();
         log.info("ScriptRegistry loaded {} scripts: {}", map.size(), map.keySet());
     }
 
@@ -208,5 +214,12 @@ public class ScriptRegistry {
      */
     public List<String> loadedScriptNames() {
         return new ArrayList<>(definitions.keySet());
+    }
+
+    /**
+     * 最近一次（热）重载时间（管理端健康记录）
+     */
+    public java.time.LocalDateTime getLastReloadTime() {
+        return lastReloadTime;
     }
 }

@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.mapper.DiscoveryItemMapper;
@@ -158,5 +160,27 @@ public class DiscoveryServiceImpl implements DiscoveryService {
             parts.add(list.subList(i, Math.min(i + size, list.size())));
         }
         return parts;
+    }
+
+    @Override
+    public IPage<DiscoveryItem> adminPage(long current, long pageSize, String status) {
+        LambdaQueryWrapper<DiscoveryItem> wrapper = new LambdaQueryWrapper<DiscoveryItem>()
+                .orderByDesc(DiscoveryItem::getCreateTime);
+        if (StrUtil.isNotBlank(status)) {
+            wrapper.eq(DiscoveryItem::getStatus, status);
+        }
+        return discoveryItemMapper.selectPage(new Page<>(Math.max(current, 1), Math.min(pageSize, 50)), wrapper);
+    }
+
+    @Override
+    public boolean moderate(long itemId, boolean remove) {
+        DiscoveryItem item = discoveryItemMapper.selectById(itemId);
+        if (item == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "发掘内容不存在");
+        }
+        DiscoveryItem update = new DiscoveryItem();
+        update.setId(item.getId());
+        update.setStatus(remove ? "removed" : STATUS_PENDING);
+        return discoveryItemMapper.updateById(update) > 0;
     }
 }

@@ -26,6 +26,8 @@ const router = createRouter({
     { path: '/admin/post', name: 'admin-post', component: () => import('../views/admin/AdminPostView.vue') },
     { path: '/admin/user', name: 'admin-user', component: () => import('../views/admin/AdminUserView.vue') },
     { path: '/admin/datasource', name: 'admin-ds', component: () => import('../views/admin/AdminDataSourceView.vue') },
+    // 审核台（A3.4）：发掘池管理 + 脚本健康记录
+    { path: '/admin/audit', name: 'admin-audit', component: () => import('../views/admin/AdminAuditView.vue') },
   ],
 })
 

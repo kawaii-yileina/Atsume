@@ -3,6 +3,7 @@ package com.elaina.search.service;
 import java.util.List;
 import java.util.Set;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.model.entity.DiscoveryItem;
 import com.elaina.search.model.vo.DiscoveryItemVO;
 
@@ -37,4 +38,14 @@ public interface DiscoveryService {
      * 反馈后条目状态更新（不再出现在 Feed）
      */
     boolean feedback(long userId, long itemId, String action);
+
+    /**
+     * 管理端：全用户发掘内容分页（可按状态过滤）
+     */
+    IPage<DiscoveryItem> adminPage(long current, long pageSize, String status);
+
+    /**
+     * 管理端：下架（remove）/恢复（restore）发掘内容；下架后所有用户 Feed 不可见
+     */
+    boolean moderate(long itemId, boolean remove);
 }
