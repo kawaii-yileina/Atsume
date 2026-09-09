@@ -43,6 +43,7 @@ declare module 'vue' {
     ATabs: typeof import('ant-design-vue/es')['Tabs']
     ATag: typeof import('ant-design-vue/es')['Tag']
     ATextarea: typeof import('ant-design-vue/es')['Textarea']
+    DiscoveryCard: typeof import('./src/components/discovery/DiscoveryCard.vue')['default']
     FavoriteButton: typeof import('./src/components/favorite/FavoriteButton.vue')['default']
     GalleryGrid: typeof import('./src/components/gallery/GalleryGrid.vue')['default']
     ListState: typeof import('./src/components/search/ListState.vue')['default']

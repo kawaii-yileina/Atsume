@@ -18,6 +18,8 @@ const router = createRouter({
     { path: '/post/:id', name: 'post-detail', component: () => import('../views/PostDetailView.vue') },
     // 图集浏览页（A2.3）：query.url 指向专栏地址
     { path: '/gallery', name: 'gallery', component: () => import('../views/GalleryView.vue') },
+    // 发掘页（A3.3）：口味画像驱动的候选内容流
+    { path: '/discover', name: 'discover', component: () => import('../views/DiscoveryView.vue') },
     { path: '/post/write', name: 'post-write', component: () => import('../views/PostWriteView.vue') },
     { path: '/user/:id', name: 'user-profile', component: () => import('../views/UserProfileView.vue') },
     { path: '/my', name: 'my', component: () => import('../views/MyView.vue') },

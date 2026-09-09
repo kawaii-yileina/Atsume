@@ -15,6 +15,7 @@ import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.dto.favorite.FavoriteAddRequest;
 import com.elaina.search.model.vo.TasteProfileVO;
+import com.elaina.search.service.DiscoveryService;
 import com.elaina.search.service.FavoriteService;
 import com.elaina.search.service.SubscriptionService;
 import com.elaina.search.service.TasteProfileService;
@@ -23,6 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,6 +43,8 @@ class DiscoveryToolsTest {
 
     private FavoriteService favoriteService;
 
+    private DiscoveryService discoveryService;
+
     private AgentResultCache agentResultCache;
 
     private DiscoveryTools discoveryTools;
@@ -50,9 +55,11 @@ class DiscoveryToolsTest {
         dataSourceRegistry = mock(DataSourceRegistry.class);
         tasteProfileService = mock(TasteProfileService.class);
         favoriteService = mock(FavoriteService.class);
+        discoveryService = mock(DiscoveryService.class);
+        when(discoveryService.filterExistingKeys(anyLong(), any())).thenReturn(Set.of());
         agentResultCache = new AgentResultCache();
         discoveryTools = new DiscoveryTools(dataSourceRegistry, tasteProfileService,
-                favoriteService, agentResultCache);
+                favoriteService, discoveryService, agentResultCache);
     }
 
     private void givenTasteKeywords() {
@@ -100,12 +107,12 @@ class DiscoveryToolsTest {
 
         String summary = discoveryTools.discoverNewContent("s-1", null);
 
-        // 图A 与 专栏C 已收藏 → 只剩 illustration 的图B（两个关键词各命中一次）
-        assertTrue(summary.contains("已发掘 2 条新内容"));
+        // 图A 与 专栏C 已收藏；图B 被两个关键词各命中一次但同内容去重 → 只显示 1 条
+        assertTrue(summary.contains("已发掘 1 条新内容"), "summary=" + summary);
         List<AgentChatResponse.ResultBlock> blocks = agentResultCache.drain("s-1");
         assertEquals(1, blocks.size(), "blocks=" + dbgInfo(blocks));
         assertEquals("illustration", blocks.get(0).getType());
-        assertEquals(2, blocks.get(0).getItems().size(), "items=" + dbgInfo(blocks));
+        assertEquals(1, blocks.get(0).getItems().size(), "items=" + dbgInfo(blocks));
     }
 
     @Test

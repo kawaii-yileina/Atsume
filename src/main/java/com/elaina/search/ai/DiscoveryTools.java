@@ -9,11 +9,14 @@ import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.dto.favorite.FavoriteExistsRequest;
+import com.elaina.search.model.entity.DiscoveryItem;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.model.vo.TasteProfileVO;
+import com.elaina.search.service.DiscoveryService;
 import com.elaina.search.service.FavoriteService;
 import com.elaina.search.service.TasteProfileService;
 import com.elaina.search.utils.FavoriteKeyUtils;
+import com.elaina.search.utils.JsonUtils;
 
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -25,8 +28,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 发掘工具集（创新特性：自主发掘）——依据口味画像跨脚本源拉取新内容
- * <p>排除规则：已收藏内容不再推送（一次批量 IO 判定）；候选直接进结果缓存，
- * 以既有结果卡片形态展示给用户。跨会话"已推送"去重与 Feed 池在 A3.3 落地。</p>
+ * <p>排除规则：已收藏（一次批量 IO）与发掘池已推送内容（跨会话去重）不再推送；
+ * 候选入池（discovery_item，供 Feed 页跨会话浏览与喜好反馈）并以结果卡片即时展示。</p>
  *
  * @author elaina
  */
@@ -55,6 +58,8 @@ public class DiscoveryTools {
     private final TasteProfileService tasteProfileService;
 
     private final FavoriteService favoriteService;
+
+    private final DiscoveryService discoveryService;
 
     private final AgentResultCache agentResultCache;
 
@@ -97,63 +102,106 @@ public class DiscoveryTools {
 
     /**
      * 按关键词跨源发掘：每个关键词在 illustration/album 各取一页，
-     * 已收藏条目（一次批量 IO）与缺失内容键的条目排除，总量截断
+     * 已收藏（批量 IO）与已推送过（发掘池跨会话去重）的条目排除，
+     * 候选入池（供 Feed 页跨会话浏览）并以结果卡片即时展示
      */
     private List<AgentChatResponse.ResultBlock> discoverByKeywords(List<String> keywords, long userId) {
-        List<Object> candidates = new ArrayList<>();
+        // keyword → (type, item) 候选（LinkedHashMap 保持顺序）
+        java.util.LinkedHashMap<String, List<TypedItem>> perKeyword = new java.util.LinkedHashMap<>();
         for (String keyword : keywords) {
+            List<TypedItem> items = new ArrayList<>();
             for (String type : List.of(SearchTypeEnum.ILLUSTRATION.getValue(), SearchTypeEnum.ALBUM.getValue())) {
                 TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
                 if (dataSource == null) {
                     continue;
                 }
                 try {
-                    candidates.addAll(dataSource.doSearch(keyword, 1, PER_QUERY_SIZE).getRecords());
+                    for (Object item : dataSource.doSearch(keyword, 1, PER_QUERY_SIZE).getRecords()) {
+                        items.add(new TypedItem(item, type));
+                    }
                 } catch (Exception e) {
                     // 单源失败隔离：发掘是尽力而为
                     log.warn("discover source failed, type={}, reason={}", type, e.getMessage());
                 }
             }
+            perKeyword.put(keyword, items);
         }
-        // 排除已收藏：键与收藏 content-key 严格对齐，一次批量 IO
-        record Candidate(Object item, String type, String key) {
-        }
-        List<Candidate> filtered = candidates.stream()
-                .map(item -> new Candidate(item, typeOf(item), FavoriteKeyUtils.extract(item)))
-                .filter(candidate -> StringUtils.isNotBlank(candidate.key()))
-                .toList();
+
+        // 已收藏排除：键与收藏 content-key 严格对齐，一次批量 IO
+        List<TypedItem> all = perKeyword.values().stream().flatMap(List::stream).toList();
         Set<String> favorited = new HashSet<>(favoriteService.listExistingKeys(
-                userId, filtered.stream()
-                        .map(candidate -> {
+                userId, all.stream()
+                        .map(typed -> {
                             FavoriteExistsRequest.Item item = new FavoriteExistsRequest.Item();
-                            item.setContentType(candidate.type());
-                            item.setContentKey(candidate.key());
+                            item.setContentType(typed.type());
+                            item.setContentKey(FavoriteKeyUtils.extract(typed.item()));
                             return item;
                         })
                         .toList()));
-        // 组装结果块（illustration/album 各一块；空块不上屏）
+        // 跨会话去重：发掘池中已存在的键不再即时展示（saveCandidates 仍会静默幂等）
+        Set<String> pushed = discoveryService.filterExistingKeys(userId,
+                all.stream().map(typed -> FavoriteKeyUtils.extract(typed.item()))
+                        .filter(StringUtils::isNotBlank)
+                        .distinct()
+                        .toList());
+
+        // 组装：入池（跨会话去重）+ 即时卡片
         List<AgentChatResponse.ResultBlock> blocks = new ArrayList<>();
         for (String type : List.of(SearchTypeEnum.ILLUSTRATION.getValue(), SearchTypeEnum.ALBUM.getValue())) {
-            List<Object> items = filtered.stream()
-                    .filter(candidate -> candidate.type().equals(type))
-                    .filter(candidate -> !favorited.contains(candidate.type() + ":" + candidate.key()))
-                    .limit(MAX_TOTAL)
-                    .map(Candidate::item)
-                    .toList();
-            if (!items.isEmpty()) {
-                blocks.add(new AgentChatResponse.ResultBlock(type, items));
+            List<Object> items = new ArrayList<>();
+            for (var entry : perKeyword.entrySet()) {
+                List<DiscoveryItem> poolItems = new ArrayList<>();
+                for (TypedItem typed : entry.getValue()) {
+                    if (!typed.type().equals(type)) {
+                        continue;
+                    }
+                    String key = FavoriteKeyUtils.extract(typed.item());
+                    if (StringUtils.isBlank(key) || favorited.contains(typed.type() + ":" + key)
+                            || pushed.contains(key)) {
+                        continue;
+                    }
+                    items.add(typed.item());
+                    poolItems.add(toPoolItem(typed.item(), type, key));
+                }
+                if (!poolItems.isEmpty()) {
+                    discoveryService.saveCandidates(userId, poolItems, entry.getKey());
+                }
+            }
+            // 同类型去重（多个关键词可能命中同一内容）
+            List<Object> distinct = items.stream()
+                    .collect(java.util.stream.Collectors.toMap(
+                            item -> FavoriteKeyUtils.extract(item), item -> item,
+                            (first, second) -> first, java.util.LinkedHashMap::new))
+                    .values().stream().toList();
+            distinct = distinct.stream().limit(MAX_TOTAL).toList();
+            if (!distinct.isEmpty()) {
+                blocks.add(new AgentChatResponse.ResultBlock(type, distinct));
             }
         }
         return blocks;
     }
 
     /**
-     * 条目 → 类型（GalleryItem.kind=gallery → album，其余 illustration）
+     * 候选条目 → 发掘池实体（键规则与收藏 content-key 严格对齐）
      */
-    private String typeOf(Object item) {
-        if (item instanceof GalleryItem galleryItem && "gallery".equals(galleryItem.getKind())) {
-            return SearchTypeEnum.ALBUM.getValue();
+    private DiscoveryItem toPoolItem(Object item, String type, String contentKey) {
+        DiscoveryItem poolItem = new DiscoveryItem();
+        poolItem.setSearchType(type);
+        poolItem.setContentKey(contentKey);
+        if (item instanceof GalleryItem galleryItem) {
+            poolItem.setTitle(galleryItem.getTitle());
+            poolItem.setCoverUrl(galleryItem.getThumbUrl());
+            poolItem.setDetailUrl(galleryItem.getUrl());
+            poolItem.setSource(galleryItem.getSourceName());
+            poolItem.setTagsJson(JsonUtils.toJson(
+                    galleryItem.getTags() == null ? List.of() : galleryItem.getTags()));
         }
-        return SearchTypeEnum.ILLUSTRATION.getValue();
+        return poolItem;
+    }
+
+    /**
+     * 条目 + 类型对（发掘过程中类型与条目成对流动）
+     */
+    private record TypedItem(Object item, String type) {
     }
 }

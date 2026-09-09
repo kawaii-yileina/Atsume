@@ -44,6 +44,11 @@ public class TasteProfileServiceImpl implements TasteProfileService {
     private static final int HIT_INCREMENT = 3;
 
     /**
+     * 单次负反馈的权重减量
+     */
+    private static final int DISLIKE_DECREMENT = -5;
+
+    /**
      * 权重上限
      */
     private static final int WEIGHT_CAP = 999;
@@ -79,8 +84,8 @@ public class TasteProfileServiceImpl implements TasteProfileService {
     @Override
     public void recordSearchKeyword(Long userId, String keyword) {
         recordQuietly(userId, keyword, TasteProfile::getKeywordsJson,
-                TasteProfile::setKeywordsJson,
-                TasteProfile::getKeywordsJson);
+                (profile, json) -> profile.setKeywordsJson(json),
+                TasteProfile::getKeywordsJson, HIT_INCREMENT);
     }
 
     @Override
@@ -90,18 +95,31 @@ public class TasteProfileServiceImpl implements TasteProfileService {
         }
         for (String tag : tags) {
             recordQuietly(userId, tag, TasteProfile::getTagsJson,
-                    TasteProfile::setTagsJson,
-                    TasteProfile::getTagsJson);
+                    (profile, json) -> profile.setTagsJson(json),
+                    TasteProfile::getTagsJson, HIT_INCREMENT);
+        }
+    }
+
+    @Override
+    public void recordDislikeKeywords(Long userId, List<String> keywords) {
+        if (keywords == null || keywords.isEmpty()) {
+            return;
+        }
+        for (String keyword : keywords) {
+            // 负反馈强度大于正反馈：一次 dislike 抵消约一次正命中并额外衰减
+            recordQuietly(userId, keyword, TasteProfile::getKeywordsJson,
+                    (profile, json) -> profile.setKeywordsJson(json),
+                    TasteProfile::getKeywordsJson, DISLIKE_DECREMENT);
         }
     }
 
     /**
-     * 通用记录：读取现有 JSON → 全量衰减 → 命中 +3 → 裁剪 Top-K → 落库；
+     * 通用记录：读取现有 JSON → 全量衰减 → 命中按 delta 增减（权重 ≤0 移除）→ 裁剪 Top-K → 落库；
      * 任何异常静默（画像不能拖垮主流程）
      */
     private void recordQuietly(Long userId, String entry, Function<TasteProfile, String> getter,
                                BiConsumer<TasteProfile, String> setter,
-                               Function<TasteProfile, String> getterForRead) {
+                               Function<TasteProfile, String> getterForRead, int delta) {
         if (userId == null || StringUtils.isBlank(entry)) {
             return;
         }
@@ -120,7 +138,7 @@ public class TasteProfileServiceImpl implements TasteProfileService {
             for (TasteProfileVO.KeywordWeight existing : entries) {
                 existing.setWeight(existing.getWeight() * DECAY_NUMERATOR / DECAY_DENOMINATOR);
             }
-            // 命中 +3
+            // 命中按 delta 增减（负反馈可归零移除）
             TasteProfileVO.KeywordWeight hit = entries.stream()
                     .filter(e -> e.getKeyword().equals(normalized))
                     .findFirst()
@@ -130,7 +148,13 @@ public class TasteProfileServiceImpl implements TasteProfileService {
                         entries.add(created);
                         return created;
                     });
-            hit.setWeight(Math.min(hit.getWeight() + HIT_INCREMENT, WEIGHT_CAP));
+            int updated = hit.getWeight() + delta;
+            if (updated <= 0) {
+                // 权重归零：负反馈后直接遗忘该词
+                entries.remove(hit);
+            } else {
+                hit.setWeight(Math.min(updated, WEIGHT_CAP));
+            }
             // 裁剪 Top-K（保留权重最高者）
             entries.sort(Comparator.comparingInt(TasteProfileVO.KeywordWeight::getWeight).reversed());
             if (entries.size() > MAX_ENTRIES) {

@@ -25,6 +25,11 @@ public interface TasteProfileService {
     void recordFavoriteTags(Long userId, List<String> tags);
 
     /**
+     * 负反馈：发掘 Feed"不喜欢"时弱化相关关键词/标签权重（权重归零即遗忘）
+     */
+    void recordDislikeKeywords(Long userId, List<String> keywords);
+
+    /**
      * 我的画像（无画像返回空列表结构）
      */
     TasteProfileVO getMyProfile(long userId);

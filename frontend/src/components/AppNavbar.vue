@@ -97,6 +97,7 @@ async function onLogout() {
       <div class="nx-nav-actions">
         <template v-if="auth.loginUser">
           <router-link :to="`/agent`" class="nx-nav-link">AI 助手</router-link>
+          <router-link :to="`/discover`" class="nx-nav-link">发掘</router-link>
           <router-link :to="`/post/write`" class="nx-nav-link">发帖</router-link>
           <router-link v-if="auth.isAdmin()" to="/admin/post" class="nx-nav-link">后台</router-link>
           <a-dropdown>
