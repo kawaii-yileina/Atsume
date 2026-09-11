@@ -62,8 +62,14 @@ public class GalleryScriptEngine {
 
     private final ScriptProperties properties;
 
+    /**
+     * 出网护栏（限速 + 缓存）：引擎级共享，对同一主机的所有脚本执行统一限速
+     */
+    private final ScriptEgressGuard egressGuard;
+
     public GalleryScriptEngine(ScriptProperties properties) {
         this.properties = properties;
+        this.egressGuard = new ScriptEgressGuard(properties);
     }
 
     /**
@@ -149,6 +155,31 @@ public class GalleryScriptEngine {
     }
 
     /**
+     * 按脚本原文直接执行（A4.1 测试器用）：内容即时编译，不经过注册表
+     *
+     * @param scriptName 脚本名（仅用于错误信息与 Source 名）
+     * @param content    脚本全文
+     * @param keyword    搜索关键词
+     * @param page       页码
+     * @param opts       可选参数
+     * @return 脚本返回对象
+     */
+    public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
+                                            long page, Map<String, Object> opts) {
+        org.graalvm.polyglot.Source source;
+        try {
+            source = org.graalvm.polyglot.Source.newBuilder("js", content, scriptName + ".js")
+                    .cached(true)
+                    .buildLiteral();
+        } catch (RuntimeException e) {
+            throw new ScriptExecutionException("脚本编译失败: " + e.getMessage(), e);
+        }
+        ScriptMeta meta = new ScriptMeta();
+        meta.setName(scriptName);
+        return invokeSearch(new ScriptDefinition(meta, source, "test:" + scriptName), keyword, page, opts);
+    }
+
+    /**
      * 构造一次性沙箱 Context（执行完毕随 try-with-resources 关闭释放），
      * 注入受限主机对象 http/console，并施加语句数资源限制
      */
@@ -170,7 +201,7 @@ public class GalleryScriptEngine {
                         .build());
         Context context = builder.build();
         Value bindings = context.getBindings("js");
-        bindings.putMember("http", new ScriptHttpClient(properties));
+        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard));
         bindings.putMember("console", new ScriptConsole());
         return context;
     }

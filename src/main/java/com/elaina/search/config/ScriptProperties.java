@@ -118,6 +118,31 @@ public class ScriptProperties {
     private long devTokenLimitPerTask = 200_000L;
 
     /**
+     * 脚本最大长度（静态扫描长度上限，防超长脚本拖垮解析）
+     */
+    private int devMaxScriptLength = 100_000;
+
+    /**
+     * 质量校验最低分（低于该分判定低质，触发修订）
+     */
+    private int devQualityMinScore = 60;
+
+    /**
+     * 单次脚本执行的最大出网请求数（防脚本批量请求压垮源站）
+     */
+    private int egressMaxRequestsPerExecution = 20;
+
+    /**
+     * 每主机每秒最大请求数（令牌桶限速，0 或负数表示不限速）
+     */
+    private double egressMaxPerHostPerSecond = 2.0;
+
+    /**
+     * 出网响应缓存 TTL（秒），0 表示不缓存
+     */
+    private int egressCacheTtlSeconds = 300;
+
+    /**
      * 内置白名单：A2 规划的三类插画源及其 CDN
      */
     public static final class DefaultHosts {

@@ -12,26 +12,27 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.utils.JsonUtils;
 import com.elaina.search.utils.NetUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.graalvm.polyglot.HostAccess;
 
 /**
  * 脚本沙箱内的受限 HTTP 客户端（主机对象）
- * 安全约束：
+ * 安全与治理约束（A4.1 §9.3 L2）：
  * 仅暴露 GET（脚本只做数据拉取，不做写操作）
  * 域名必须命中白名单（SSRF 防护），http 自动升级 https
  * 不跟随重定向（脚本可显式对升级后的 URL 重试）
- * 响应体截断至 maxBodySize；连接/读取超时独立于脚本执行超时
+ * 单次执行请求数上限 + 每主机令牌桶限速 + 响应缓存（防压垮源站）
+ * 响应体截断至 maxBodySize；Content-Type 白名单；连接/读取超时独立于脚本执行超时
  *
  *
  * @author elaina
@@ -45,14 +46,29 @@ public class ScriptHttpClient {
     record ScriptHttpResponse(int status, String body) {
     }
 
+    /**
+     * 允许的响应类型（其余非 text/* 类型一律拒绝，防止拉取二进制大文件）
+     */
+    private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
+            "application/json", "application/xml", "application/xhtml+xml",
+            "application/rss+xml", "application/atom+xml");
+
     private final HttpClient httpClient;
 
     private final ScriptProperties properties;
 
+    private final ScriptEgressGuard egressGuard;
+
     private final Set<String> allowedHosts;
 
-    public ScriptHttpClient(ScriptProperties properties) {
+    /**
+     * 单次执行（本实例生命周期）的出网请求计数
+     */
+    private final AtomicInteger requestCounter = new AtomicInteger();
+
+    public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard) {
         this.properties = properties;
+        this.egressGuard = egressGuard;
         this.allowedHosts = properties.getAllowedHosts().stream()
                 .map(host -> host.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
@@ -90,12 +106,27 @@ public class ScriptHttpClient {
     @HostAccess.Export
     public String get(String url, Map<String, Object> headers) {
         URI uri = checkUrl(url);
+        // 单次执行出网请求数上限（防脚本批量请求压垮源站）
+        if (requestCounter.incrementAndGet() > properties.getEgressMaxRequestsPerExecution()) {
+            throw new ScriptExecutionException("单次脚本执行出网请求数超限（上限 "
+                    + properties.getEgressMaxRequestsPerExecution() + "）");
+        }
+        String cacheKey = buildCacheKey(uri.toString(), headers);
+        ScriptEgressGuard.CachedBody cached = egressGuard.getCached(cacheKey);
+        if (cached != null) {
+            return JsonUtils.toJson(new ScriptHttpResponse(cached.status(), cached.body()));
+        }
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        if (!egressGuard.tryAcquire(host)) {
+            throw new ScriptExecutionException("脚本请求过于频繁（主机限速）: " + host);
+        }
+
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofMillis(properties.getHttpTimeoutMillis()))
                 .header("User-Agent", defaultUa())
                 .GET();
         if (headers != null) {
-            // 请求头白名单：防止脚本篡改 Host/Referer 之外的底层头导致异常行为
+            // 请求头白名单：防止脚本篡改 Host/连接治理类底层头
             for (Map.Entry<String, Object> entry : headers.entrySet()) {
                 String name = StringUtils.trim(entry.getKey());
                 if (StringUtils.isEmpty(entry.getKey()) || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
@@ -113,8 +144,17 @@ public class ScriptHttpClient {
             HttpResponse<InputStream> response =
                     httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
             status = response.statusCode();
+            String contentType = response.headers().firstValue("content-type").orElse("")
+                    .split(";")[0].trim().toLowerCase(Locale.ROOT);
+            if (status == 200 && !contentType.isEmpty() && !contentType.startsWith("text/")
+                    && !ALLOWED_CONTENT_TYPES.contains(contentType)) {
+                throw new ScriptExecutionException("脚本 HTTP 响应类型不允许: " + contentType);
+            }
             try (InputStream is = response.body()) {
                 body = readCapped(is);
+            }
+            if (status == 200) {
+                egressGuard.cache(cacheKey, status, body);
             }
             log.debug("script http get status={} url={}", status, NetUtils.maskUrl(url));
         } catch (IOException | InterruptedException e) {
@@ -153,6 +193,13 @@ public class ScriptHttpClient {
     private String readCapped(InputStream is) throws IOException {
         byte[] bytes = is.readNBytes(properties.getMaxBodySize());
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private String buildCacheKey(String url, Map<String, Object> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return url;
+        }
+        return url + "|" + new TreeMap<>(headers);
     }
 
     private String defaultUa() {

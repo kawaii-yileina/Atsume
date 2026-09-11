@@ -133,6 +133,13 @@
             <type>pom</type>
         </dependency>
 
+        <!-- Rhino：仅用于脚本静态扫描的 AST 解析（A4.1 §9.3 L1，规范要求 AST 而非正则） -->
+        <dependency>
+            <groupId>org.mozilla</groupId>
+            <artifactId>rhino</artifactId>
+            <version>1.7.15</version>
+        </dependency>
+
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
