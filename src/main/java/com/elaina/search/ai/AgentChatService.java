@@ -46,6 +46,8 @@ public class AgentChatService {
 
     private final DiscoveryTools discoveryTools;
 
+    private final ScriptStudioTools scriptStudioTools;
+
     /**
      * Agent 实例懒加载缓存（模型 Bean 可用时构建一次；AiServices 实例线程安全）
      */
@@ -58,7 +60,8 @@ public class AgentChatService {
                             AiProperties aiProperties,
                             SearchTools searchTools,
                             SiteCapabilityTools siteCapabilityTools,
-                            DiscoveryTools discoveryTools) {
+                            DiscoveryTools discoveryTools,
+                            ScriptStudioTools scriptStudioTools) {
         this.chatModelProvider = chatModelProvider;
         this.streamingModelProvider = streamingModelProvider;
         this.memoryStore = memoryStore;
@@ -67,6 +70,7 @@ public class AgentChatService {
         this.searchTools = searchTools;
         this.siteCapabilityTools = siteCapabilityTools;
         this.discoveryTools = discoveryTools;
+        this.scriptStudioTools = scriptStudioTools;
     }
 
     /**
@@ -145,7 +149,7 @@ public class AgentChatService {
                                     toolExecutionRequest.name(), "listCapabilities,executeSearchPlan");
                             return ToolExecutionResultMessage.from(toolExecutionRequest, retryMessage);
                         })
-                        .tools(searchTools, siteCapabilityTools, discoveryTools)
+                        .tools(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools)
                         .build();
                 log.info("SearchAgent assembled, model={}", aiProperties.getModel());
             }

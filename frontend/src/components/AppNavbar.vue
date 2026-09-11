@@ -100,7 +100,10 @@ async function onLogout() {
         <template v-if="auth.loginUser">
           <router-link :to="`/agent`" class="nx-nav-link">AI 助手</router-link>
           <router-link :to="`/discover`" class="nx-nav-link">发掘</router-link>
+          <router-link :to="`/studio`" class="nx-nav-link">脚本工坊</router-link>
           <router-link :to="`/post/write`" class="nx-nav-link">发帖</router-link>
+          <router-link v-if="auth.isAdmin()" to="/admin/script" class="nx-nav-link">脚本审核</router-link>
+          <router-link v-if="auth.isAdmin()" to="/admin/llm" class="nx-nav-link">模型配置</router-link>
           <router-link v-if="auth.isAdmin()" to="/admin/audit" class="nx-nav-link">审核台</router-link>
           <router-link v-if="auth.isAdmin()" to="/admin/post" class="nx-nav-link">后台</router-link>
           <a-dropdown>

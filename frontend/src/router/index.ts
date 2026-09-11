@@ -22,6 +22,8 @@ const router = createRouter({
     // 发掘页（A3.3）：口味画像驱动的候选内容流
     { path: '/discover', name: 'discover', component: () => import('../views/DiscoveryView.vue') },
     { path: '/post/write', name: 'post-write', component: () => import('../views/PostWriteView.vue') },
+    // 脚本工坊（A4.1 P6）：AI 开发/修复数据源脚本
+    { path: '/studio', name: 'studio', component: () => import('../views/ScriptStudioView.vue') },
     { path: '/user/:id', name: 'user-profile', component: () => import('../views/UserProfileView.vue') },
     { path: '/my', name: 'my', component: () => import('../views/MyView.vue') },
     { path: '/admin/post', name: 'admin-post', component: () => import('../views/admin/AdminPostView.vue') },
@@ -29,6 +31,10 @@ const router = createRouter({
     { path: '/admin/datasource', name: 'admin-ds', component: () => import('../views/admin/AdminDataSourceView.vue') },
     // 审核台（A3.4）：发掘池管理 + 脚本健康记录
     { path: '/admin/audit', name: 'admin-audit', component: () => import('../views/admin/AdminAuditView.vue') },
+    // 脚本审核台（A4.1 P6）：公开申请审核 + 脚本源禁用/启用
+    { path: '/admin/script', name: 'admin-script', component: () => import('../views/admin/AdminScriptView.vue') },
+    // 模型配置（A4.1 P6）：按角色配置 LLM 提供商/模型
+    { path: '/admin/llm', name: 'admin-llm', component: () => import('../views/admin/AdminLlmView.vue') },
   ],
 })
 
@@ -38,7 +44,7 @@ const router = createRouter({
  * 2. /my、/discover、/post/write 需登录；
  * 3. 首次导航先 ensureLoaded 恢复登录态，避免刷新后守卫误判
  */
-const LOGIN_REQUIRED = ['/my', '/discover', '/post/write']
+const LOGIN_REQUIRED = ['/my', '/discover', '/post/write', '/studio']
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
