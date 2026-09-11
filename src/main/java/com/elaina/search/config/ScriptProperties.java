@@ -128,6 +128,11 @@ public class ScriptProperties {
     private int devQualityMinScore = 60;
 
     /**
+     * 沙箱实测的双关键词（须能产出不同结果，用于反硬编码校验）
+     */
+    private List<String> devTestKeywords = new ArrayList<>(List.of("girl", "landscape"));
+
+    /**
      * 单次脚本执行的最大出网请求数（防脚本批量请求压垮源站）
      */
     private int egressMaxRequestsPerExecution = 20;

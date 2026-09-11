@@ -176,7 +176,8 @@ public class GalleryScriptEngine {
         }
         ScriptMeta meta = new ScriptMeta();
         meta.setName(scriptName);
-        return invokeSearch(new ScriptDefinition(meta, source, "test:" + scriptName), keyword, page, opts);
+        return invokeSearch(new ScriptDefinition(meta, source, "test:" + scriptName, content),
+                keyword, page, opts);
     }
 
     /**

@@ -39,6 +39,11 @@ public interface ScriptRevisionService {
     void updateStatus(long id, ScriptRevisionStatusEnum status);
 
     /**
+     * 更新修订（阶段报告等字段；仅非空字段生效）
+     */
+    void update(ScriptRevision revision);
+
+    /**
      * 任务进入新一轮时，把此前非终态的修订标记为 SUPERSEDED
      */
     void supersedePrevious(long taskId, long exceptRevisionId);

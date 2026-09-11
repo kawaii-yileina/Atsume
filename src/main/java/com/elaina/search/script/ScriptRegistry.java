@@ -180,7 +180,7 @@ public class ScriptRegistry {
                     .cached(true)
                     .buildLiteral();
             map.put(meta.getName(), new RegisteredScript(
-                    new ScriptDefinition(meta, source, stored.location()),
+                    new ScriptDefinition(meta, source, stored.location(), stored.content()),
                     stored.ownerUserId(), stored.visibility(), origin));
             log.info("脚本装载成功: {} ({})", meta.getName(), stored.location());
         } catch (RuntimeException e) {

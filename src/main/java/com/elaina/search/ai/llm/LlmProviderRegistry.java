@@ -23,18 +23,23 @@ public class LlmProviderRegistry {
 
     private final Map<LlmRole, LlmProvider> providers;
 
+    private final Map<LlmRole, dev.langchain4j.model.chat.ChatModel> chatModels;
+
     public LlmProviderRegistry(AiProperties aiProperties, LlmProperties llmProperties) {
-        Map<LlmRole, LlmProvider> map = new EnumMap<>(LlmRole.class);
+        Map<LlmRole, LlmProvider> providerMap = new EnumMap<>(LlmRole.class);
+        Map<LlmRole, dev.langchain4j.model.chat.ChatModel> modelMap = new EnumMap<>(LlmRole.class);
         if (aiProperties.isEnabled() && StrUtil.isNotBlank(aiProperties.getApiKey())) {
             Map<String, dev.langchain4j.model.chat.ChatModel> modelCache = new HashMap<>();
             for (LlmRole role : LlmRole.values()) {
                 String modelName = resolveModel(role, aiProperties, llmProperties);
                 dev.langchain4j.model.chat.ChatModel model = modelCache.computeIfAbsent(
                         modelName, name -> buildModel(name, aiProperties, llmProperties));
-                map.put(role, new LangChain4jLlmProvider(model, modelName));
+                providerMap.put(role, new LangChain4jLlmProvider(model, modelName));
+                modelMap.put(role, model);
             }
         }
-        this.providers = Map.copyOf(map);
+        this.providers = Map.copyOf(providerMap);
+        this.chatModels = Map.copyOf(modelMap);
         log.info("LlmProviderRegistry initialized, roles={}", providers.keySet());
     }
 
@@ -43,6 +48,13 @@ public class LlmProviderRegistry {
      */
     public LlmProvider get(LlmRole role) {
         return providers.get(role);
+    }
+
+    /**
+     * 取角色的底层 ChatModel（供 AiServices 构建带工具的 Agent）；未启用返回 null
+     */
+    public dev.langchain4j.model.chat.ChatModel getChatModel(LlmRole role) {
+        return chatModels.get(role);
     }
 
     /**

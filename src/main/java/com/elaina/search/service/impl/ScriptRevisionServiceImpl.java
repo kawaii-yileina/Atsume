@@ -110,6 +110,12 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void update(ScriptRevision revision) {
+        scriptRevisionMapper.updateById(revision);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void supersedePrevious(long taskId, long exceptRevisionId) {
         ScriptRevision update = new ScriptRevision();
         update.setStatus(ScriptRevisionStatusEnum.SUPERSEDED.getValue());
