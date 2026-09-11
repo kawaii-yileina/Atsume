@@ -59,6 +59,12 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(readOnly = true)
+    public ScriptSource getById(long id) {
+        return scriptSourceMapper.selectById(id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<ScriptSource> listVisibleTo(Long userId) {
         LambdaQueryWrapper<ScriptSource> wrapper = new LambdaQueryWrapper<ScriptSource>()
                 .eq(ScriptSource::getStatus, ScriptSourceStatusEnum.ACTIVE.getValue());

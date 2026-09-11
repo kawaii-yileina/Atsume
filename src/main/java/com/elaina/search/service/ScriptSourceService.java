@@ -26,6 +26,11 @@ public interface ScriptSourceService {
     ScriptSource getByName(String scriptName);
 
     /**
+     * 按主键查询（不存在返回 null）
+     */
+    ScriptSource getById(long id);
+
+    /**
      * 对指定用户可见的启用源：公开源 + 其本人私有源；userId 为 null（匿名）时仅公开源
      */
     List<ScriptSource> listVisibleTo(Long userId);
