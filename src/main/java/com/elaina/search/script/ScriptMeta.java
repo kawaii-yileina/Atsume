@@ -1,5 +1,7 @@
 package com.elaina.search.script;
 
+import java.util.List;
+
 import lombok.Data;
 
 /**
@@ -41,4 +43,15 @@ public class ScriptMeta {
      * 是否需要用户登录凭据（如 pixiv Cookie）；为 true 时 AI 应引导用户提供，拒绝则换源
      */
     private boolean requiresAuth;
+
+    /**
+     * 出网域名白名单声明（§9.3 L2：与全局策略取交集；为空表示仅用全局白名单）
+     */
+    private List<String> allowedHosts;
+
+    /**
+     * 统一筛选维度声明（§9.7）：脚本声明支持哪些统一筛选维度，流水线强制验证其真实生效
+     */
+    private List<String> filters;
 }
+

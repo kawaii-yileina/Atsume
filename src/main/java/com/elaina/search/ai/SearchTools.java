@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.datasource.DataSourceRegistry;
+import com.elaina.search.datasource.SearchContext;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.dto.post.PostQueryRequest;
@@ -93,13 +94,15 @@ public class SearchTools {
         int pageSize = 10;
 
         try {
-            IPage<?> resultPage = doRoute(type, searchText, safePage, pageSize);
+            // 会话 → 用户上下文（显式传递，流式工具在异步线程，不用 ThreadLocal）
+            Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
+            SearchContext context = SearchContext.of(userId);
+            IPage<?> resultPage = doRoute(type, searchText, safePage, pageSize, context);
             List<?> items = resultPage.getRecords() == null ? List.of() : resultPage.getRecords();
             // 空结果也入缓存：前端需要展示该源的空态
             log.debug("agent tool append, sessionId={}, type={}, items={}", sessionId, type, items.size());
             agentResultCache.append(sessionId, new AgentChatResponse.ResultBlock(type, items));
             // 口味画像沉淀（旁路增强，失败静默）：搜索关键词是核心偏好信号
-            Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
             tasteProfileService.recordSearchKeyword(userId, searchText);
             // 给 LLM 的是精简摘要，完整数据经缓存直达前端
             return "共 " + items.size() + " 条结果（已展示给用户），请用一句话概括这些结果";
@@ -112,7 +115,7 @@ public class SearchTools {
     /**
      * 统一路由：帖子/用户走服务域（可拿到 VO），其余走注册器适配器（依赖倒置，不感知具体实现）
      */
-    private IPage<?> doRoute(String type, String searchText, int page, int pageSize) {
+    private IPage<?> doRoute(String type, String searchText, int page, int pageSize, SearchContext context) {
         return switch (type) {
             case "post" -> {
                 PostQueryRequest queryRequest = new PostQueryRequest();
@@ -130,14 +133,16 @@ public class SearchTools {
             }
             default -> {
                 TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
-                yield dataSource.doSearch(searchText, page, pageSize);
+                yield dataSource.doSearch(searchText, page, pageSize, context);
             }
         };
     }
 
     @Tool("列出脚本化数据源（插件源）的名称、能力与健康状况；需要诊断某个脚本源时先从本工具结果里取脚本名")
     public String listScriptSources(@ToolMemoryId String sessionId) {
-        List<ScriptDefinition> definitions = scriptRegistry.getDefinitions();
+        // 仅列出对当前用户可见的脚本源（私有源不泄露给他人）
+        Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
+        List<ScriptDefinition> definitions = scriptRegistry.getAccessibleDefinitions(SearchContext.of(userId));
         if (definitions.isEmpty()) {
             return "当前没有装载任何脚本数据源";
         }

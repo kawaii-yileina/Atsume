@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import com.elaina.search.datasource.DataSourceRegistry;
+import com.elaina.search.datasource.SearchContext;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.dto.favorite.FavoriteExistsRequest;
@@ -116,7 +117,8 @@ public class DiscoveryTools {
                     continue;
                 }
                 try {
-                    for (Object item : dataSource.doSearch(keyword, 1, PER_QUERY_SIZE).getRecords()) {
+                    for (Object item : dataSource.doSearch(keyword, 1, PER_QUERY_SIZE,
+                            SearchContext.of(userId)).getRecords()) {
                         items.add(new TypedItem(item, type));
                     }
                 } catch (Exception e) {

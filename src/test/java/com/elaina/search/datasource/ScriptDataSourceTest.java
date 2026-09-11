@@ -10,6 +10,8 @@ import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.script.GalleryScriptEngine;
 import com.elaina.search.script.ScriptRegistry;
+import com.elaina.search.script.store.ClasspathScriptStore;
+import com.elaina.search.script.store.FileScriptStore;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,7 +35,8 @@ class ScriptDataSourceTest {
     private ScriptRegistry registryWithScripts() throws Exception {
         ScriptProperties properties = new ScriptProperties();
         properties.setExternalDir(tempDir.toString());
-        ScriptRegistry newRegistry = new ScriptRegistry(properties, new GalleryScriptEngine(properties));
+        ScriptRegistry newRegistry = new ScriptRegistry(new GalleryScriptEngine(properties),
+                List.of(new ClasspathScriptStore(), new FileScriptStore(properties)));
 
         Files.writeString(tempDir.resolve("s1.js"), """
                 /* nexus-script

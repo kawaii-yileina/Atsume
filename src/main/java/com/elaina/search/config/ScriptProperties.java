@@ -1,7 +1,9 @@
 package com.elaina.search.config;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -62,6 +64,58 @@ public class ScriptProperties {
      * 出站代理端口（proxyHost 非空时生效，如 Clash 7890）
      */
     private int proxyPort = 0;
+
+    /**
+     * 凭据加密密钥（Base64 编码的 16/24/32 字节 AES 密钥）；空 = 凭据功能关闭
+     * <p>生产环境务必走环境变量注入，禁止明文入库。</p>
+     */
+    private String credentialKey = "";
+
+    /**
+     * 图片代理总开关（§9.8：为 i.pximg.net 等校验 Referer/Cookie 的源注入看图人凭据）
+     */
+    private boolean imageProxyEnabled = true;
+
+    /**
+     * 图片代理单次响应体上限（字节）
+     */
+    private int imageProxyMaxBytes = 8 * 1024 * 1024;
+
+    /**
+     * 图片代理地址前缀（前端可访问前缀，默认 /api；反向代理挂载路径不同时调整）
+     */
+    private String imageProxyUrlPrefix = "/api";
+
+    /**
+     * 需凭据注入的图片主机 → 凭据所属站点主机映射（如 i.pximg.net → www.pixiv.net）
+     * <p>命中映射的图片走服务端代理：注入"看图人"该站点凭据与站点 Referer，解决前端裂图。</p>
+     */
+    private Map<String, String> credentialImageHosts = new HashMap<>(Map.of("i.pximg.net", "www.pixiv.net"));
+
+    /**
+     * 脚本开发流水线最大轮次（§9.5 MAX_ROUNDS）
+     */
+    private int devMaxRounds = 3;
+
+    /**
+     * 单用户每日开发任务配额
+     */
+    private int devDailyQuotaPerUser = 10;
+
+    /**
+     * 单任务总超时（分钟）
+     */
+    private long devTimeoutMinutes = 5;
+
+    /**
+     * 单任务 fetch 次数上限（防 token / 网络失控）
+     */
+    private int devFetchLimitPerTask = 60;
+
+    /**
+     * 单任务 token 上限
+     */
+    private long devTokenLimitPerTask = 200_000L;
 
     /**
      * 内置白名单：A2 规划的三类插画源及其 CDN

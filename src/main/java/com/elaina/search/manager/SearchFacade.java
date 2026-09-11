@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.SearchProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
+import com.elaina.search.datasource.SearchContext;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.WebSearchDataSource;
@@ -90,6 +91,13 @@ public class SearchFacade {
      * @return 分区聚合结果
      */
     public SearchVO searchAll(SearchRequest searchRequest) {
+        return searchAll(searchRequest, SearchContext.anonymous());
+    }
+
+    /**
+     * 全源聚合搜索（带用户上下文）：脚本源按用户可见性过滤
+     */
+    public SearchVO searchAll(SearchRequest searchRequest, SearchContext context) {
         String searchText = sanitize(searchRequest.getSearchText());
         long pageSize = Math.min(searchRequest.getPageSize(), 20);
         long timeoutMillis = searchProperties.getAggregateTimeoutMillis();
@@ -121,7 +129,7 @@ public class SearchFacade {
         // ---- 任务四：图片（实时爬必应，图片数据源内部为慢 IO）----
         CompletableFuture<IPage<Picture>> pictureTask = CompletableFuture.supplyAsync(() -> {
             TypedDataSource<Picture> pictureDataSource = dataSourceRegistry.getDataSourceByType("picture");
-            return pictureDataSource.doSearch(searchText, 1, searchProperties.getPicturePageSize());
+            return pictureDataSource.doSearch(searchText, 1, searchProperties.getPicturePageSize(), context);
         }, searchQueryExecutor);
 
         // ---- 聚合：单源超时/异常一律降级空集合，不向外抛 ----
@@ -143,6 +151,13 @@ public class SearchFacade {
      * <p>新增数据源后本方法与 searchAll 无需任何修改即可支持新类型。</p>
      */
     public SearchVO searchByType(SearchRequest searchRequest) {
+        return searchByType(searchRequest, SearchContext.anonymous());
+    }
+
+    /**
+     * 分类搜索（带用户上下文）：注册器按类型分发，脚本源按用户可见性过滤
+     */
+    public SearchVO searchByType(SearchRequest searchRequest, SearchContext context) {
         String type = searchRequest.getType();
         String searchText = sanitize(searchRequest.getSearchText());
         // 双重校验：类型必须在枚举与注册表中同时存在
@@ -150,7 +165,7 @@ public class SearchFacade {
                 ErrorCode.PARAMS_ERROR, "搜索类型不合法");
         TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
         long pageSize = Math.min(searchRequest.getPageSize(), 20);
-        IPage<?> page = dataSource.doSearch(searchText, searchRequest.getCurrent(), pageSize);
+        IPage<?> page = dataSource.doSearch(searchText, searchRequest.getCurrent(), pageSize, context);
         SearchVO searchVO = new SearchVO();
         searchVO.setDataList(page.getRecords() == null ? List.of() : page.getRecords());
         searchVO.setTotal(page.getTotal());

@@ -1,0 +1,61 @@
+package com.elaina.search.script;
+
+import java.util.Base64;
+
+import com.elaina.search.config.ScriptProperties;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 凭据加解密测试（A4.1 §9.3 L5）：AES-GCM 往返一致、随机 IV、密钥校验
+ *
+ * @author elaina
+ */
+class CredentialCipherTest {
+
+    private CredentialCipher newCipher() {
+        byte[] key = new byte[32];
+        for (int i = 0; i < key.length; i++) {
+            key[i] = (byte) i;
+        }
+        ScriptProperties properties = new ScriptProperties();
+        properties.setCredentialKey(Base64.getEncoder().encodeToString(key));
+        return new CredentialCipher(properties);
+    }
+
+    @Test
+    @DisplayName("加解密往返一致，且相同明文两次密文不同（随机 IV）")
+    void should_round_trip_with_random_iv() {
+        CredentialCipher cipher = newCipher();
+        assertTrue(cipher.isEnabled());
+        String plain = "PHPSESSID=abc123; other=value";
+        String first = cipher.encrypt(plain);
+        String second = cipher.encrypt(plain);
+        assertNotEquals(first, second);
+        assertEquals(plain, cipher.decrypt(first));
+        assertEquals(plain, cipher.decrypt(second));
+    }
+
+    @Test
+    @DisplayName("未配置密钥时功能关闭，加解密直接报错")
+    void should_be_disabled_without_key() {
+        CredentialCipher cipher = new CredentialCipher(new ScriptProperties());
+        assertFalse(cipher.isEnabled());
+        assertThrows(IllegalStateException.class, () -> cipher.encrypt("x"));
+    }
+
+    @Test
+    @DisplayName("非法密钥长度启动即失败")
+    void should_reject_invalid_key_length() {
+        ScriptProperties properties = new ScriptProperties();
+        properties.setCredentialKey(Base64.getEncoder().encodeToString(new byte[10]));
+        assertThrows(IllegalStateException.class, () -> new CredentialCipher(properties));
+    }
+}

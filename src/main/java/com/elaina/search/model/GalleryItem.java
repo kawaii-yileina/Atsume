@@ -75,4 +75,10 @@ public class GalleryItem implements Serializable {
      * 原帖地址（danbooru post 页、pixiv artwork 页等，收藏 contentKey 用）
      */
     private String sourceUrl;
+
+    /**
+     * 展示地址（A4.1 §9.8）：需凭据的图片主机由服务端代理返回，前端用本字段渲染；
+     * 无需代理时等于原图/缩略图地址
+     */
+    private String displayUrl;
 }

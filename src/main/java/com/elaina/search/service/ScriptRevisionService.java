@@ -1,0 +1,56 @@
+package com.elaina.search.service;
+
+import java.util.List;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.elaina.search.model.entity.ScriptRevision;
+import com.elaina.search.model.entity.ScriptRevisionEvent;
+import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
+import com.elaina.search.model.vo.ScriptRevisionVO;
+
+/**
+ * 脚本修订版本服务（A4.1）：append-only 的每轮尝试与全链路审计
+ *
+ * @author elaina
+ */
+public interface ScriptRevisionService {
+
+    /**
+     * 落库一轮修订（append-only）
+     */
+    ScriptRevision create(ScriptRevision revision);
+
+    ScriptRevision getById(long id);
+
+    List<ScriptRevision> listByTask(long taskId);
+
+    /**
+     * 任务的最新一轮修订（不存在返回 null）
+     */
+    ScriptRevision getLatestByTask(long taskId);
+
+    IPage<ScriptRevision> pageByOwner(long userId, long current, long pageSize);
+
+    IPage<ScriptRevision> adminPage(long current, long pageSize, String status);
+
+    /**
+     * 更新修订状态
+     */
+    void updateStatus(long id, ScriptRevisionStatusEnum status);
+
+    /**
+     * 任务进入新一轮时，把此前非终态的修订标记为 SUPERSEDED
+     */
+    void supersedePrevious(long taskId, long exceptRevisionId);
+
+    /**
+     * 追加审计事件（每步一行）
+     */
+    void appendEvent(ScriptRevisionEvent event);
+
+    List<ScriptRevisionEvent> listEvents(long revisionId);
+
+    ScriptRevisionVO toVo(ScriptRevision revision);
+
+    List<ScriptRevisionVO> toVoList(List<ScriptRevision> revisions);
+}

@@ -2,9 +2,11 @@ package com.elaina.search.controller;
 
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ResultUtils;
+import com.elaina.search.datasource.SearchContext;
 import com.elaina.search.manager.RateLimiterManager;
 import com.elaina.search.manager.SearchFacade;
 import com.elaina.search.model.dto.search.SearchRequest;
+import com.elaina.search.model.enums.UserRoleEnum;
 import com.elaina.search.model.vo.LoginUserVO;
 import com.elaina.search.model.vo.SearchVO;
 import com.elaina.search.service.FavoriteService;
@@ -45,7 +47,7 @@ public class SearchController {
     @PostMapping("/all")
     public BaseResponse<SearchVO> searchAll(@RequestBody @Valid SearchRequest searchRequest,
                                             HttpServletRequest request) {
-        SearchVO vo = searchFacade.searchAll(searchRequest);
+        SearchVO vo = searchFacade.searchAll(searchRequest, searchContext(request));
         favoriteService.fillFavoritedKeys(vo, currentUserId(request));
         return ResultUtils.success(vo);
     }
@@ -62,7 +64,7 @@ public class SearchController {
             String dimension = NetUtils.getClientIp(request);
             rateLimiterManager.checkRate(dimension, "type-search:" + type);
         }
-        SearchVO vo = searchFacade.searchByType(searchRequest);
+        SearchVO vo = searchFacade.searchByType(searchRequest, searchContext(request));
         favoriteService.fillFavoritedKeys(vo, currentUserId(request));
         return ResultUtils.success(vo);
     }
@@ -73,5 +75,17 @@ public class SearchController {
     private Long currentUserId(HttpServletRequest request) {
         LoginUserVO loginUser = userService.getLoginUser(request);
         return loginUser == null ? null : loginUser.getId();
+    }
+
+    /**
+     * 构造搜索上下文（A4.1 §9.9）：显式传递用户身份，脚本源据此做可见性过滤
+     */
+    private SearchContext searchContext(HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUser(request);
+        if (loginUser == null) {
+            return SearchContext.anonymous();
+        }
+        boolean admin = UserRoleEnum.ADMIN.getValue().equals(loginUser.getUserRole());
+        return SearchContext.of(loginUser.getId(), admin);
     }
 }

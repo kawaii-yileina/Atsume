@@ -24,4 +24,15 @@ public interface DataSource<T> {
      * @return 分页结果；数据源异常时应由门面降级处理，实现类内部不得吞异常
      */
     IPage<T> doSearch(String searchText, long pageNum, long pageSize);
+
+    /**
+     * 执行搜索（带用户上下文，A4.1 §9.9）
+     * <p>默认实现忽略上下文并委托三参方法；需要按用户可见性过滤的数据源（脚本源）覆写本方法。
+     * 上下文显式传递，便于并发任务间安全流转。</p>
+     *
+     * @param context 当前用户上下文（匿名/登录/管理员）
+     */
+    default IPage<T> doSearch(String searchText, long pageNum, long pageSize, SearchContext context) {
+        return doSearch(searchText, pageNum, pageSize);
+    }
 }

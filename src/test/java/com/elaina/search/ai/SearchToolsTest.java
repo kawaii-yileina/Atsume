@@ -48,7 +48,6 @@ class SearchToolsTest {
         postService = mock(PostService.class);
         UserService userService = mock(UserService.class);
         ScriptRegistry scriptRegistry = mock(ScriptRegistry.class);
-        when(scriptRegistry.getDefinitions()).thenReturn(List.of());
         TasteProfileService tasteProfileService = mock(TasteProfileService.class);
         agentResultCache = new AgentResultCache();
         searchTools = new SearchTools(dataSourceRegistry, new SensitiveWordManager(),

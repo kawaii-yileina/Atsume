@@ -11,6 +11,7 @@ import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.script.ScriptDefinition;
 import com.elaina.search.script.ScriptExecutionException;
 import com.elaina.search.script.ScriptRegistry;
+import com.elaina.search.script.image.ImageProxy;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,15 @@ public class ScriptDataSource implements TypedDataSource<GalleryItem> {
 
     private final ScriptRegistry scriptRegistry;
 
+    private final ImageProxy imageProxy;
+
+    /**
+     * 便捷构造（无图片代理，等价于空代理）；单测与默认装配使用
+     */
+    public ScriptDataSource(String type, ScriptRegistry scriptRegistry) {
+        this(type, scriptRegistry, ImageProxy.IDENTITY);
+    }
+
     @Override
     public String getType() {
         return type;
@@ -45,20 +55,25 @@ public class ScriptDataSource implements TypedDataSource<GalleryItem> {
 
     @Override
     public IPage<GalleryItem> doSearch(String searchText, long pageNum, long pageSize) {
-        // 找到声明了本类型的全部脚本（顺序 = 装载顺序，稳定）
-        List<ScriptDefinition> definitions = scriptRegistry.getDefinitions().stream()
+        return doSearch(searchText, pageNum, pageSize, SearchContext.anonymous());
+    }
+
+    @Override
+    public IPage<GalleryItem> doSearch(String searchText, long pageNum, long pageSize, SearchContext context) {
+        // 找到声明了本类型且对当前用户可见的全部脚本（顺序 = 装载顺序，稳定）
+        List<ScriptDefinition> definitions = scriptRegistry.getAccessibleDefinitions(context).stream()
                 .filter(def -> def.meta().getSearchType().equals(type))
                 .toList();
         Page<GalleryItem> page = new Page<>(pageNum, pageSize);
         if (definitions.isEmpty()) {
-            log.warn("script datasource has no scripts, type={}", type);
+            log.warn("script datasource has no accessible scripts, type={}", type);
             return page;
         }
         List<GalleryItem> merged = new ArrayList<>();
         for (ScriptDefinition definition : definitions) {
             try {
                 Map<String, Object> result = scriptRegistry.invokeSearch(
-                        definition.meta().getName(), searchText, pageNum, null);
+                        definition.meta().getName(), searchText, pageNum, null, context);
                 merged.addAll(normalize(result, definition));
             } catch (ScriptExecutionException e) {
                 // 单脚本失败隔离：记录并继续其余脚本（AI 诊断可读失败计数）
@@ -104,7 +119,7 @@ public class ScriptDataSource implements TypedDataSource<GalleryItem> {
                 continue;
             }
             String kind = asString(item.get("kind"));
-            items.add(GalleryItem.builder()
+            GalleryItem galleryItem = GalleryItem.builder()
                     .kind("gallery".equals(kind) ? "gallery" : "image")
                     .title(title == null || title.isBlank() ? "（无标题）" : title)
                     .url(url)
@@ -115,7 +130,11 @@ public class ScriptDataSource implements TypedDataSource<GalleryItem> {
                     .publishedAt(asString(item.get("publishedAt")))
                     .sourceName(definition.meta().getDisplayName())
                     .sourceUrl(sourceUrl == null || sourceUrl.isBlank() ? url : sourceUrl)
-                    .build());
+                    .build();
+            // 展示地址（A4.1 §9.8）：需凭据的图片主机走服务端代理，否则原样
+            String imageUrl = thumbUrl == null || thumbUrl.isBlank() ? url : thumbUrl;
+            galleryItem.setDisplayUrl(imageProxy.toDisplayUrl(imageUrl));
+            items.add(galleryItem);
         }
         return items;
     }

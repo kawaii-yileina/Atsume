@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.script.store.ClasspathScriptStore;
+import com.elaina.search.script.store.FileScriptStore;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +33,8 @@ class ScriptRegistryTest {
     private ScriptRegistry newRegistry(String externalDir) {
         ScriptProperties properties = new ScriptProperties();
         properties.setExternalDir(externalDir);
-        return new ScriptRegistry(properties, new GalleryScriptEngine(properties));
+        return new ScriptRegistry(new GalleryScriptEngine(properties),
+                List.of(new ClasspathScriptStore(), new FileScriptStore(properties)));
     }
 
     private static final String VALID_SCRIPT = """

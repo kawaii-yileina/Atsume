@@ -78,7 +78,7 @@ class DiscoveryToolsTest {
         TypedDataSource<GalleryItem> dataSource = mock(TypedDataSource.class);
         Page<GalleryItem> page = new Page<>(1, 5);
         page.setRecords(List.of(items));
-        when(dataSource.doSearch(any(), anyLong(), anyLong())).thenAnswer(invocation -> page);
+        when(dataSource.doSearch(any(), anyLong(), anyLong(), any())).thenAnswer(invocation -> page);
         when(dataSourceRegistry.getDataSourceByType(type)).thenAnswer(invocation -> dataSource);
     }
 

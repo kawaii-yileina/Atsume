@@ -4,6 +4,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
+import java.util.concurrent.ThreadPoolExecutor;
+
 /**
  * 并发配置：查询与爬虫双线程池隔离（编码要求 §3 高并发）
  * <p>隔离目的：爬虫是慢 IO，若与 ES/DB 查询共用线程池，爬虫抖动会拖垮全部搜索。</p>
@@ -24,7 +26,7 @@ public class AsyncConfig {
         executor.setMaxPoolSize(16);
         // 有界队列防止内存溢出
         executor.setQueueCapacity(200);
-        executor.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         // 优雅关闭：等待在途任务完成，避免停机丢请求
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(10);
@@ -41,7 +43,24 @@ public class AsyncConfig {
         executor.setCorePoolSize(16);
         executor.setMaxPoolSize(32);
         executor.setQueueCapacity(200);
-        executor.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        return executor;
+    }
+
+    /**
+     * 脚本开发流水线线程池（A4.1 §9.13：AI 开发任务低并发，避免成本与源站压力失控）
+     * <p>core 2 / max 4 / queue 20 / CallerRuns：队列满时由提交线程兜底执行，不丢任务。</p>
+     */
+    @Bean(name = "scriptDevExecutor")
+    public ThreadPoolTaskExecutor scriptDevExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("script-dev-");
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(20);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(10);
         return executor;

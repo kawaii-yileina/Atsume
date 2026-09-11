@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import com.elaina.search.datasource.ScriptDataSource;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.script.ScriptRegistry;
+import com.elaina.search.script.image.ImageProxy;
 
 /**
  * 脚本数据源装配：一个 searchType 一个 ScriptDataSource 实例，
@@ -17,12 +18,12 @@ import com.elaina.search.script.ScriptRegistry;
 public class ScriptDataSourceConfig {
 
     @Bean
-    public ScriptDataSource illustrationScriptDataSource(ScriptRegistry scriptRegistry) {
-        return new ScriptDataSource(SearchTypeEnum.ILLUSTRATION.getValue(), scriptRegistry);
+    public ScriptDataSource illustrationScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy) {
+        return new ScriptDataSource(SearchTypeEnum.ILLUSTRATION.getValue(), scriptRegistry, imageProxy);
     }
 
     @Bean
-    public ScriptDataSource albumScriptDataSource(ScriptRegistry scriptRegistry) {
-        return new ScriptDataSource(SearchTypeEnum.ALBUM.getValue(), scriptRegistry);
+    public ScriptDataSource albumScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy) {
+        return new ScriptDataSource(SearchTypeEnum.ALBUM.getValue(), scriptRegistry, imageProxy);
     }
 }

@@ -1,10 +1,5 @@
 package com.elaina.search.script;
 
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -12,28 +7,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.datasource.SearchContext;
 import com.elaina.search.model.enums.SearchTypeEnum;
-import com.elaina.search.utils.JsonUtils;
+import com.elaina.search.script.store.ScriptStore;
+import com.elaina.search.script.store.StoredScript;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.graalvm.polyglot.Source;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
-import org.springframework.util.FileCopyUtils;
 
 /**
- * 脚本注册中心：装载内置 + 外部目录的插件脚本，并提供统一调用入口
- * <p><b>职责边界：</b>本类只做"装载/寻址/失败计数"，不感知具体数据源语义；
- * 数据源适配（ScriptRegistry → TypedDataSource）由 A2.2 的适配器完成。</p>
+ * 脚本注册中心：从可插拔的 {@link ScriptStore} 装载脚本，并作为统一调用入口
+ * <p><b>职责边界：</b>只做"装载 / 寻址 / 访问校验 / 失败计数"，不感知具体数据源语义；
+ * 存储方式（内置 classpath / 外部目录 / 数据库）由 ScriptStore SPI 提供，新增存储零改本类。</p>
+ *
+ * <p><b>可见性（A4.1 §9.9）：</b>每个脚本携带归属与可见性，调用方通过 {@link SearchContext}
+ * 显式传入用户身份，私有源仅归属者与管理员可访问。</p>
  *
  * @author elaina
  */
@@ -41,20 +32,14 @@ import org.springframework.util.FileCopyUtils;
 @Slf4j
 public class ScriptRegistry {
 
-    /**
-     * 脚本头部元数据注释块的正则（DOTALL 支持多行 JSON）
-     */
-    private static final Pattern META_PATTERN =
-            Pattern.compile("/\\*\\s*nexus-script\\s*(\\{.*?})\\s*\\*/", Pattern.DOTALL);
-
-    private final ScriptProperties properties;
-
     private final GalleryScriptEngine engine;
 
+    private final List<ScriptStore> stores;
+
     /**
-     * 脚本名 → 定义（volatile 保证 reload 后立即可见）
+     * 脚本名 → 已注册脚本（volatile 保证 reload 后立即可见）
      */
-    private volatile Map<String, ScriptDefinition> definitions = Collections.emptyMap();
+    private volatile Map<String, RegisteredScript> scripts = Collections.emptyMap();
 
     /**
      * 脚本名 → 连续失败计数（A2.5 AI 诊断 diagnoseSource 的数据基础）
@@ -66,9 +51,9 @@ public class ScriptRegistry {
      */
     private volatile java.time.LocalDateTime lastReloadTime;
 
-    public ScriptRegistry(ScriptProperties properties, GalleryScriptEngine engine) {
-        this.properties = properties;
+    public ScriptRegistry(GalleryScriptEngine engine, List<ScriptStore> stores) {
         this.engine = engine;
+        this.stores = stores == null ? List.of() : stores;
     }
 
     /**
@@ -76,14 +61,22 @@ public class ScriptRegistry {
      */
     @PostConstruct
     public void load() {
-        Map<String, ScriptDefinition> map = new LinkedHashMap<>();
-        loadClasspathScripts(map);
-        if (properties.getExternalDir() != null && !properties.getExternalDir().isBlank()) {
-            loadExternalScripts(map);
+        Map<String, RegisteredScript> map = new LinkedHashMap<>();
+        for (ScriptStore store : stores) {
+            List<StoredScript> stored;
+            try {
+                stored = store.loadAll();
+            } catch (RuntimeException e) {
+                log.warn("脚本存储装载失败，跳过该存储, origin={}, reason={}", store.origin(), e.getMessage());
+                continue;
+            }
+            for (StoredScript item : stored) {
+                parseAndPut(map, item, store.origin());
+            }
         }
-        this.definitions = Collections.unmodifiableMap(map);
+        this.scripts = Collections.unmodifiableMap(map);
         this.lastReloadTime = java.time.LocalDateTime.now();
-        log.info("ScriptRegistry loaded {} scripts: {}", map.size(), map.keySet());
+        log.info("ScriptRegistry loaded {} scripts from {} stores: {}", map.size(), stores.size(), map.keySet());
     }
 
     /**
@@ -94,16 +87,27 @@ public class ScriptRegistry {
     }
 
     /**
-     * 执行指定脚本的 search，并维护失败计数（成功清零）
+     * 执行指定脚本的 search（匿名上下文，兼容旧调用）
      */
     public Map<String, Object> invokeSearch(String scriptName, String keyword, long page,
                                             Map<String, Object> opts) {
-        ScriptDefinition definition = definitions.get(scriptName);
-        if (definition == null) {
+        return invokeSearch(scriptName, keyword, page, opts, SearchContext.anonymous());
+    }
+
+    /**
+     * 执行指定脚本的 search（带用户上下文 + 访问校验），并维护失败计数（成功清零）
+     */
+    public Map<String, Object> invokeSearch(String scriptName, String keyword, long page,
+                                            Map<String, Object> opts, SearchContext context) {
+        RegisteredScript script = scripts.get(scriptName);
+        if (script == null) {
             throw new ScriptExecutionException("脚本不存在: " + scriptName);
         }
+        if (!ScriptAccessPolicy.canAccess(script, context)) {
+            throw new ScriptExecutionException("无权访问脚本: " + scriptName);
+        }
         try {
-            Map<String, Object> result = engine.invokeSearch(definition, keyword, page, opts);
+            Map<String, Object> result = engine.invokeSearch(script.definition(), keyword, page, opts);
             failureCounters.remove(scriptName);
             return result;
         } catch (ScriptExecutionException e) {
@@ -121,91 +125,66 @@ public class ScriptRegistry {
     }
 
     /**
-     * 已装载脚本定义清单（A2.5 listSources 能力自描述的数据源）
+     * 已装载脚本定义清单（全部；管理端/AI 能力清单用）
      */
     public List<ScriptDefinition> getDefinitions() {
-        return List.copyOf(definitions.values());
+        return scripts.values().stream().map(RegisteredScript::definition).toList();
+    }
+
+    /**
+     * 对指定上下文可见的脚本定义清单（数据源检索用）
+     */
+    public List<ScriptDefinition> getAccessibleDefinitions(SearchContext context) {
+        return scripts.values().stream()
+                .filter(script -> ScriptAccessPolicy.canAccess(script, context))
+                .map(RegisteredScript::definition)
+                .toList();
     }
 
     public ScriptDefinition getDefinition(String scriptName) {
-        return definitions.get(scriptName);
+        RegisteredScript script = scripts.get(scriptName);
+        return script == null ? null : script.definition();
     }
 
     /**
-     * 装载内置脚本：classpath:scripts/*.js
+     * 已注册脚本（含归属/可见性），管理端可见性展示用
      */
-    private void loadClasspathScripts(Map<String, ScriptDefinition> map) {
-        try {
-            PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-            Resource[] resources = resolver.getResources("classpath*:scripts/*.js");
-            for (Resource resource : resources) {
-                if (!resource.isReadable()) {
-                    continue;
-                }
-                String content = FileCopyUtils.copyToString(
-                        new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8));
-                parseAndPut(map, content, "classpath:scripts/" + resource.getFilename());
-            }
-        } catch (IOException e) {
-            log.warn("内置脚本装载失败（忽略）: {}", e.getMessage());
-        }
+    public List<RegisteredScript> getRegisteredScripts() {
+        return List.copyOf(scripts.values());
     }
 
     /**
-     * 装载外部目录脚本（默认关闭；同名录覆盖内置脚本，便于运维热修）
+     * 解析元数据 + 编译缓存；元数据缺失/类型非法的脚本直接拒绝装载；
+     * 同名冲突时保留先装载者（内置优先于数据库源）
      */
-    private void loadExternalScripts(Map<String, ScriptDefinition> map) {
-        Path dir = Path.of(properties.getExternalDir());
-        if (!Files.isDirectory(dir)) {
-            log.warn("外部脚本目录不存在，跳过: {}", dir);
+    private void parseAndPut(Map<String, RegisteredScript> map, StoredScript stored, String origin) {
+        ScriptMeta meta = ScriptMetaParser.parse(stored.content());
+        if (meta == null) {
+            log.warn("脚本缺少 nexus-script 元数据头，拒绝装载: {}", stored.location());
             return;
         }
-        try (Stream<Path> files = Files.list(dir)) {
-            for (Path file : files.filter(p -> p.toString().endsWith(".js")).collect(Collectors.toList())) {
-                String content = Files.readString(file, StandardCharsets.UTF_8);
-                parseAndPut(map, content, file.toString());
-            }
-        } catch (IOException e) {
-            log.warn("外部脚本目录读取失败（忽略）: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * 解析元数据 + 编译缓存；元数据缺失/类型非法的脚本直接拒绝装载
-     */
-    private void parseAndPut(Map<String, ScriptDefinition> map, String content, String location) {
-        Matcher matcher = META_PATTERN.matcher(content);
-        if (!matcher.find()) {
-            log.warn("脚本缺少 nexus-script 元数据头，拒绝装载: {}", location);
-            return;
-        }
-        ScriptMeta meta = parseMeta(matcher.group(1), location);
         if (meta.getName() == null || meta.getName().isBlank()) {
-            log.warn("脚本元数据缺少 name，拒绝装载: {}", location);
+            log.warn("脚本元数据缺少 name，拒绝装载: {}", stored.location());
             return;
         }
         if (SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null) {
-            log.warn("脚本 searchType 非法({})，拒绝装载: {}", meta.getSearchType(), location);
+            log.warn("脚本 searchType 非法({})，拒绝装载: {}", meta.getSearchType(), stored.location());
+            return;
+        }
+        if (map.containsKey(meta.getName())) {
+            log.warn("脚本名冲突，保留先装载者: {}（跳过 {}）", meta.getName(), stored.location());
             return;
         }
         try {
-            Source source = Source.newBuilder("js", content, meta.getName() + ".js")
+            Source source = Source.newBuilder("js", stored.content(), meta.getName() + ".js")
                     .cached(true)
                     .buildLiteral();
-            map.put(meta.getName(), new ScriptDefinition(meta, source, location));
-            log.info("脚本装载成功: {} ({})", meta.getName(), location);
+            map.put(meta.getName(), new RegisteredScript(
+                    new ScriptDefinition(meta, source, stored.location()),
+                    stored.ownerUserId(), stored.visibility(), origin));
+            log.info("脚本装载成功: {} ({})", meta.getName(), stored.location());
         } catch (RuntimeException e) {
-            log.warn("脚本装载失败，拒绝装载: {} ({})", location, e.getMessage());
-        }
-    }
-
-    private ScriptMeta parseMeta(String json, String location) {
-        try {
-            ScriptMeta meta = JsonUtils.fromJson(json, ScriptMeta.class);
-            return meta == null ? new ScriptMeta() : meta;
-        } catch (RuntimeException e) {
-            log.warn("脚本元数据 JSON 解析失败，按空元数据处理: {} ({})", location, e.getMessage());
-            return new ScriptMeta();
+            log.warn("脚本装载失败，拒绝装载: {} ({})", stored.location(), e.getMessage());
         }
     }
 
@@ -213,7 +192,7 @@ public class ScriptRegistry {
      * 测试与诊断辅助：当前已装载脚本名
      */
     public List<String> loadedScriptNames() {
-        return new ArrayList<>(definitions.keySet());
+        return new ArrayList<>(scripts.keySet());
     }
 
     /**
