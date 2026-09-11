@@ -5,15 +5,16 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.elaina.search.config.AiProperties;
+import com.elaina.search.service.LlmConfigService;
 
-import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * LLM 提供者注册表（A4.1 §9.1）：按角色提供模型，相同模型名复用同一实例
- * <p>未启用 AI 或未配置密钥时注册表为空，调用方通过 {@link #available} 降级。</p>
+ * LLM 提供者注册表（A4.1 §9.1）：按角色解析 provider/model，支持运行时刷新
+ * <p>配置来源由 {@link LlmConfigService} 决定（DB 覆盖 > 配置文件 > nexus.ai）。
+ * 管理员更新配置后发布 {@link LlmConfigChangedEvent}，本类监听并重建，**无需重启**。</p>
  *
  * @author elaina
  */
@@ -21,37 +22,64 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class LlmProviderRegistry {
 
-    private final Map<LlmRole, LlmProvider> providers;
+    private final LlmConfigService llmConfigService;
 
-    private final Map<LlmRole, dev.langchain4j.model.chat.ChatModel> chatModels;
+    private volatile Map<LlmRole, LlmProvider> providers = Map.of();
 
-    public LlmProviderRegistry(AiProperties aiProperties, LlmProperties llmProperties) {
-        Map<LlmRole, LlmProvider> providerMap = new EnumMap<>(LlmRole.class);
-        Map<LlmRole, dev.langchain4j.model.chat.ChatModel> modelMap = new EnumMap<>(LlmRole.class);
-        if (aiProperties.isEnabled() && StrUtil.isNotBlank(aiProperties.getApiKey())) {
-            Map<String, dev.langchain4j.model.chat.ChatModel> modelCache = new HashMap<>();
-            for (LlmRole role : LlmRole.values()) {
-                String modelName = resolveModel(role, aiProperties, llmProperties);
-                dev.langchain4j.model.chat.ChatModel model = modelCache.computeIfAbsent(
-                        modelName, name -> buildModel(name, aiProperties, llmProperties));
-                providerMap.put(role, new LangChain4jLlmProvider(model, modelName));
-                modelMap.put(role, model);
-            }
-        }
-        this.providers = Map.copyOf(providerMap);
-        this.chatModels = Map.copyOf(modelMap);
-        log.info("LlmProviderRegistry initialized, roles={}", providers.keySet());
+    private volatile Map<LlmRole, dev.langchain4j.model.chat.ChatModel> chatModels = Map.of();
+
+    public LlmProviderRegistry(LlmConfigService llmConfigService) {
+        this.llmConfigService = llmConfigService;
+        refresh();
     }
 
     /**
-     * 取角色提供者；未启用返回 null
+     * 配置变更后运行时刷新（换模型/换提供商不重启）
+     */
+    @EventListener
+    public void onConfigChanged(LlmConfigChangedEvent event) {
+        log.info("llm config changed, role={}, refreshing providers", event.role());
+        refresh();
+    }
+
+    /**
+     * 重建各角色提供者（线程安全）
+     */
+    public synchronized void refresh() {
+        Map<LlmRole, LlmProvider> providerMap = new EnumMap<>(LlmRole.class);
+        Map<LlmRole, dev.langchain4j.model.chat.ChatModel> modelMap = new EnumMap<>(LlmRole.class);
+        Map<String, dev.langchain4j.model.chat.ChatModel> cache = new HashMap<>();
+        for (LlmRole role : LlmRole.values()) {
+            ResolvedLlmConfig config;
+            try {
+                config = llmConfigService.resolve(role);
+            } catch (RuntimeException e) {
+                log.warn("resolve llm config failed, role={}, reason={}", role.getValue(), e.getMessage());
+                continue;
+            }
+            if (config == null || !config.usable()) {
+                continue;
+            }
+            String cacheKey = config.baseUrl() + "|" + config.apiKey() + "|" + config.model()
+                    + "|" + config.temperature() + "|" + config.maxTokens() + "|" + config.timeoutSeconds();
+            dev.langchain4j.model.chat.ChatModel model = cache.computeIfAbsent(cacheKey, key -> buildModel(config));
+            providerMap.put(role, new LangChain4jLlmProvider(model, config.model()));
+            modelMap.put(role, model);
+        }
+        this.providers = Map.copyOf(providerMap);
+        this.chatModels = Map.copyOf(modelMap);
+        log.info("LlmProviderRegistry refreshed, availableRoles={}", providers.keySet());
+    }
+
+    /**
+     * 取角色提供者；未配置/不可用返回 null
      */
     public LlmProvider get(LlmRole role) {
         return providers.get(role);
     }
 
     /**
-     * 取角色的底层 ChatModel（供 AiServices 构建带工具的 Agent）；未启用返回 null
+     * 取角色底层 ChatModel（供带工具的 AiServices 使用）；不可用返回 null
      */
     public dev.langchain4j.model.chat.ChatModel getChatModel(LlmRole role) {
         return chatModels.get(role);
@@ -65,24 +93,14 @@ public class LlmProviderRegistry {
         return provider != null && provider.available();
     }
 
-    private String resolveModel(LlmRole role, AiProperties aiProperties, LlmProperties llmProperties) {
-        String configured = switch (role) {
-            case DOCTOR -> llmProperties.getDoctorModel();
-            case REVIEWER -> llmProperties.getReviewerModel();
-            case QUALITY -> llmProperties.getQualityModel();
-        };
-        return StrUtil.isNotBlank(configured) ? configured.trim() : aiProperties.getModel();
-    }
-
-    private dev.langchain4j.model.chat.ChatModel buildModel(String modelName, AiProperties aiProperties,
-                                                            LlmProperties llmProperties) {
+    private dev.langchain4j.model.chat.ChatModel buildModel(ResolvedLlmConfig config) {
         return dev.langchain4j.model.openai.OpenAiChatModel.builder()
-                .baseUrl(aiProperties.getBaseUrl())
-                .apiKey(aiProperties.getApiKey())
-                .modelName(modelName)
-                .temperature(llmProperties.getTemperature())
-                .maxTokens(llmProperties.getMaxTokens())
-                .timeout(Duration.ofSeconds(llmProperties.getTimeoutSeconds()))
+                .baseUrl(config.baseUrl())
+                .apiKey(config.apiKey())
+                .modelName(config.model())
+                .temperature(config.temperature())
+                .maxTokens(config.maxTokens())
+                .timeout(Duration.ofSeconds(config.timeoutSeconds()))
                 .build();
     }
 }
