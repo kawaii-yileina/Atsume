@@ -116,6 +116,12 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public boolean delete(long id) {
+        return scriptRevisionMapper.deleteById(id) > 0;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void supersedePrevious(long taskId, long exceptRevisionId) {
         ScriptRevision update = new ScriptRevision();
         update.setStatus(ScriptRevisionStatusEnum.SUPERSEDED.getValue());

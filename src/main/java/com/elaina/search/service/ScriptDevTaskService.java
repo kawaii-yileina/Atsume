@@ -45,6 +45,11 @@ public interface ScriptDevTaskService {
     int countTodayByOwner(long userId);
 
     /**
+     * 该用户进行中（QUEUED/RUNNING）的任务数（并发校验）
+     */
+    int countActiveByOwner(long userId);
+
+    /**
      * 取消任务（仅本人，且仅 QUEUED/RUNNING 可取消）
      */
     boolean cancel(long ownerUserId, long taskId);

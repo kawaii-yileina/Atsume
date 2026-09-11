@@ -44,6 +44,11 @@ public interface ScriptRevisionService {
     void update(ScriptRevision revision);
 
     /**
+     * 删除修订（owner 自助；已生效的不可删）
+     */
+    boolean delete(long id);
+
+    /**
      * 任务进入新一轮时，把此前非终态的修订标记为 SUPERSEDED
      */
     void supersedePrevious(long taskId, long exceptRevisionId);

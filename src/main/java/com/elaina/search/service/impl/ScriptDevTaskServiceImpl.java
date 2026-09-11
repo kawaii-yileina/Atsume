@@ -11,6 +11,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.mapper.ScriptDevTaskMapper;
 import com.elaina.search.model.entity.ScriptDevTask;
@@ -42,12 +43,20 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     private final ScriptDevTaskMapper scriptDevTaskMapper;
 
+    private final ScriptProperties scriptProperties;
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ScriptDevTask createTask(long userId, ScriptDevKindEnum kind, String targetUrl,
                                     String requirement, ScriptVisibilityEnum visibility) {
         ThrowUtils.throwIf(kind == null, ErrorCode.PARAMS_ERROR, "任务类型不合法");
         ThrowUtils.throwIf(StrUtil.isBlank(targetUrl), ErrorCode.PARAMS_ERROR, "目标站点地址不能为空");
+        // 配额：每日任务上限
+        ThrowUtils.throwIf(countTodayByOwner(userId) >= scriptProperties.getDevDailyQuotaPerUser(),
+                ErrorCode.TOO_MANY_REQUEST_ERROR, "今日开发任务已达上限");
+        // 并发：同一用户同时仅允许一个进行中任务
+        ThrowUtils.throwIf(countActiveByOwner(userId) > 0,
+                ErrorCode.TOO_MANY_REQUEST_ERROR, "你有正在进行的开发任务，请稍后再试");
         ScriptDevTask task = new ScriptDevTask();
         task.setTaskNo(generateUniqueTaskNo());
         task.setOwnerUserId(userId);
@@ -139,6 +148,16 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         return Math.toIntExact(scriptDevTaskMapper.selectCount(new LambdaQueryWrapper<ScriptDevTask>()
                 .eq(ScriptDevTask::getOwnerUserId, userId)
                 .ge(ScriptDevTask::getCreateTime, start)));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int countActiveByOwner(long userId) {
+        return Math.toIntExact(scriptDevTaskMapper.selectCount(new LambdaQueryWrapper<ScriptDevTask>()
+                .eq(ScriptDevTask::getOwnerUserId, userId)
+                .in(ScriptDevTask::getStatus,
+                        ScriptDevTaskStatusEnum.QUEUED.getValue(),
+                        ScriptDevTaskStatusEnum.RUNNING.getValue())));
     }
 
     @Override
