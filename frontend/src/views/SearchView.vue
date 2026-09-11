@@ -3,6 +3,7 @@
 // - URL query（q/type/page）为唯一状态源，刷新/前进后退/复制链接均可还原
 // - 全部态：分区展示四源前 N 条；分类态：该源独立分页
 // - 单源失败展示错误重试，不影响其他分区
+// - PLATE 布局：左"来源书脊" + 右目录条目，编号即来源
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
@@ -56,15 +57,16 @@ const typeTotal = ref(0)
 const typeLoading = ref(false)
 const typeError = ref(false)
 
+// 编号与首页来源书脊一致：网页 01 / 帖子 02 / 用户 03 / 图片 04
 const TABS: SourceTab[] = [
-  { value: '', label: '全部', icon: '✦' },
-  { value: 'web', label: '网页', icon: '🌐' },
-  { value: 'post', label: '帖子', icon: '📝' },
-  { value: 'user', label: '用户', icon: '👤' },
-  { value: 'picture', label: '图片', icon: '🖼' },
+  { value: '', label: '全部', icon: '✦', no: '✦' },
+  { value: 'web', label: '网页', icon: '🌐', no: '01' },
+  { value: 'post', label: '帖子', icon: '📝', no: '02' },
+  { value: 'user', label: '用户', icon: '👤', no: '03' },
+  { value: 'picture', label: '图片', icon: '🖼', no: '04' },
   // A2.3 脚本源：插画（yande.re+pixiv 合并）与图集（cosplay 专栏）
-  { value: 'illustration', label: '插画', icon: '🎨' },
-  { value: 'album', label: '图集', icon: '📸' },
+  { value: 'illustration', label: '插画', icon: '🎨', no: '05' },
+  { value: 'album', label: '图集', icon: '📸', no: '06' },
 ]
 
 const activeTypeCount = computed(() => typeTotal.value)
@@ -189,140 +191,211 @@ function retry() {
 <template>
   <div class="nx-search-page">
     <div class="nx-search-container">
-      <!-- Tab 切换 -->
+      <!-- 左：来源书脊 -->
       <SourceTabs :tabs="tabsWithCount" :active="state.type" @change="switchTab" />
 
-      <!-- 全部态：四源分区 -->
-      <template v-if="aggregate">
-        <ListState
-          :loading="aggregateLoading"
-          :error="aggregateError"
-          :empty="!aggregateLoading && !aggregateError && !aggregateVO"
-          empty-text="换个关键词试试"
-          @retry="retry"
-        />
-        <template v-if="aggregateVO && !aggregateLoading">
-          <!-- 网页结果分区 -->
-          <section v-if="aggregateVO.webList?.length" class="nx-section">
-            <div class="nx-section-head">
-              <h2>🌐 网页结果</h2>
-              <a-button type="link" size="small" @click="switchTab('web')">查看更多 →</a-button>
-            </div>
-            <div class="nx-card-list">
-              <web-result-card
-                v-for="(item, i) in aggregateVO.webList.slice(0, 6)"
-                :key="item.url + i"
-                :result="item"
-                :style="{ animationDelay: `${i * 60}ms` }"
-              />
-            </div>
-          </section>
+      <!-- 右：目录条目 -->
+      <main class="nx-search-main">
+        <div class="nx-search-head">
+          <p class="nx-eyebrow">检索 · Results</p>
+          <h1 class="nx-search-query">
+            <span class="nx-search-query-mark">「</span>{{ state.keyword }}<span class="nx-search-query-mark">」</span>
+          </h1>
+          <p class="nx-search-sub nx-num">
+            {{ aggregate ? '四源并发聚合' : `${TABS.find((t) => t.value === state.type)?.label ?? ''}来源` }}
+            <template v-if="!aggregate && typeTotal > 0"> · 约 {{ typeTotal }} 条</template>
+          </p>
+        </div>
 
-          <!-- 帖子分区 -->
-          <section v-if="aggregateVO.postList?.length" class="nx-section">
-            <div class="nx-section-head">
-              <h2>📝 帖子</h2>
-              <a-button type="link" size="small" @click="switchTab('post')">查看更多 →</a-button>
-            </div>
-            <div class="nx-card-list">
-              <post-result-card
-                v-for="(item, i) in aggregateVO.postList.slice(0, 6)"
-                :key="item.id"
-                :post="item"
-                :style="{ animationDelay: `${i * 60}ms` }"
-              />
-            </div>
-          </section>
-
-          <!-- 用户分区 -->
-          <section v-if="aggregateVO.userList?.length" class="nx-section">
-            <div class="nx-section-head">
-              <h2>👤 用户</h2>
-              <a-button type="link" size="small" @click="switchTab('user')">查看更多 →</a-button>
-            </div>
-            <div class="nx-card-list">
-              <user-result-card v-for="item in aggregateVO.userList.slice(0, 4)" :key="item.id" :user="item" />
-            </div>
-          </section>
-
-          <!-- 图片分区 -->
-          <section v-if="aggregateVO.pictureList?.length" class="nx-section">
-            <div class="nx-section-head">
-              <h2>🖼 图片</h2>
-              <a-button type="link" size="small" @click="switchTab('picture')">查看更多 →</a-button>
-            </div>
-            <picture-grid :pictures="aggregateVO.pictureList" />
-          </section>
-
-          <!-- 全部为空 -->
-          <a-empty
-            v-if="!aggregateLoading && !aggregateVO?.webList?.length && !aggregateVO?.postList?.length
-              && !aggregateVO?.userList?.length && !aggregateVO?.pictureList?.length"
-            description="没有找到相关结果，换个关键词试试"
-            class="nx-all-empty"
+        <!-- 全部态：四源分区 -->
+        <template v-if="aggregate">
+          <ListState
+            :loading="aggregateLoading"
+            :error="aggregateError"
+            :empty="!aggregateLoading && !aggregateError && !aggregateVO"
+            empty-text="换个关键词试试"
+            @retry="retry"
           />
+          <template v-if="aggregateVO && !aggregateLoading">
+            <!-- 网页结果分区 -->
+            <section v-if="aggregateVO.webList?.length" class="nx-section">
+              <div class="nx-section-head">
+                <h2 class="nx-section-title"><span class="nx-section-no nx-num">01</span> 网页结果</h2>
+                <button class="nx-more" type="button" @click="switchTab('web')">查看更多 →</button>
+              </div>
+              <div class="nx-card-list">
+                <web-result-card
+                  v-for="(item, i) in aggregateVO.webList.slice(0, 6)"
+                  :key="item.url + i"
+                  :result="item"
+                  :style="{ animationDelay: `${i * 60}ms` }"
+                />
+              </div>
+            </section>
+
+            <!-- 帖子分区 -->
+            <section v-if="aggregateVO.postList?.length" class="nx-section">
+              <div class="nx-section-head">
+                <h2 class="nx-section-title"><span class="nx-section-no nx-num">02</span> 帖子</h2>
+                <button class="nx-more" type="button" @click="switchTab('post')">查看更多 →</button>
+              </div>
+              <div class="nx-card-list">
+                <post-result-card
+                  v-for="(item, i) in aggregateVO.postList.slice(0, 6)"
+                  :key="item.id"
+                  :post="item"
+                  :style="{ animationDelay: `${i * 60}ms` }"
+                />
+              </div>
+            </section>
+
+            <!-- 用户分区 -->
+            <section v-if="aggregateVO.userList?.length" class="nx-section">
+              <div class="nx-section-head">
+                <h2 class="nx-section-title"><span class="nx-section-no nx-num">03</span> 用户</h2>
+                <button class="nx-more" type="button" @click="switchTab('user')">查看更多 →</button>
+              </div>
+              <div class="nx-card-list">
+                <user-result-card v-for="item in aggregateVO.userList.slice(0, 4)" :key="item.id" :user="item" />
+              </div>
+            </section>
+
+            <!-- 图片分区 -->
+            <section v-if="aggregateVO.pictureList?.length" class="nx-section">
+              <div class="nx-section-head">
+                <h2 class="nx-section-title"><span class="nx-section-no nx-num">04</span> 图片</h2>
+                <button class="nx-more" type="button" @click="switchTab('picture')">查看更多 →</button>
+              </div>
+              <picture-grid :pictures="aggregateVO.pictureList" />
+            </section>
+
+            <!-- 全部为空 -->
+            <a-empty
+              v-if="!aggregateLoading && !aggregateVO?.webList?.length && !aggregateVO?.postList?.length
+                && !aggregateVO?.userList?.length && !aggregateVO?.pictureList?.length"
+              description="没有找到相关结果，换个关键词试试"
+              class="nx-all-empty"
+            />
+          </template>
         </template>
-      </template>
 
-      <!-- 分类态：独立分页列表 -->
-      <template v-else>
-        <ListState
-          :loading="typeLoading"
-          :error="typeError"
-          :empty="!typeLoading && !typeError && typeData.length === 0"
-          @retry="retry"
-        />
-        <div v-if="!typeLoading && typeData.length" class="nx-card-list nx-type-list nx-fade-up">
-          <template v-if="state.type === 'web'">
-            <web-result-card v-for="(item, i) in (typeData as WebResult[])" :key="i" :result="item" />
-          </template>
-          <template v-else-if="state.type === 'post'">
-            <post-result-card v-for="item in (typeData as PostVO[])" :key="item.id" :post="item" />
-          </template>
-          <template v-else-if="state.type === 'user'">
-            <user-result-card v-for="item in (typeData as UserVO[])" :key="item.id" :user="item" />
-          </template>
-          <template v-else-if="state.type === 'picture'">
-            <picture-grid :pictures="typeData as Picture[]" />
-          </template>
-          <template v-else-if="state.type === 'illustration' || state.type === 'album'">
-            <gallery-grid :items="typeData as GalleryCardItem[]" />
-          </template>
-        </div>
-
-        <!-- 分类态分页器 -->
-        <div v-if="typeTotal > 0" class="nx-pagination">
-          <a-pagination
-            :current="state.page"
-            :page-size="10"
-            :total="Math.min(typeTotal, 10000)"
-            @change="onPageChange"
+        <!-- 分类态：独立分页列表 -->
+        <template v-else>
+          <ListState
+            :loading="typeLoading"
+            :error="typeError"
+            :empty="!typeLoading && !typeError && typeData.length === 0"
+            @retry="retry"
           />
-        </div>
-      </template>
+          <div v-if="!typeLoading && typeData.length" class="nx-card-list nx-fade-up">
+            <template v-if="state.type === 'web'">
+              <web-result-card v-for="(item, i) in (typeData as WebResult[])" :key="i" :result="item" />
+            </template>
+            <template v-else-if="state.type === 'post'">
+              <post-result-card v-for="item in (typeData as PostVO[])" :key="item.id" :post="item" />
+            </template>
+            <template v-else-if="state.type === 'user'">
+              <user-result-card v-for="item in (typeData as UserVO[])" :key="item.id" :user="item" />
+            </template>
+            <template v-else-if="state.type === 'picture'">
+              <picture-grid :pictures="typeData as Picture[]" />
+            </template>
+            <template v-else-if="state.type === 'illustration' || state.type === 'album'">
+              <gallery-grid :items="typeData as GalleryCardItem[]" />
+            </template>
+          </div>
+
+          <!-- 分类态分页器 -->
+          <div v-if="typeTotal > 0" class="nx-pagination">
+            <a-pagination
+              :current="state.page"
+              :page-size="10"
+              :total="Math.min(typeTotal, 10000)"
+              @change="onPageChange"
+            />
+          </div>
+        </template>
+      </main>
     </div>
   </div>
 </template>
 
 <style scoped>
 .nx-search-page {
-  padding: 24px 16px 48px;
+  padding: 32px 20px 72px;
 }
 .nx-search-container {
-  max-width: 900px;
+  max-width: 1120px;
   margin: 0 auto;
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  gap: 44px;
+  align-items: start;
+}
+
+/* ---- 右侧目录条目 ---- */
+.nx-search-main {
+  min-width: 0;
+}
+.nx-search-head {
+  border-bottom: 1px solid var(--nx-ink);
+  padding-bottom: 16px;
+}
+.nx-search-query {
+  font-family: var(--nx-font-display);
+  font-size: clamp(22px, 3.4vw, 34px);
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 10px 0 0;
+  color: var(--nx-ink);
+  word-break: break-word;
+}
+.nx-search-query-mark {
+  color: var(--nx-ink-3);
+}
+.nx-search-sub {
+  margin: 8px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--nx-ink-3);
 }
 .nx-section {
-  margin-top: 20px;
+  margin-top: 34px;
 }
 .nx-section-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
+  border-top: 1px solid var(--nx-ink);
+  padding-top: 10px;
+  margin-bottom: 14px;
 }
-.nx-section-head h2 {
-  font-size: 16px;
-  margin: 0 0 8px;
+.nx-section-title {
+  font-family: var(--nx-font-display);
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--nx-ink);
+}
+.nx-section-no {
+  font-size: 11px;
+  color: var(--nx-ink-3);
+}
+.nx-more {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--nx-font);
+  font-size: 12px;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.nx-more:hover {
+  color: var(--nx-seal);
 }
 .nx-card-list {
   display: flex;
@@ -333,9 +406,19 @@ function retry() {
 .nx-pagination {
   display: flex;
   justify-content: center;
-  margin-top: 16px;
+  margin-top: 24px;
 }
 .nx-all-empty {
   margin-top: 64px;
+}
+
+@media (max-width: 860px) {
+  .nx-search-page {
+    padding: 20px 16px 56px;
+  }
+  .nx-search-container {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
 }
 </style>

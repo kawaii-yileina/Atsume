@@ -1,62 +1,90 @@
 /**
- * NexusSearch Design Tokens（PRD §9.2）
- * 全站唯一色彩/字体来源：组件内禁止硬编码颜色，一律引用本文件变量
+ * NexusSearch Design Tokens —— PLATE 设计系统（图录 / 印刷画集）
+ * 视觉定位：把散落各源的内容，编成一部可逐条检视的目录。
+ * 全站唯一色彩/字体来源：组件内禁止硬编码颜色，一律引用本文件变量。
+ * 旧变量名（--nx-text-* / --nx-bg-dark 等）保留为别名，避免其它页面引用中断。
  */
 :root {
-  /* 品牌主色与渐变 */
-  --nx-primary: #4f6bff;
-  --nx-gradient: linear-gradient(135deg, #4f6bff 0%, #8a5cff 55%, #c34dff 100%);
-  --nx-gradient-soft: linear-gradient(135deg, rgba(79, 107, 255, 0.12), rgba(195, 77, 255, 0.08));
+  /* ---- 纸面与墨（主色域） ---- */
+  --nx-paper: #efebe3; /* 页面纸底 */
+  --nx-paper-2: #e6e1d6; /* 次级纸面：表头、书脊 */
+  --nx-surface: #f7f4ec; /* 卡片/图版纸面 */
+  --nx-surface-hover: #fbf9f3;
+  --nx-ink: #17140e; /* 主墨 */
+  --nx-ink-2: #5d5648; /* 次墨 */
+  --nx-ink-3: #938b79; /* 淡墨：注记、编号 */
+  --nx-rule: rgba(23, 20, 14, 0.14); /* 细线 */
+  --nx-rule-strong: rgba(23, 20, 14, 0.34); /* 重线 */
 
-  /* 背景与表面 */
-  --nx-bg-page: #f7f8fc;
-  --nx-bg-dark: #0e1230;
-  --nx-bg-dark-2: #171c46;
-  --nx-surface: #ffffff;
+  /* ---- 旧变量别名（其它页面仍在引用） ---- */
+  --nx-bg-page: var(--nx-paper);
+  --nx-bg-dark: var(--nx-ink);
+  --nx-bg-dark-2: #241f16;
+  --nx-text-1: var(--nx-ink);
+  --nx-text-2: var(--nx-ink-2);
+  --nx-text-3: var(--nx-ink-3);
+  --nx-text-inverse: #f7f4ec;
 
-  /* 文本层级 */
-  --nx-text-1: #1c2044;
-  --nx-text-2: #5a607f;
-  --nx-text-3: #9aa0bc;
-  --nx-text-inverse: #ffffff;
+  /* ---- 唯一强调色：印章红（仅用于当前项 / 印记 / 主动作） ---- */
+  --nx-seal: #c0392b;
+  --nx-seal-deep: #8e2a1e;
+  --nx-primary: var(--nx-seal);
+  --nx-gradient: linear-gradient(135deg, #c0392b 0%, #8e2a1e 100%);
+  --nx-gradient-soft: rgba(192, 57, 43, 0.08);
 
-  /* 数据来源色：仅用于 Tag / 图标 / 左侧描边，禁止大面积填充 */
-  --nx-src-web: #00b782;
-  --nx-src-post: #4f6bff;
-  --nx-src-user: #ff8a3d;
-  --nx-src-picture: #c34dff;
+  /* ---- 数据来源色：低饱和，仅用于描边 / 印 / 编号 ---- */
+  --nx-src-web: #2e6f6a;
+  --nx-src-post: #3b4a9e;
+  --nx-src-user: #b4761f;
+  --nx-src-picture: #7a4a9e;
+  --nx-src-illustration: #9a3b57;
+  --nx-src-album: #4f6b2e;
 
-  /* 语义色 */
-  --nx-success: #23b862;
-  --nx-warning: #ffb020;
-  --nx-error: #f25555;
+  /* ---- 语义色 ---- */
+  --nx-success: #2f7d4f;
+  --nx-warning: #b4761f;
+  --nx-error: #c0392b;
 
-  /* 圆角 / 阴影 / 焦点光晕 */
+  /* ---- 形状：印刷物为骨，圆角回润带来呼吸感 ---- */
   --nx-radius-card: 12px;
-  --nx-radius-pill: 24px;
-  --nx-shadow-hover: 0 6px 24px rgba(28, 32, 68, 0.08);
-  --nx-focus-glow: 0 0 0 3px rgba(79, 107, 255, 0.15);
+  --nx-radius-sm: 8px;
+  --nx-radius-xs: 6px;
+  --nx-radius-pill: 999px;
+  --nx-shadow-soft: 0 2px 10px rgba(23, 20, 14, 0.05);
+  --nx-shadow-hover: 0 10px 28px rgba(23, 20, 14, 0.1);
+  --nx-focus-glow: 0 0 0 3px rgba(192, 57, 43, 0.16);
 
-  /* 字体族 */
-  --nx-font: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --nx-font-mono: 'JetBrains Mono', Consolas, monospace;
+  /* ---- 动效曲线：统一的"呼吸"节奏 ---- */
+  --nx-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* ---- 字体族 ---- */
+  --nx-font-display: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  --nx-font: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --nx-font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Courier New', monospace;
 }
 
-/* 全局基础 */
+/* ---- 全局基础 ---- */
 html,
 body {
   margin: 0;
   padding: 0;
   font-family: var(--nx-font);
-  color: var(--nx-text-1);
-  background: var(--nx-bg-page);
-  font-size: 14px;
-  line-height: 22px;
+  color: var(--nx-ink);
+  background: var(--nx-paper);
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--nx-seal);
+  color: var(--nx-text-inverse);
 }
 
 /* 无障碍：键盘焦点可见 */
 :focus-visible {
-  outline: 2px solid var(--nx-primary);
+  outline: 2px solid var(--nx-seal);
   outline-offset: 2px;
 }
 
@@ -70,19 +98,44 @@ body {
   }
 }
 
-/* 搜索词高亮（后端 em 标记或前端渲染） */
+/* ---- 图录排版工具类 ---- */
+/* 眉标：等宽小字、宽字距，用于分区标签 */
+.nx-eyebrow {
+  margin: 0;
+  font-family: var(--nx-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nx-ink-3);
+}
+
+/* 编号：等宽、表格数字对齐 */
+.nx-num {
+  font-family: var(--nx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 展示字：宋体，仅用于标题与强调 */
+.nx-display {
+  font-family: var(--nx-font-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* 搜索词高亮 */
 mark.nx-hl,
 em.nx-hl {
   background: transparent;
-  color: var(--nx-primary);
+  color: var(--nx-seal);
   font-weight: 600;
 }
 
-/* 通用卡片入场：交错淡入上移（≤240ms） */
+/* 通用图版入场：交错淡入上移（≤240ms） */
 @keyframes nx-fade-up {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;

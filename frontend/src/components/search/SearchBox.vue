@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 聚合搜索框：胶囊型 + 渐变按钮 + 聚焦光晕（PRD §9.5），回车提交
+// 聚合检索框（PLATE）：划线式输入 + 印章红方块按钮，非胶囊
 import { ref } from 'vue'
 import { SearchOutlined } from '@ant-design/icons-vue'
 
@@ -24,66 +24,84 @@ function submit() {
 </script>
 
 <template>
-  <div class="nx-search-box" :class="`nx-search-box--${props.size ?? 'large'}`">
+  <div class="nx-searchbox" :class="`nx-searchbox--${props.size ?? 'large'}`">
+    <search-outlined class="nx-searchbox-icon" />
     <input
       v-model="keyword"
-      class="nx-search-input"
+      class="nx-searchbox-input"
       type="text"
-      placeholder="搜索帖子 / 用户 / 图片 / 网页"
+      placeholder="检索帖子 / 用户 / 图片 / 网页"
       aria-label="聚合搜索"
-      @press-enter="submit"
       @keyup.enter="submit"
     />
-    <button class="nx-search-btn" type="button" @click="submit">
-      <search-outlined />
-      搜索
-    </button>
+    <button class="nx-searchbox-btn" type="button" @click="submit">搜索</button>
   </div>
 </template>
 
 <style scoped>
-.nx-search-box {
+.nx-searchbox {
   display: flex;
   align-items: center;
-  background: var(--nx-surface);
-  border-radius: var(--nx-radius-pill);
-  padding: 4px 4px 4px 24px;
-  transition: box-shadow 180ms ease;
+  gap: 12px;
+  border-bottom: 2px solid var(--nx-ink);
+  padding-bottom: 10px;
+  transition: border-color 160ms ease;
 }
-.nx-search-box:focus-within {
-  box-shadow: var(--nx-focus-glow);
+.nx-searchbox:focus-within {
+  border-bottom-color: var(--nx-seal);
 }
-.nx-search-box--large {
-  height: 56px;
-  max-width: 640px;
+.nx-searchbox-icon {
+  color: var(--nx-ink-3);
+  font-size: 16px;
+  transition: color 160ms ease;
 }
-.nx-search-box--middle {
-  height: 44px;
-  max-width: 480px;
+.nx-searchbox:focus-within .nx-searchbox-icon {
+  color: var(--nx-seal);
 }
-.nx-search-input {
+.nx-searchbox-input {
   flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
-  font-size: 15px;
-  color: var(--nx-text-1);
   background: transparent;
+  font-family: var(--nx-font);
+  font-size: 18px;
+  color: var(--nx-ink);
+  padding: 4px 0;
 }
-.nx-search-btn {
-  height: calc(100% - 4px);
+.nx-searchbox-input::placeholder {
+  color: var(--nx-ink-3);
+}
+.nx-searchbox-btn {
+  flex-shrink: 0;
   border: none;
-  border-radius: var(--nx-radius-pill);
-  background: var(--nx-gradient);
+  background: var(--nx-seal);
   color: var(--nx-text-inverse);
-  padding: 0 24px;
+  font-family: var(--nx-font);
   font-size: 14px;
+  letter-spacing: 0.06em;
+  padding: 9px 26px;
+  border-radius: var(--nx-radius-sm);
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: filter 120ms ease;
+  transition: background 120ms ease, transform 160ms var(--nx-ease), box-shadow 160ms var(--nx-ease);
 }
-.nx-search-btn:hover {
-  filter: brightness(1.06);
+.nx-searchbox-btn:hover {
+  background: var(--nx-seal-deep);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(192, 57, 43, 0.24);
+}
+.nx-searchbox-btn:active {
+  transform: translateY(0);
+}
+.nx-searchbox--middle {
+  gap: 10px;
+  padding-bottom: 7px;
+}
+.nx-searchbox--middle .nx-searchbox-input {
+  font-size: 15px;
+}
+.nx-searchbox--middle .nx-searchbox-btn {
+  padding: 6px 18px;
+  font-size: 13px;
 }
 </style>

@@ -34,19 +34,22 @@ const emit = defineEmits<{
 
 <style scoped>
 .nx-list-state {
-  padding: 16px 0;
+  padding: 20px 0;
 }
 .nx-list-state--center {
   text-align: center;
-  padding: 48px 0;
+  padding: 56px 0;
 }
 .nx-state-title {
-  color: var(--nx-text-1);
+  font-family: var(--nx-font-display);
+  font-size: 17px;
   font-weight: 600;
-  margin: 0 0 4px;
+  color: var(--nx-ink);
+  margin: 0 0 6px;
 }
 .nx-state-desc {
-  color: var(--nx-text-3);
-  margin: 0 0 16px;
+  color: var(--nx-ink-3);
+  margin: 0 0 18px;
+  font-size: 13px;
 }
 </style>

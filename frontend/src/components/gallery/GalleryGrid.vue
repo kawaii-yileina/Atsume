@@ -2,6 +2,7 @@
 // 图集/插画卡片网格（A2.3）：
 // - album 专栏卡片：封面+标题，点击进入 /gallery 详情页（按上传顺序浏览）
 // - illustration 单图：缩略图网格，点击打开原帖
+// PLATE：方形图版 + 细线边框 + 等宽来源印
 import { watch } from 'vue'
 import { useRouter } from 'vue-router'
 import FavoriteButton from '../favorite/FavoriteButton.vue'
@@ -68,8 +69,8 @@ function openItem(item: GalleryCardItem) {
       </div>
       <p class="nx-gallery-title" :title="item.title">{{ item.title }}</p>
       <div class="nx-gallery-meta">
-        <a-tag v-if="item.sourceName" color="purple" class="nx-gallery-tag">{{ item.sourceName }}</a-tag>
-        <span v-if="item.publishedAt" class="nx-gallery-date">{{ item.publishedAt.slice(0, 10) }}</span>
+        <span v-if="item.sourceName" class="nx-gallery-source nx-num">{{ item.sourceName }}</span>
+        <span v-if="item.publishedAt" class="nx-gallery-date nx-num">{{ item.publishedAt.slice(0, 10) }}</span>
       </div>
     </div>
   </div>
@@ -84,19 +85,22 @@ function openItem(item: GalleryCardItem) {
 }
 .nx-gallery-card {
   background: var(--nx-surface);
+  border: 1px solid var(--nx-rule);
   border-radius: var(--nx-radius-card);
-  box-shadow: var(--nx-shadow-hover);
   overflow: hidden;
   cursor: pointer;
-  transition: transform 120ms ease;
+  transition: border-color 150ms ease, transform 200ms var(--nx-ease), box-shadow 200ms var(--nx-ease);
 }
 .nx-gallery-card:hover {
+  border-color: var(--nx-rule-strong);
   transform: translateY(-2px);
+  box-shadow: var(--nx-shadow-hover);
 }
 .nx-gallery-cover {
   position: relative;
   aspect-ratio: 3 / 4;
-  background: rgba(120, 120, 140, 0.12);
+  background: var(--nx-paper-2);
+  border-bottom: 1px solid var(--nx-rule);
 }
 .nx-gallery-cover img {
   width: 100%;
@@ -110,20 +114,20 @@ function openItem(item: GalleryCardItem) {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--nx-text-3);
+  color: var(--nx-ink-3);
   font-size: 12px;
 }
 .nx-gallery-fav {
   position: absolute;
   top: 6px;
   right: 6px;
-  background: rgba(255, 255, 255, 0.85);
-  border-radius: 50%;
+  background: rgba(247, 244, 236, 0.9);
 }
 .nx-gallery-title {
-  margin: 8px 10px 4px;
+  margin: 9px 10px 5px;
   font-size: 13px;
   font-weight: 500;
+  color: var(--nx-ink);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -135,12 +139,18 @@ function openItem(item: GalleryCardItem) {
   justify-content: space-between;
   padding: 0 10px 10px;
 }
-.nx-gallery-tag {
-  font-size: 11px;
-  margin: 0;
+.nx-gallery-source {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--nx-src-picture);
+  border: 1px solid currentColor;
+  border-radius: var(--nx-radius-pill);
+  padding: 1px 7px;
+  line-height: 15px;
 }
 .nx-gallery-date {
   font-size: 11px;
-  color: var(--nx-text-3);
+  color: var(--nx-ink-3);
 }
 </style>

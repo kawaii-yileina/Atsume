@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 图片网格：CSS Grid 等比裁剪 + 懒加载 + 失败占位 + 单图收藏
+// 图片网格（PLATE）：CSS Grid 等比裁剪 + 懒加载 + 失败占位 + 单图收藏
 import { ref, watch } from 'vue'
 import type { Picture } from '../../api/search'
 import FavoriteButton from '../favorite/FavoriteButton.vue'
@@ -66,7 +66,7 @@ function onImgError(url: string) {
 .nx-picture-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 @media (max-width: 768px) {
   .nx-picture-grid {
@@ -76,16 +76,22 @@ function onImgError(url: string) {
 .nx-picture-item {
   position: relative;
   aspect-ratio: 4 / 3;
-  border-radius: 8px;
   overflow: hidden;
-  background: rgba(28, 32, 68, 0.04);
+  background: var(--nx-paper-2);
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-radius-sm);
   display: block;
+  transition: transform 200ms var(--nx-ease), box-shadow 200ms var(--nx-ease);
+}
+.nx-picture-item:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--nx-shadow-hover);
 }
 .nx-picture-item img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 200ms ease;
+  transition: transform 220ms ease;
 }
 .nx-picture-item:hover img {
   transform: scale(1.03);
@@ -95,7 +101,7 @@ function onImgError(url: string) {
   height: 100%;
   display: grid;
   place-items: center;
-  color: var(--nx-text-3);
+  color: var(--nx-ink-3);
   font-size: 12px;
 }
 .nx-picture-fav {
@@ -103,8 +109,7 @@ function onImgError(url: string) {
   top: 6px;
   right: 6px;
   z-index: 2;
-  background: rgba(255, 255, 255, 0.85);
-  border-radius: 50%;
+  background: rgba(247, 244, 236, 0.9);
   padding: 4px;
   opacity: 0;
   transition: opacity 150ms ease;
@@ -117,10 +122,10 @@ function onImgError(url: string) {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 4px 8px;
+  padding: 5px 9px;
   font-size: 12px;
   color: var(--nx-text-inverse);
-  background: rgba(14, 18, 48, 0.6);
+  background: rgba(23, 20, 14, 0.72);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 用户结果卡片：头像 + 昵称 + 简介，点击进入用户主页
+// 用户结果卡片（PLATE）：方形头像 + 昵称 + 简介，来源色标
 import { useRouter } from 'vue-router'
 import { UserOutlined } from '@ant-design/icons-vue'
 import type { UserVO } from '../../api/user'
@@ -15,7 +15,7 @@ function openProfile() {
 
 <template>
   <div class="nx-user-card nx-fade-up" @click="openProfile">
-    <a-avatar :size="44" :src="user.userAvatar">
+    <a-avatar :size="44" shape="square" :src="user.userAvatar">
       <template #icon><user-outlined /></template>
     </a-avatar>
     <div class="nx-user-info">
@@ -29,7 +29,7 @@ function openProfile() {
       :title="user.userName || `用户${user.id}`"
       :detail-url="`/user/${user.id}`"
     />
-    <span class="nx-source-tag">用户</span>
+    <span class="nx-source-tag nx-num">用户</span>
   </div>
 </template>
 
@@ -37,15 +37,21 @@ function openProfile() {
 .nx-user-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   background: var(--nx-surface);
-  border-radius: var(--nx-radius-card);
+  border: 1px solid var(--nx-rule);
   border-left: 3px solid var(--nx-src-user);
-  padding: 12px 16px;
+  border-radius: var(--nx-radius-card);
+  padding: 14px 16px;
   cursor: pointer;
-  transition: box-shadow 150ms ease;
+  transition: border-color 150ms ease, background 150ms ease, transform 200ms var(--nx-ease),
+    box-shadow 200ms var(--nx-ease);
 }
 .nx-user-card:hover {
+  border-color: var(--nx-rule-strong);
+  border-left-color: var(--nx-src-user);
+  background: var(--nx-surface-hover);
+  transform: translateY(-2px);
   box-shadow: var(--nx-shadow-hover);
 }
 .nx-user-info {
@@ -54,24 +60,26 @@ function openProfile() {
 }
 .nx-user-name {
   margin: 0;
+  font-family: var(--nx-font-display);
   font-weight: 600;
-  color: var(--nx-text-1);
+  font-size: 15px;
+  color: var(--nx-ink);
 }
 .nx-user-profile {
-  margin: 2px 0 0;
-  color: var(--nx-text-3);
+  margin: 3px 0 0;
+  color: var(--nx-ink-3);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .nx-source-tag {
-  height: 22px;
-  line-height: 22px;
-  padding: 0 10px;
-  border-radius: var(--nx-radius-pill);
-  font-size: 12px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
   color: var(--nx-src-user);
-  background: rgba(255, 138, 61, 0.1);
+  border: 1px solid currentColor;
+  border-radius: var(--nx-radius-pill);
+  padding: 1px 8px;
+  line-height: 16px;
 }
 </style>

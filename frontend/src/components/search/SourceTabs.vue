@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// 来源 Tab：选中渐变下划线 + 结果数量徽标（PRD §9.5）
-import { computed } from 'vue'
-
+// 来源书脊（PLATE）：竖排目录，编号 + 名称 + 命中数；当前项以印章红标记
+// 窄屏自动转为横排换行
 export interface SourceTab {
   value: string
   label: string
   icon: string
+  /** 目录编号（如 01），与首页来源编号一致 */
+  no?: string
   count?: number
 }
 
@@ -17,72 +18,98 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'change', value: string): void
 }>()
-
-const activeValue = computed(() => props.active)
 </script>
 
 <template>
-  <div class="nx-tabs" role="tablist">
+  <div class="nx-spine" role="tablist" aria-label="来源筛选">
+    <p class="nx-eyebrow nx-spine-title">来源 · Sources</p>
     <button
       v-for="tab in props.tabs"
       :key="tab.value"
       type="button"
       role="tab"
-      class="nx-tab"
-      :class="{ 'nx-tab--active': tab.value === activeValue }"
-      :aria-selected="tab.value === activeValue"
+      class="nx-spine-item"
+      :class="{ 'nx-spine-item--active': tab.value === props.active }"
+      :aria-selected="tab.value === props.active"
       @click="emit('change', tab.value)"
     >
-      <span class="nx-tab-icon">{{ tab.icon }}</span>
-      {{ tab.label }}
-      <span v-if="tab.count !== undefined" class="nx-tab-badge">{{ tab.count }}</span>
+      <span class="nx-spine-no nx-num">{{ tab.no || '—' }}</span>
+      <span class="nx-spine-label">{{ tab.label }}</span>
+      <span v-if="tab.count !== undefined" class="nx-spine-count nx-num">{{ tab.count }}</span>
     </button>
   </div>
 </template>
 
 <style scoped>
-.nx-tabs {
+.nx-spine {
+  position: sticky;
+  top: 78px;
   display: flex;
-  gap: 4px;
-  border-bottom: 1px solid rgba(28, 32, 68, 0.08);
+  flex-direction: column;
 }
-.nx-tab {
-  position: relative;
+.nx-spine-title {
+  margin: 0 0 8px;
+}
+.nx-spine-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   border: none;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--nx-rule);
+  border-radius: 0 var(--nx-radius-sm) var(--nx-radius-sm) 0;
   background: none;
-  padding: 10px 16px;
-  font-size: 14px;
-  color: var(--nx-text-2);
+  padding: 9px 8px 9px 10px;
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: color 150ms ease;
+  text-align: left;
+  font-family: var(--nx-font);
+  font-size: 14px;
+  color: var(--nx-ink-2);
+  transition: color 120ms ease, border-color 120ms ease, background 180ms var(--nx-ease);
 }
-.nx-tab:hover {
-  color: var(--nx-text-1);
+.nx-spine-item:hover {
+  color: var(--nx-ink);
+  background: var(--nx-surface);
 }
-.nx-tab--active {
-  color: var(--nx-primary);
+.nx-spine-no {
+  width: 18px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--nx-ink-3);
+}
+.nx-spine-label {
+  flex: 1;
+}
+.nx-spine-count {
+  font-size: 12px;
+  color: var(--nx-ink-3);
+}
+.nx-spine-item--active {
+  border-left-color: var(--nx-seal);
+  color: var(--nx-seal);
+}
+.nx-spine-item--active .nx-spine-no {
+  color: var(--nx-seal);
+}
+.nx-spine-item--active .nx-spine-label {
   font-weight: 600;
 }
-/* 渐变下划线 */
-.nx-tab--active::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--nx-gradient);
-}
-.nx-tab-badge {
-  background: rgba(79, 107, 255, 0.1);
-  color: var(--nx-primary);
-  border-radius: 10px;
-  font-size: 12px;
-  padding: 0 8px;
-  line-height: 18px;
+
+@media (max-width: 860px) {
+  .nx-spine {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    border-bottom: 1px solid var(--nx-ink);
+    padding-bottom: 4px;
+  }
+  .nx-spine-title {
+    width: 100%;
+  }
+  .nx-spine-item {
+    border-bottom: none;
+    padding-left: 0;
+  }
 }
 </style>

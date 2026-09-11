@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// 全局导航：深色吸顶（--nx-bg-dark），内嵌缩小版搜索框，登录态右侧
+// 全局报头（PLATE）：纸面吸顶 + 底部重线，宋体字标，等宽导航
+// 搜索态内嵌一条"划线式"检索框（非胶囊），与图录气质一致
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
@@ -33,7 +34,7 @@ watch(
   () => refreshUnread(),
 )
 
-/** 导航框输入值：本地 ref（修复：computed 只读 setter 导致输入框无法改词、永远搜旧词） */
+/** 报头检索框输入值：本地 ref（修复：computed 只读 setter 导致输入框无法改词、永远搜旧词） */
 const navKeywordInput = ref('')
 
 // URL 变化（前进/后退/切页）时同步输入框显示
@@ -59,7 +60,7 @@ onUnmounted(() => {
   if (unreadTimer) window.clearInterval(unreadTimer)
 })
 
-/** 导航框回车：统一走 URL 回写，不自行发请求 */
+/** 报头检索回车：统一走 URL 回写，不自行发请求 */
 function onNavSearch() {
   const keyword = navKeywordInput.value.trim()
   if (!keyword) return
@@ -74,27 +75,28 @@ async function onLogout() {
 </script>
 
 <template>
-  <a-layout-header class="nx-navbar">
-    <div class="nx-navbar-inner">
-      <router-link to="/" class="nx-logo">
-        <span class="nx-logo-mark">N</span>
-        <span class="nx-logo-text">NexusSearch</span>
+  <header class="nx-masthead">
+    <div class="nx-masthead-inner">
+      <router-link to="/" class="nx-brand">
+        <span class="nx-brand-mark">N</span>
+        <span class="nx-brand-text">NexusSearch</span>
+        <span class="nx-brand-tag nx-num">CATALOG</span>
       </router-link>
 
-      <div v-if="isResultPage" class="nx-nav-search">
-        <a-input
-          v-model:value="navKeywordInput"
-          placeholder="搜索帖子 / 用户 / 图片 / 网页"
-          allow-clear
-          @press-enter="onNavSearch"
-        >
-          <template #suffix>
-            <search-outlined style="color: var(--nx-text-3)" @click="onNavSearch" />
-          </template>
-        </a-input>
-      </div>
+      <form v-if="isResultPage" class="nx-masthead-search" @submit.prevent="onNavSearch">
+        <input
+          v-model="navKeywordInput"
+          class="nx-masthead-input"
+          type="text"
+          placeholder="检索帖子 / 用户 / 图片 / 网页"
+          aria-label="聚合检索"
+        />
+        <button class="nx-masthead-search-btn" type="submit" aria-label="搜索">
+          <search-outlined />
+        </button>
+      </form>
 
-      <div class="nx-nav-actions">
+      <nav class="nx-masthead-nav">
         <template v-if="auth.loginUser">
           <router-link :to="`/agent`" class="nx-nav-link">AI 助手</router-link>
           <router-link :to="`/discover`" class="nx-nav-link">发掘</router-link>
@@ -103,7 +105,7 @@ async function onLogout() {
           <router-link v-if="auth.isAdmin()" to="/admin/post" class="nx-nav-link">后台</router-link>
           <a-dropdown>
             <span class="nx-user-chip">
-              <a-avatar :size="26" :src="auth.loginUser.userAvatar">
+              <a-avatar :size="24" shape="square" :src="auth.loginUser.userAvatar">
                 <template #icon><user-outlined /></template>
               </a-avatar>
               {{ auth.loginUser.userName || auth.loginUser.userAccount }}
@@ -130,89 +132,158 @@ async function onLogout() {
           </router-link>
           <router-link to="/register" class="nx-register-btn">注册</router-link>
         </template>
-      </div>
+      </nav>
     </div>
-  </a-layout-header>
+  </header>
 </template>
 
 <style scoped>
-.nx-navbar {
+.nx-masthead {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: var(--nx-bg-dark);
-  height: 64px;
-  padding: 0;
+  background: var(--nx-paper);
+  border-bottom: 1px solid var(--nx-ink);
 }
-.nx-navbar-inner {
+.nx-masthead-inner {
   max-width: 1200px;
   margin: 0 auto;
-  height: 100%;
+  height: 60px;
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 0 16px;
+  gap: 28px;
+  padding: 0 20px;
 }
-.nx-logo {
+.nx-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   text-decoration: none;
+  flex-shrink: 0;
 }
-.nx-logo-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--nx-gradient);
-  color: var(--nx-text-inverse);
-  font-weight: 700;
+.nx-brand-mark {
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-}
-.nx-logo-text {
+  background: var(--nx-seal);
   color: var(--nx-text-inverse);
-  font-weight: 600;
-  letter-spacing: 0.5px;
+  font-family: var(--nx-font-display);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+  border-radius: var(--nx-radius-xs);
 }
-.nx-nav-search {
+.nx-brand-text {
+  font-family: var(--nx-font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--nx-ink);
+  letter-spacing: 0.01em;
+}
+.nx-brand-tag {
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  color: var(--nx-ink-3);
+  border: 1px solid var(--nx-rule);
+  padding: 2px 5px;
+  transform: translateY(-1px);
+}
+.nx-masthead-search {
   flex: 1;
-  max-width: 520px;
+  max-width: 460px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--nx-rule-strong);
+  padding-bottom: 5px;
 }
-.nx-nav-search :deep(.ant-input-affix-wrapper) {
-  border-radius: var(--nx-radius-pill);
-  background: var(--nx-bg-dark-2);
-  border-color: transparent;
-  color: var(--nx-text-inverse);
-}
-.nx-nav-search :deep(.ant-input) {
+.nx-masthead-input {
+  flex: 1;
+  border: none;
+  outline: none;
   background: transparent;
-  color: var(--nx-text-inverse);
+  font-family: var(--nx-font);
+  font-size: 14px;
+  color: var(--nx-ink);
 }
-.nx-nav-actions {
+.nx-masthead-input::placeholder {
+  color: var(--nx-ink-3);
+}
+.nx-masthead-search-btn {
+  border: none;
+  background: transparent;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  transition: color 120ms ease;
+}
+.nx-masthead-search-btn:hover {
+  color: var(--nx-seal);
+}
+.nx-masthead-nav {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 20px;
 }
 .nx-nav-link {
-  color: rgba(255, 255, 255, 0.85);
+  position: relative;
+  font-size: 13px;
+  color: var(--nx-ink-2);
   text-decoration: none;
+  letter-spacing: 0.02em;
+  transition: color 120ms ease;
+}
+.nx-nav-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 1px;
+  background: var(--nx-seal);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 220ms var(--nx-ease);
 }
 .nx-nav-link:hover {
-  color: var(--nx-text-inverse);
+  color: var(--nx-seal);
+}
+.nx-nav-link:hover::after {
+  transform: scaleX(1);
 }
 .nx-user-chip {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--nx-text-inverse);
+  color: var(--nx-ink);
+  font-size: 13px;
   cursor: pointer;
 }
 .nx-register-btn {
-  background: var(--nx-gradient);
+  background: var(--nx-seal);
   color: var(--nx-text-inverse);
-  padding: 5px 16px;
-  border-radius: 8px;
+  padding: 6px 16px;
+  font-size: 13px;
   text-decoration: none;
+  border-radius: var(--nx-radius-sm);
+  transition: background 120ms ease, transform 160ms var(--nx-ease), box-shadow 160ms var(--nx-ease);
+}
+.nx-register-btn:hover {
+  background: var(--nx-seal-deep);
+  color: var(--nx-text-inverse);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(192, 57, 43, 0.24);
+}
+@media (max-width: 720px) {
+  .nx-masthead-inner {
+    gap: 14px;
+  }
+  .nx-brand-tag {
+    display: none;
+  }
 }
 </style>
