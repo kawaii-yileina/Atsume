@@ -1,13 +1,10 @@
 package com.elaina.search.script.image;
 
 import java.io.IOException;
-import java.net.Inet6Address;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -20,6 +17,7 @@ import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.service.ScriptCredentialService;
+import com.elaina.search.utils.SsrfUtils;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -102,7 +100,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
         // SSRF 防护一：主机必须在脚本出网白名单内（杜绝开放代理）
         ThrowUtils.throwIf(!properties.getAllowedHosts().contains(host), ErrorCode.FORBIDDEN_ERROR, "图片主机不在白名单");
         // SSRF 防护二：解析后地址必须为公网
-        ThrowUtils.throwIf(!isPublicAddress(host), ErrorCode.FORBIDDEN_ERROR, "图片主机地址非法");
+        ThrowUtils.throwIf(!SsrfUtils.isPublicAddress(host), ErrorCode.FORBIDDEN_ERROR, "图片主机地址非法");
 
         String credentialHost = properties.getCredentialImageHosts().getOrDefault(host, host);
         String credential = viewerUserId == null ? null
@@ -136,31 +134,6 @@ public class CredentialAwareImageProxy implements ImageProxy {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片拉取被中断");
-        }
-    }
-
-    /**
-     * 解析后地址必须全部为公网地址（拒绝环回/私网/链路本地/多播/ULA/元数据地址）
-     */
-    private boolean isPublicAddress(String host) {
-        try {
-            InetAddress[] addresses = InetAddress.getAllByName(host);
-            for (InetAddress address : addresses) {
-                if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
-                        || address.isSiteLocalAddress() || address.isMulticastAddress()) {
-                    return false;
-                }
-                if (address instanceof Inet6Address ipv6) {
-                    byte[] bytes = ipv6.getAddress();
-                    // IPv6 唯一本地地址 fc00::/7
-                    if ((bytes[0] & 0xFE) == 0xFC) {
-                        return false;
-                    }
-                }
-            }
-            return addresses.length > 0;
-        } catch (UnknownHostException e) {
-            return false;
         }
     }
 }
