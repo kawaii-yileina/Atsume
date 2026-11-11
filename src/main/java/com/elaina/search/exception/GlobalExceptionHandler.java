@@ -34,7 +34,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public BaseResponse<Void> handleBusinessException(BusinessException e) {
-        log.warn("business exception, code={}, message={}", e.getCode(), e.getMessage());
+        log.warn("business exception, code={}, message={}", e.getCode(), e);
         return ResultUtils.error(e.getCode(), e.getMessage());
     }
 

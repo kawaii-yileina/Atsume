@@ -39,9 +39,44 @@ public class AiProperties {
     private int memoryWindow = 20;
 
     /**
-     * 单轮对话工具调用上限（防 Agent 失控循环）
+     * 上下文守卫：保留最近多少"轮"对话（以用户消息为一轮起点，整轮裁剪不拆散工具配对）
      */
-    private int maxToolCalls = 8;
+    private int contextMaxTurns = 12;
+
+    /**
+     * 上下文守卫：近似 token 预算（字符数/2 估算），超出则继续丢弃最旧整轮
+     */
+    private int contextMaxTokens = 24000;
+
+    /**
+     * 单轮对话工具调用轮次上限（防 Agent 失控循环）；<=0 表示用框架默认
+     */
+    private int maxToolCalls = 15;
+
+    /**
+     * 推理模型兼容：解析 reasoning_content 到 thinking（对非推理模型无副作用）
+     */
+    private boolean returnThinking = true;
+
+    /**
+     * 推理模型兼容：多轮对话回传 reasoning_content（DeepSeek 等推理模型要求）
+     */
+    private boolean sendThinking = true;
+
+    /**
+     * 模型最大输出 token；<=0 表示用提供商默认
+     */
+    private int maxTokens = 0;
+
+    /**
+     * 同步对话超时（秒）
+     */
+    private long timeoutSeconds = 30;
+
+    /**
+     * 流式对话超时（秒）
+     */
+    private long streamingTimeoutSeconds = 60;
 
     /**
      * AI 接口限流：每维度每分钟次数

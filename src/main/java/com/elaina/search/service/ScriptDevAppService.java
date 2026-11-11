@@ -31,6 +31,16 @@ public interface ScriptDevAppService {
     IPage<ScriptDevTaskVO> listTasks(long userId, long current, long pageSize);
 
     /**
+     * 取消排队中/执行中的任务（仅本人）
+     */
+    boolean cancel(long userId, long taskId);
+
+    /**
+     * 重新开始失败/已取消的任务（仅本人）：复用原参数重新入队执行
+     */
+    boolean retry(long userId, long taskId);
+
+    /**
      * 我的修订分页
      */
     IPage<ScriptRevisionVO> listRevisions(long userId, long current, long pageSize);

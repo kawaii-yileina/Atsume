@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * 聚合搜索请求
@@ -31,5 +32,10 @@ public class SearchRequest implements Serializable {
     private long current = 1;
 
     @Max(value = 20, message = "每页最多 20 条")
-    private long pageSize = 10;
+    private long pageSize = 20;
+
+    /**
+     * 数据源筛选：仅对脚本源生效（脚本名列表，来自 /search/sources）；为空表示不筛选
+     */
+    private List<String> sources;
 }

@@ -40,4 +40,9 @@ public interface PostEsService {
      * ES 全文检索帖子
      */
     IPage<Post> searchFromEs(PostQueryRequest queryRequest);
+
+    /**
+     * 累计 ES 写入失败条数（可观测指标：索引异常时不至于静默丢数据）
+     */
+    long getWriteFailureCount();
 }

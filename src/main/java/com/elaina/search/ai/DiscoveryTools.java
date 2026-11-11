@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import com.elaina.search.datasource.DataSourceRegistry;
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.dto.favorite.FavoriteExistsRequest;

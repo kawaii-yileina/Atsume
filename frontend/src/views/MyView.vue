@@ -7,7 +7,7 @@ import { BellOutlined, DeleteOutlined, SyncOutlined } from '@ant-design/icons-vu
 import PostResultCard from '../components/search/PostResultCard.vue'
 import ListState from '../components/search/ListState.vue'
 import { useAuthStore } from '../stores/auth'
-import { listMyPosts, type PostVO } from '../api/post'
+import { listMyPosts, listMyFavour, type PostVO } from '../api/post'
 import { listMyFavorites, removeFavorite, type FavoriteItemVO } from '../api/agent'
 import {
   addSubscription,
@@ -77,6 +77,10 @@ async function load() {
       favTotal.value = Number(result.total)
     } else if (activeTab.value === 'posts') {
       const result = await listMyPosts(1, 10)
+      posts.value = result.records
+    } else if (activeTab.value === 'favour') {
+      // 帖子收藏（与"跨源收藏夹"不同：这里只含站内帖子）
+      const result = await listMyFavour(1, 10)
       posts.value = result.records
     } else if (activeTab.value === 'subs') {
       subLoading.value = true

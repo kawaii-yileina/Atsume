@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   applyRevision,
+  cancelScriptTask,
   createScriptTask,
   deleteCredential,
   deleteRevision,
@@ -13,6 +14,7 @@ import {
   listScriptRevisions,
   listScriptTasks,
   requestPublicRevision,
+  retryScriptTask,
   saveCredential,
   type ScriptDevTaskVO,
   type ScriptRevisionVO,
@@ -37,6 +39,7 @@ async function onCreate() {
     form.targetUrl = ''
     form.requirement = ''
     activeTab.value = 'tasks'
+    taskPage.value = 1
     await loadTasks()
     startPolling()
   } finally {
@@ -64,6 +67,31 @@ async function loadTasks() {
 const hasActiveTask = computed(() =>
   tasks.value.some((t) => t.status === 'QUEUED' || t.status === 'RUNNING'),
 )
+
+/** 取消排队中/执行中的任务（取消为终态，可清除卡住的任务并释放并发配额） */
+async function onCancelTask(task: ScriptDevTaskVO) {
+  const ok = await cancelScriptTask(task.id)
+  if (ok) {
+    message.success('任务已取消')
+  } else {
+    message.warning('取消失败：任务可能已结束，请刷新查看')
+  }
+  await loadTasks()
+}
+
+/** 重新开始失败/已取消的任务（复用原参数重新入队） */
+async function onRetryTask(task: ScriptDevTaskVO) {
+  const ok = await retryScriptTask(task.id)
+  if (!ok) {
+    message.warning('无法重新开始：任务状态已变化，请刷新查看')
+    await loadTasks()
+    return
+  }
+  message.success('已重新开始，稍后查看进度')
+  taskPage.value = 1
+  await loadTasks()
+  startPolling()
+}
 
 // ---------- 我的修订 ----------
 const revisions = ref<ScriptRevisionVO[]>([])
@@ -144,7 +172,11 @@ function startPolling() {
   if (timer) return
   timer = window.setInterval(async () => {
     if (activeTab.value === 'tasks' && hasActiveTask.value) {
-      await loadTasks()
+      try {
+        await loadTasks()
+      } catch {
+        // 单次轮询失败静默，下一轮重试；不产生未处理拒绝
+      }
     }
   }, 5000)
 }
@@ -157,7 +189,8 @@ function statusColor(status: string) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadTasks(), loadRevisions(), loadHosts(), loadSources()])
+  // 各加载互相隔离：任一失败也不阻断轮询启动（否则运行中任务永远不刷新）
+  await Promise.allSettled([loadTasks(), loadRevisions(), loadHosts(), loadSources()])
   startPolling()
 })
 onUnmounted(() => {
@@ -230,6 +263,25 @@ onUnmounted(() => {
             <a-table-column title="轮次" data-index="roundNo" key="roundNo" />
             <a-table-column title="说明" key="msg">
               <template #default="{ record }">{{ record.errorMessage || '—' }}</template>
+            </a-table-column>
+            <a-table-column title="操作" key="actions">
+              <template #default="{ record }">
+                <a-popconfirm
+                  v-if="record.status === 'QUEUED' || record.status === 'RUNNING'"
+                  title="确认取消该任务？"
+                  @confirm="onCancelTask(record)"
+                >
+                  <a-button type="link" size="small" danger>取消</a-button>
+                </a-popconfirm>
+                <a-popconfirm
+                  v-else-if="record.status === 'FAILED' || record.status === 'CANCELED'"
+                  title="确认重新开始该任务？"
+                  @confirm="onRetryTask(record)"
+                >
+                  <a-button type="link" size="small">重新开始</a-button>
+                </a-popconfirm>
+                <span v-else>—</span>
+              </template>
             </a-table-column>
           </a-table>
         </a-tab-pane>

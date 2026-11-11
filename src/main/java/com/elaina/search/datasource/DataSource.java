@@ -1,6 +1,9 @@
 package com.elaina.search.datasource;
 
+import java.util.List;
+
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.elaina.search.model.context.SearchContext;
 
 /**
  * 数据源统一接口（适配器模式的目标接口）
@@ -34,5 +37,23 @@ public interface DataSource<T> {
      */
     default IPage<T> doSearch(String searchText, long pageNum, long pageSize, SearchContext context) {
         return doSearch(searchText, pageNum, pageSize);
+    }
+
+    /**
+     * 执行搜索（带用户上下文 + 数据源筛选）
+     * <p>默认实现忽略来源筛选并委托四参方法；仅脚本源按脚本名筛选（源很多时按源收敛结果）。</p>
+     *
+     * @param sources 选中的来源标识（脚本名）；null/空表示不筛选
+     */
+    default IPage<T> doSearch(String searchText, long pageNum, long pageSize, SearchContext context,
+                              List<String> sources) {
+        return doSearch(searchText, pageNum, pageSize, context);
+    }
+
+    /**
+     * 列出本数据源可选来源（源筛选用）；默认无来源概念，返回空
+     */
+    default List<SourceOption> listSources(SearchContext context) {
+        return List.of();
     }
 }

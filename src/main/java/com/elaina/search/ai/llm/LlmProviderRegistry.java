@@ -1,12 +1,12 @@
 package com.elaina.search.ai.llm;
 
-import java.time.Duration;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 
 import com.elaina.search.service.LlmConfigService;
 
+import dev.langchain4j.model.chat.ChatModel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -24,12 +24,15 @@ public class LlmProviderRegistry {
 
     private final LlmConfigService llmConfigService;
 
+    private final LlmProperties llmProperties;
+
     private volatile Map<LlmRole, LlmProvider> providers = Map.of();
 
-    private volatile Map<LlmRole, dev.langchain4j.model.chat.ChatModel> chatModels = Map.of();
+    private volatile Map<LlmRole, ChatModel> chatModels = Map.of();
 
-    public LlmProviderRegistry(LlmConfigService llmConfigService) {
+    public LlmProviderRegistry(LlmConfigService llmConfigService, LlmProperties llmProperties) {
         this.llmConfigService = llmConfigService;
+        this.llmProperties = llmProperties;
         refresh();
     }
 
@@ -47,8 +50,8 @@ public class LlmProviderRegistry {
      */
     public synchronized void refresh() {
         Map<LlmRole, LlmProvider> providerMap = new EnumMap<>(LlmRole.class);
-        Map<LlmRole, dev.langchain4j.model.chat.ChatModel> modelMap = new EnumMap<>(LlmRole.class);
-        Map<String, dev.langchain4j.model.chat.ChatModel> cache = new HashMap<>();
+        Map<LlmRole, ChatModel> modelMap = new EnumMap<>(LlmRole.class);
+        Map<String, ChatModel> cache = new HashMap<>();
         for (LlmRole role : LlmRole.values()) {
             ResolvedLlmConfig config;
             try {
@@ -62,7 +65,7 @@ public class LlmProviderRegistry {
             }
             String cacheKey = config.baseUrl() + "|" + config.apiKey() + "|" + config.model()
                     + "|" + config.temperature() + "|" + config.maxTokens() + "|" + config.timeoutSeconds();
-            dev.langchain4j.model.chat.ChatModel model = cache.computeIfAbsent(cacheKey, key -> buildModel(config));
+            ChatModel model = cache.computeIfAbsent(cacheKey, key -> buildModel(config));
             providerMap.put(role, new LangChain4jLlmProvider(model, config.model()));
             modelMap.put(role, model);
         }
@@ -81,7 +84,7 @@ public class LlmProviderRegistry {
     /**
      * 取角色底层 ChatModel（供带工具的 AiServices 使用）；不可用返回 null
      */
-    public dev.langchain4j.model.chat.ChatModel getChatModel(LlmRole role) {
+    public ChatModel getChatModel(LlmRole role) {
         return chatModels.get(role);
     }
 
@@ -93,14 +96,9 @@ public class LlmProviderRegistry {
         return provider != null && provider.available();
     }
 
-    private dev.langchain4j.model.chat.ChatModel buildModel(ResolvedLlmConfig config) {
-        return dev.langchain4j.model.openai.OpenAiChatModel.builder()
-                .baseUrl(config.baseUrl())
-                .apiKey(config.apiKey())
-                .modelName(config.model())
-                .temperature(config.temperature())
-                .maxTokens(config.maxTokens())
-                .timeout(Duration.ofSeconds(config.timeoutSeconds()))
-                .build();
+    private ChatModel buildModel(ResolvedLlmConfig config) {
+        return ChatModelFactory.buildChatModel(config.baseUrl(), config.apiKey(), config.model(),
+                config.temperature(), config.maxTokens(), config.timeoutSeconds(),
+                llmProperties.isReturnThinking(), llmProperties.isSendThinking());
     }
 }

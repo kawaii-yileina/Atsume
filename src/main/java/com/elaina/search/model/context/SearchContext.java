@@ -1,4 +1,4 @@
-package com.elaina.search.datasource;
+package com.elaina.search.model.context;
 
 /**
  * 搜索上下文（A4.1 §9.9）：显式传递当前用户，**绝不使用 ThreadLocal**（规避异步丢上下文）

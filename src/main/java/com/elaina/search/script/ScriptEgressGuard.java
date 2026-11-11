@@ -1,6 +1,7 @@
 package com.elaina.search.script;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
@@ -56,14 +57,18 @@ public class ScriptEgressGuard {
     }
 
     public void cache(String key, int status, String body) {
+        cache(key, status, body, Map.of());
+    }
+
+    public void cache(String key, int status, String body, Map<String, String> headers) {
         if (properties.getEgressCacheTtlSeconds() > 0) {
-            responseCache.put(key, new CachedBody(status, body));
+            responseCache.put(key, new CachedBody(status, body, headers == null ? Map.of() : headers));
         }
     }
 
     /**
-     * 缓存响应体
+     * 缓存响应（状态 + 体 + 响应头）；脚本分页依赖响应头（如 X-WP-TotalPages），命中缓存时同样返回
      */
-    public record CachedBody(int status, String body) {
+    public record CachedBody(int status, String body, Map<String, String> headers) {
     }
 }

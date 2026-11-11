@@ -3,21 +3,31 @@ package com.elaina.search.script.skill;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
+import com.elaina.search.config.ScriptProperties;
+
+import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
 import org.springframework.util.FileCopyUtils;
 
 /**
- * classpath 技能库实现：装载 {@code classpath*:script-skills/*.md}
+ * 技能库实现：装载标准 {@code SKILL.md} 与旧版 Markdown
+ * 来源：
+ *   classpath {@code script-skills/*.md}（旧版纯 Markdown）
+ * classpath {@code skills/<id>/SKILL.md}（标准 SKILL.md 目录布局）
+ * 外部目录 {@code nexus.script.skill-dirs}（支持 {@code *.md} 与 {@code <id>/SKILL.md}）同名时以先加载者为准（classpath 优先）
  *
  * @author elaina
  */
@@ -25,31 +35,35 @@ import org.springframework.util.FileCopyUtils;
 @Slf4j
 public class ClasspathSkillProvider implements SkillProvider {
 
+    private static final String[] CLASSPATH_PATTERNS = {
+            "classpath*:script-skills/*.md",
+            "classpath*:skills/*/SKILL.md"
+    };
+
+    private static final String SKILL_FILE = "SKILL.md";
+
     private volatile Map<String, Skill> skills = Map.of();
+
+    private final List<String> externalDirs;
+
+    public ClasspathSkillProvider() {
+        this(List.of());
+    }
+
+    @Autowired
+    public ClasspathSkillProvider(ScriptProperties properties) {
+        this(properties.getSkillDirs());
+    }
+
+    private ClasspathSkillProvider(List<String> externalDirs) {
+        this.externalDirs = externalDirs == null ? List.of() : externalDirs;
+    }
 
     @PostConstruct
     public void load() {
         Map<String, Skill> map = new LinkedHashMap<>();
-        try {
-            PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-            Resource[] resources = resolver.getResources("classpath*:script-skills/*.md");
-            for (Resource resource : resources) {
-                if (!resource.isReadable()) {
-                    continue;
-                }
-                String content = FileCopyUtils.copyToString(
-                        new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8));
-                String filename = resource.getFilename();
-                if (filename == null) {
-                    continue;
-                }
-                String name = filename.endsWith(".md")
-                        ? filename.substring(0, filename.length() - 3) : filename;
-                map.put(name, new Skill(name, firstTitle(content, name), content));
-            }
-        } catch (IOException e) {
-            log.warn("技能库装载失败（忽略）: {}", e.getMessage());
-        }
+        loadClasspath(map);
+        loadExternalDirs(map);
         this.skills = Map.copyOf(map);
         log.info("SkillProvider loaded {} skills: {}", map.size(), map.keySet());
     }
@@ -69,13 +83,99 @@ public class ClasspathSkillProvider implements SkillProvider {
         return Optional.ofNullable(skills.get(name.trim()));
     }
 
-    private String firstTitle(String content, String fallback) {
-        for (String line : content.split("\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("#")) {
-                return trimmed.replaceAll("^#+\\s*", "");
+    private void loadClasspath(Map<String, Skill> map) {
+        try {
+            PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+            for (String pattern : CLASSPATH_PATTERNS) {
+                for (Resource resource : resolver.getResources(pattern)) {
+                    if (!resource.isReadable()) {
+                        continue;
+                    }
+                    String content = FileCopyUtils.copyToString(
+                            new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8));
+                    put(map, classpathFallbackName(resource), content, resource.getDescription());
+                }
+            }
+        } catch (IOException e) {
+            log.warn("classpath 技能库装载失败（忽略）: {}", e.getMessage());
+        }
+    }
+
+    private void loadExternalDirs(Map<String, Skill> map) {
+        for (String dir : externalDirs) {
+            if (StrUtil.isBlank(dir)) {
+                continue;
+            }
+            Path root = Path.of(dir.trim());
+            if (!Files.isDirectory(root)) {
+                log.warn("技能目录不存在，跳过: {}", dir);
+                continue;
+            }
+            try (Stream<Path> stream = Files.walk(root, 2)) {
+                stream.filter(Files::isRegularFile)
+                        .filter(path -> path.getFileName().toString().endsWith(".md"))
+                        .forEach(path -> {
+                            try {
+                                String content = Files.readString(path, StandardCharsets.UTF_8);
+                                put(map, fileFallbackName(path), content, path.toString());
+                            } catch (IOException e) {
+                                log.warn("技能文件读取失败，跳过: {}, reason={}", path, e.getMessage());
+                            }
+                        });
+            } catch (IOException e) {
+                log.warn("技能目录扫描失败，跳过: {}, reason={}", dir, e.getMessage());
             }
         }
-        return fallback;
+    }
+
+    private void put(Map<String, Skill> map, String fallbackName, String content, String location) {
+        Skill skill = SkillMarkdown.parse(fallbackName, content);
+        if (StrUtil.isBlank(skill.name())) {
+            log.warn("技能缺少名称，跳过: {}", location);
+            return;
+        }
+        if (map.containsKey(skill.name())) {
+            log.warn("技能名冲突，保留先加载者: {}（跳过 {}）", skill.name(), location);
+            return;
+        }
+        map.put(skill.name(), skill);
+    }
+
+    /**
+     * classpath 资源回退名：{@code SKILL.md} 用其父目录名，其余用文件名（去扩展名）
+     */
+    private String classpathFallbackName(Resource resource) {
+        String filename = resource.getFilename();
+        if (filename == null || filename.isBlank()) {
+            return "";
+        }
+        if (SKILL_FILE.equalsIgnoreCase(filename)) {
+            try {
+                String path = resource.getURL().getPath();
+                int lastSlash = path.lastIndexOf('/');
+                String parent = lastSlash > 0 ? path.substring(0, lastSlash) : "";
+                int parentSlash = parent.lastIndexOf('/');
+                return parentSlash >= 0 ? parent.substring(parentSlash + 1) : parent;
+            } catch (IOException e) {
+                return "";
+            }
+        }
+        return stripExtension(filename);
+    }
+
+    /**
+     * 外部文件回退名：{@code SKILL.md} 用其父目录名，其余用文件名（去扩展名）
+     */
+    private String fileFallbackName(Path path) {
+        String filename = path.getFileName().toString();
+        if (SKILL_FILE.equalsIgnoreCase(filename)) {
+            Path parent = path.getParent();
+            return parent == null ? "" : String.valueOf(parent.getFileName());
+        }
+        return stripExtension(filename);
+    }
+
+    private String stripExtension(String filename) {
+        return filename.endsWith(".md") ? filename.substring(0, filename.length() - 3) : filename;
     }
 }

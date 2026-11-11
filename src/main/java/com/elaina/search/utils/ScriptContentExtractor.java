@@ -21,16 +21,20 @@ public final class ScriptContentExtractor {
     }
 
     /**
-     * 提取脚本正文：优先取代码块内容，否则原样返回（去首尾空白）
+     * 提取脚本正文：先剥离推理模型内联的 think 块，优先取代码块内容，否则原样返回（去首尾空白）
      */
     public static String extract(String raw) {
         if (raw == null) {
             return null;
         }
-        Matcher matcher = FENCED.matcher(raw);
+        String cleaned = ThinkTagUtils.stripLeadingThinkBlock(raw);
+        if (cleaned == null) {
+            return null;
+        }
+        Matcher matcher = FENCED.matcher(cleaned);
         if (matcher.find()) {
             return matcher.group(1).trim();
         }
-        return raw.trim();
+        return cleaned.trim();
     }
 }

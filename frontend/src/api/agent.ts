@@ -44,11 +44,13 @@ export async function streamAgentChat(
     onDone: (response: AgentChatResponse) => void
     onError?: (message: string) => void
   },
+  signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetch('/api/agent/chat/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
+    signal,
     body: JSON.stringify({ sessionId, message }),
   })
   if (!response.ok || !response.body) {

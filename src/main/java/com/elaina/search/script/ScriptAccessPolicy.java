@@ -1,6 +1,6 @@
 package com.elaina.search.script;
 
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
 
 /**
  * 脚本可见性访问策略（A4.1 §9.9）

@@ -11,6 +11,9 @@ import com.elaina.search.datasource.UserDataSource;
 import com.elaina.search.datasource.web.WebSearchDataSource;
 import com.elaina.search.model.dto.search.SearchRequest;
 import com.elaina.search.model.vo.SearchVO;
+import com.elaina.search.quality.SearchResultSanitizerRegistry;
+import com.elaina.search.quality.SourceHealthService;
+import com.elaina.search.script.ScriptRegistry;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,10 +60,17 @@ class SearchFacadeTest {
         userService = mock(com.elaina.search.service.UserService.class);
 
         SearchProperties searchProperties = new SearchProperties();
+        // 清洗器注册表为空 = 不做任何过滤，测试聚焦聚合与降级逻辑
+        SearchResultProcessor searchResultProcessor =
+                new SearchResultProcessor(new SearchResultSanitizerRegistry(List.of()));
+        ScriptRegistry scriptRegistry = mock(ScriptRegistry.class);
+        when(scriptRegistry.getAccessibleDefinitions(any())).thenReturn(List.of());
+        SourceHealthService sourceHealthService = new SourceHealthService(scriptRegistry, searchProperties);
         // 直接线程池加速测试（业务运行时为 searchQueryExecutor 池）
         searchFacade = new SearchFacade(dataSourceRegistry, postDataSource, userDataSource,
                 webSearchDataSource, searchProperties, new SensitiveWordManager(),
-                postService, userService, Executors.newFixedThreadPool(8));
+                postService, userService, Executors.newFixedThreadPool(8),
+                searchResultProcessor, sourceHealthService);
     }
 
     @Test

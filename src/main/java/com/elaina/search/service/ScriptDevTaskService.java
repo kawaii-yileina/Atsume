@@ -54,5 +54,17 @@ public interface ScriptDevTaskService {
      */
     boolean cancel(long ownerUserId, long taskId);
 
+    /**
+     * 重新开始任务（仅本人，且仅 FAILED/CANCELED 终态可重跑）：重置为 QUEUED，复用原参数
+     */
+    boolean retry(long ownerUserId, long taskId);
+
+    /**
+     * 回收所有非终态任务（QUEUED/RUNNING → FAILED），用于应用启动清理上一进程遗留的僵尸任务
+     *
+     * @return 被回收的任务数
+     */
+    int failActiveTasks(String reason);
+
     ScriptDevTaskVO toVo(ScriptDevTask task);
 }

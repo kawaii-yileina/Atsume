@@ -1,6 +1,10 @@
 package com.elaina.search.script.doctor;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import com.elaina.search.config.ScriptProperties;
@@ -9,6 +13,7 @@ import com.elaina.search.model.entity.ScriptRevision;
 import com.elaina.search.model.entity.ScriptRevisionEvent;
 import com.elaina.search.model.entity.ScriptSource;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
+import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
 import com.elaina.search.model.enums.ScriptRevisionEventTypeEnum;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
@@ -49,6 +54,11 @@ public class ScriptDevelopmentPipeline {
 
     private static final String ACTOR_SYSTEM = "SYSTEM";
 
+    /**
+     * 沙箱实测候选关键词上限：控制单次任务的关键词尝试次数（每次都会真实执行脚本）
+     */
+    private static final int MAX_TEST_KEYWORD_CANDIDATES = 6;
+
     private final ScriptProperties properties;
 
     private final ScriptGenerator generator;
@@ -70,9 +80,30 @@ public class ScriptDevelopmentPipeline {
     private final ScriptSourceService sourceService;
 
     /**
+     * 每个任务的运行代次：retry 会递增，旧代次的流水线在下一个检查点自行退出，
+     * 避免"取消→立即重试"后新旧两条流水线并发跑同一任务
+     */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Integer> runGenerations =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 开始一次运行并返回本次代次（retry/重复提交会使旧代次失效）
+     */
+    public int beginRun(long taskId) {
+        return runGenerations.merge(taskId, 1, Integer::sum);
+    }
+
+    /**
      * 同步执行整个流水线（由异步任务运行器调用）
      */
     public PipelineResult run(long taskId) {
+        return run(taskId, beginRun(taskId));
+    }
+
+    /**
+     * 同步执行整个流水线（指定代次；代次失效或任务被取消时尽早退出）
+     */
+    public PipelineResult run(long taskId, int generation) {
         ScriptDevTask task = devTaskService.getById(taskId);
         if (task == null) {
             return new PipelineResult(false, null, "任务不存在");
@@ -82,13 +113,18 @@ public class ScriptDevelopmentPipeline {
             return new PipelineResult(false, null, "生成模型不可用");
         }
         int maxRounds = Math.max(properties.getDevMaxRounds(), 1);
-        String[] keywords = resolveKeywords();
 
         String previousContent = null;
         List<String> feedback = List.of();
         Long lastRevisionId = null;
 
         for (int round = 1; round <= maxRounds; round++) {
+            // 每轮开始前检查取消/代次失效：不再启动新轮次，避免继续消耗模型/源站资源
+            if (isAborted(taskId, generation)) {
+                log.info("script dev task aborted before round, taskId={}, round={}, generation={}",
+                        taskId, round, generation);
+                return new PipelineResult(false, lastRevisionId, "任务已取消或已被重新开始");
+            }
             devTaskService.markRunning(taskId, "GENERATE", round);
 
             // ---------- GENERATE ----------
@@ -159,11 +195,10 @@ public class ScriptDevelopmentPipeline {
                 continue;
             }
 
-            // ---------- TEST（双关键词，反硬编码） ----------
+            // ---------- TEST（站点适配关键词，反硬编码） ----------
             devTaskService.updateStage(taskId, "TEST", round);
-            TestExecution executionA = testRunner.execute(scriptName, generated.content(), keywords[0]);
-            TestExecution executionB = testRunner.execute(scriptName, generated.content(), keywords[1]);
-            TestReport testReport = testValidator.validate(meta, executionA, executionB);
+            TestOutcome testOutcome = executeTests(meta, scriptName, generated.content());
+            TestReport testReport = testOutcome.report();
             updateRevision(revision.getId(), r -> {
                 r.setTestStatus(testReport.passed() ? "PASS" : "FAIL");
                 r.setTestJson(JsonUtils.toJson(testReport));
@@ -176,7 +211,7 @@ public class ScriptDevelopmentPipeline {
                 previousContent = generated.content();
                 continue;
             }
-            TestExecution effective = executionA.success() ? executionA : executionB;
+            TestExecution effective = testOutcome.effective();
 
             // ---------- QUALITY ----------
             devTaskService.updateStage(taskId, "QUALITY", round);
@@ -195,6 +230,11 @@ public class ScriptDevelopmentPipeline {
             }
 
             // ---------- 通过：私有待启用 / 公开待管理员审核 ----------
+            if (isAborted(taskId, generation)) {
+                // 取消/代次失效发生在收尾前：不回写成功态（markSucceeded 内部也会拦截）
+                log.info("script dev task aborted before finish, taskId={}, revisionId={}", taskId, revision.getId());
+                return new PipelineResult(false, revision.getId(), "任务已取消或已被重新开始");
+            }
             boolean isPublic = ScriptVisibilityEnum.PUBLIC.getValue().equals(task.getVisibility());
             ScriptRevisionStatusEnum finalStatus = isPublic
                     ? ScriptRevisionStatusEnum.PENDING_ADMIN
@@ -215,6 +255,18 @@ public class ScriptDevelopmentPipeline {
         }
         devTaskService.markFailed(taskId, "超过最大轮次(" + maxRounds + ")仍未通过");
         return new PipelineResult(false, lastRevisionId, "超过最大轮次仍未通过");
+    }
+
+    /**
+     * 运行是否已中止：任务被取消，或该任务的运行代次已被更新的运行取代
+     */
+    private boolean isAborted(long taskId, int generation) {
+        Integer current = runGenerations.get(taskId);
+        if (current == null || current != generation) {
+            return true;
+        }
+        ScriptDevTask latest = devTaskService.getById(taskId);
+        return latest != null && ScriptDevTaskStatusEnum.CANCELED.getValue().equals(latest.getStatus());
     }
 
     private void updateRevision(long revisionId, Consumer<ScriptRevision> mutator) {
@@ -244,6 +296,96 @@ public class ScriptDevelopmentPipeline {
             return new String[]{configured.get(0), configured.get(1)};
         }
         return new String[]{"test", "sample"};
+    }
+
+    /**
+     * 沙箱实测：优先用脚本 meta.testKeywords（站点适配），按候选顺序执行，选取两个"有结果且不同"的
+     * 关键词交给校验器；若都无结果，则用前两个候选让校验器给出明确失败原因。
+     */
+    private TestOutcome executeTests(ScriptMeta meta, String scriptName, String content) {
+        List<String> candidates = candidateKeywords(meta);
+        List<TestExecution> nonEmpty = new ArrayList<>();
+        TestExecution fallbackA = null;
+        TestExecution fallbackB = null;
+        for (String keyword : candidates) {
+            TestExecution execution = testRunner.execute(scriptName, content, keyword);
+            if (fallbackA == null) {
+                fallbackA = execution;
+            } else if (fallbackB == null) {
+                fallbackB = execution;
+            }
+            if (execution.success() && !itemKeys(execution).isEmpty()) {
+                if (nonEmpty.isEmpty()) {
+                    nonEmpty.add(execution);
+                } else if (nonEmpty.size() == 1 && !itemKeys(execution).equals(itemKeys(nonEmpty.get(0)))) {
+                    nonEmpty.add(execution);
+                    break;
+                }
+            }
+        }
+        TestExecution a = !nonEmpty.isEmpty() ? nonEmpty.get(0) : fallbackA;
+        TestExecution b = nonEmpty.size() >= 2 ? nonEmpty.get(1) : fallbackB;
+        if (a == null) {
+            a = testRunner.execute(scriptName, content, candidates.get(0));
+        }
+        if (b == null) {
+            b = testRunner.execute(scriptName, content,
+                    candidates.size() > 1 ? candidates.get(1) : candidates.get(0));
+        }
+        TestReport report = testValidator.validate(meta, a, b);
+        return new TestOutcome(report, a.success() ? a : b);
+    }
+
+    /**
+     * 候选关键词：脚本声明的 testKeywords 优先，其后拼接配置兜底池；去重并限制数量以控制沙箱执行次数
+     */
+    private List<String> candidateKeywords(ScriptMeta meta) {
+        List<String> candidates = new ArrayList<>();
+        if (meta != null && meta.getTestKeywords() != null) {
+            meta.getTestKeywords().stream()
+                    .filter(StrUtil::isNotBlank).map(String::trim)
+                    .forEach(candidates::add);
+        }
+        if (properties.getDevTestKeywords() != null) {
+            properties.getDevTestKeywords().stream()
+                    .filter(StrUtil::isNotBlank).map(String::trim)
+                    .forEach(candidates::add);
+        }
+        List<String> distinct = candidates.stream().distinct().toList();
+        if (distinct.size() < 2) {
+            return List.of("test", "sample");
+        }
+        int limit = Math.min(distinct.size(), MAX_TEST_KEYWORD_CANDIDATES);
+        return distinct.subList(0, limit);
+    }
+
+    /**
+     * 提取条目 URL 集合（用于判断两个关键词结果是否不同）
+     */
+    private Set<String> itemKeys(TestExecution execution) {
+        Object raw = execution.result() == null ? null : execution.result().get("items");
+        if (!(raw instanceof List<?> list)) {
+            return Set.of();
+        }
+        Set<String> keys = new LinkedHashSet<>();
+        for (Object element : list) {
+            if (element instanceof Map<?, ?> map) {
+                Object url = map.get("url");
+                if (url == null) {
+                    url = map.get("thumbUrl");
+                }
+                if (url != null) {
+                    keys.add(String.valueOf(url));
+                }
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * 一次沙箱测试的产物：校验报告 + 用于后续质量评估的有效执行
+     */
+    private record TestOutcome(TestReport report, TestExecution effective) {
     }
 
     /**

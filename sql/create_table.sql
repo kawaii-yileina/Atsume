@@ -70,6 +70,19 @@ CREATE TABLE IF NOT EXISTS `post_favour`
     KEY `idx_user_id` (`user_id`)
 ) ENGINE = InnoDB COMMENT '帖子收藏表';
 
+-- 搜索历史表（需求 R10，与 a5_search_history.sql 保持一致）
+CREATE TABLE IF NOT EXISTS `search_history`
+(
+    `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `user_id`     BIGINT       NOT NULL COMMENT '用户 id（历史仅本人可见）',
+    `keyword`     VARCHAR(100) NOT NULL COMMENT '搜索词（去空白后落库，最长 100 字）',
+    `create_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '首次搜索时间',
+    `update_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最近搜索时间',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_keyword` (`user_id`, `keyword`),
+    KEY `idx_update_time` (`update_time`)
+) ENGINE = InnoDB COMMENT '用户搜索历史表';
+
 -- 初始管理员（密码为 BCrypt(12345678)，首次登录后请立即修改）
 INSERT INTO `user` (`user_account`, `user_password`, `user_name`, `user_role`)
 SELECT 'admin', '$2a$10$X5wFBtLrL/k49cmYtpf3ueFhXPKB0CJHzPJBfdqP8h5uYzXZhjGu6', '管理员', 'admin'

@@ -67,6 +67,22 @@ public class ScriptDevController {
     }
 
     /**
+     * 取消排队中/执行中的开发任务（仅本人）
+     */
+    @PostMapping("/dev/tasks/{id}/cancel")
+    public BaseResponse<Boolean> cancelTask(@PathVariable long id, HttpServletRequest httpRequest) {
+        return ResultUtils.success(scriptDevAppService.cancel(currentUserId(httpRequest), id));
+    }
+
+    /**
+     * 重新开始失败/已取消的开发任务（仅本人）
+     */
+    @PostMapping("/dev/tasks/{id}/retry")
+    public BaseResponse<Boolean> retryTask(@PathVariable long id, HttpServletRequest httpRequest) {
+        return ResultUtils.success(scriptDevAppService.retry(currentUserId(httpRequest), id));
+    }
+
+    /**
      * 我的修订分页
      */
     @GetMapping("/revisions")

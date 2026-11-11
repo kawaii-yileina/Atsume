@@ -10,6 +10,7 @@ import com.elaina.search.config.SyncProperties;
 import com.elaina.search.job.once.FullSyncPostToEs;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.enums.UserRoleEnum;
+import com.elaina.search.service.PostEsService;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +35,8 @@ public class SyncController {
 
     private final SensitiveWordManager sensitiveWordManager;
 
+    private final PostEsService postEsService;
+
     /**
      * 手动触发全量同步（重建索引兜底）
      */
@@ -52,6 +55,7 @@ public class SyncController {
         status.put("incSyncEnabled", syncProperties.isIncSyncEnabled());
         status.put("incWindowMinutes", syncProperties.getIncWindowMinutes());
         status.put("incBatchSize", syncProperties.getIncBatchSize());
+        status.put("esWriteFailureCount", postEsService.getWriteFailureCount());
         return ResultUtils.success(status);
     }
 

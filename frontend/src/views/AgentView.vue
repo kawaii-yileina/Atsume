@@ -13,8 +13,10 @@ import {
   type ResultBlock,
 } from '../api/agent'
 import { useAuthStore } from '../stores/auth'
+import { useFavoriteStore } from '../stores/favorite'
 
 const auth = useAuthStore()
+const favoriteStore = useFavoriteStore()
 
 /** 会话 id：登录用户复用历史，匿名用户本地生成 */
 const sessionKey = ref<string>(crypto.randomUUID())
@@ -59,8 +61,27 @@ async function openSession(session: AgentSessionVO) {
       ...msg,
       blocks: parseBlocks(msg.blocks),
     }))
+    // 历史结果块一次性回填收藏状态（替代对消息数组的 deep watch）
+    await favoriteStore.ensureKnownForBlocks(messages.value.flatMap((msg) => msg.blocks ?? []))
   } catch {
     message.error('会话加载失败')
+  }
+}
+
+/** 子组件追加消息（用户消息 / AI 占位） */
+function appendMessage(msg: ChatMessageItem & { blocks?: ResultBlock[] }) {
+  messages.value.push(msg)
+}
+
+/** 子组件流式回写 AI 消息内容与结果块 */
+function patchMessage(payload: { index: number; content?: string; blocks?: ResultBlock[] }) {
+  const target = messages.value[payload.index]
+  if (!target) return
+  if (payload.content !== undefined) target.content = payload.content
+  if (payload.blocks !== undefined) {
+    target.blocks = payload.blocks
+    // 结果块产生时一次性回填收藏状态
+    favoriteStore.ensureKnownForBlocks(payload.blocks)
   }
 }
 
@@ -124,6 +145,8 @@ async function onDeleteSession(session: AgentSessionVO) {
         :session-id="sessionKey"
         @send="onSend"
         @stream-end="onStreamEnd"
+        @append-message="appendMessage"
+        @patch-message="patchMessage"
       />
     </main>
   </div>

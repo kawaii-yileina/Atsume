@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.datasource.DataSourceRegistry;
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.dto.post.PostQueryRequest;
@@ -168,35 +168,10 @@ public class SearchTools {
                     .map(def -> def.meta().getName())
                     .toList();
             return "热重载完成，当前装载脚本：" + String.join(", ", names)
-                    + "；可再用 diagnoseSource 确认目标源是否恢复";
+                    + "；可再用 diagnoseScriptSource 确认目标源是否恢复";
         } catch (Exception e) {
             log.warn("agent reload script sources failed", e);
             return "热重载失败：" + e.getMessage();
         }
-    }
-
-    @Tool("诊断脚本数据源健康状态：返回失败计数与处置建议；源连续失败时调用本工具并向用户说明原因")
-    public String diagnoseSource(@ToolMemoryId String sessionId,
-                                 @P("脚本名，来自 listScriptSources") String scriptName) {
-        ScriptDefinition definition = scriptRegistry.getDefinition(StringUtils.trimToEmpty(scriptName));
-        if (definition == null) {
-            return "脚本不存在: " + scriptName + "（可用脚本见 listScriptSources）";
-        }
-        int failures = scriptRegistry.failureCount(definition.meta().getName());
-        StringBuilder report = new StringBuilder();
-        report.append("脚本 ").append(definition.meta().getName())
-                .append("（").append(definition.meta().getDisplayName()).append("）诊断：\n");
-        report.append("- 连续失败次数：").append(failures).append("\n");
-        if (failures == 0) {
-            report.append("- 状态：健康，可直接使用 executeSearchPlan 搜索");
-        } else if (failures < 3) {
-            report.append("- 状态：偶发波动，可重试一次；若再次失败请如实告知用户该源暂不可用");
-        } else {
-            report.append("- 状态：持续异常，常见原因：站点改版导致脚本失效、目标站点网络不可达。\n");
-            report.append("- 处置建议：告知用户该源暂时不可用并推荐其他可用源；");
-            report.append("管理员可执行脚本热重载（POST /api/script/reload）尝试恢复，");
-            report.append("若为站点改版需要更新脚本代码后 reload");
-        }
-        return report.toString();
     }
 }

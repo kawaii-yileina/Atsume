@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -119,5 +120,30 @@ class ScriptDevAppServiceImplTest {
     void should_reject_delete_applied() {
         when(revisionService.getById(100L)).thenReturn(revision(9L, ScriptRevisionStatusEnum.APPLIED));
         assertThrows(BusinessException.class, () -> service.deleteRevision(9L, 100L));
+    }
+
+    @Test
+    @DisplayName("取消任务：委托任务服务")
+    void should_cancel_task() {
+        when(devTaskService.cancel(9L, 5L)).thenReturn(true);
+        assertTrue(service.cancel(9L, 5L));
+        verify(devTaskService).cancel(9L, 5L);
+    }
+
+    @Test
+    @DisplayName("重新开始：无进行中任务时重置并异步提交")
+    void should_retry_and_submit() {
+        when(devTaskService.countActiveByOwner(9L)).thenReturn(0);
+        when(devTaskService.retry(9L, 5L)).thenReturn(true);
+        assertTrue(service.retry(9L, 5L));
+        verify(devTaskRunner).submit(5L);
+    }
+
+    @Test
+    @DisplayName("重新开始：已有进行中任务时拒绝且不提交")
+    void should_reject_retry_when_active_exists() {
+        when(devTaskService.countActiveByOwner(9L)).thenReturn(1);
+        assertThrows(BusinessException.class, () -> service.retry(9L, 5L));
+        verify(devTaskRunner, never()).submit(anyLong());
     }
 }

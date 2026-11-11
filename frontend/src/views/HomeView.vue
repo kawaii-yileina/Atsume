@@ -3,12 +3,28 @@
 // 全站背景弹簧粒子网络（App.vue 挂载）+ 主题陈述 + 划线式检索框
 // + 来源书脊（编号 01–04）+ 目录条目
 // 结构即信息：编号对应真实存在的四个来源，不是装饰
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import SearchBox from '../components/search/SearchBox.vue'
+import { getHotKeywords } from '../api/search'
 
 const router = useRouter()
 
-const HOT_WORDS = ['Spring Boot', 'Elasticsearch', 'Vue 3', '设计模式', '爬虫']
+/** 热词兜底：接口不可用时保证首页不空（真实热词由搜索历史聚合，需求 R10） */
+const DEFAULT_HOT_WORDS = ['Spring Boot', 'Elasticsearch', 'Vue 3', '设计模式', '爬虫']
+const hotWords = ref<string[]>([...DEFAULT_HOT_WORDS])
+
+onMounted(async () => {
+  try {
+    const list = await getHotKeywords(8)
+    const words = list.map((item) => item.keyword).filter(Boolean)
+    if (words.length) {
+      hotWords.value = words
+    }
+  } catch {
+    // 热词属于附加信息，失败时保留兜底词，不打扰用户
+  }
+})
 
 /** 四个来源：编号与搜索页书脊一致 */
 const SOURCES = [
@@ -51,7 +67,7 @@ function onSearch(keyword: string) {
         <div class="nx-home-hot nx-fade-up" style="animation-delay: 240ms">
           <span class="nx-eyebrow">热搜</span>
           <button
-            v-for="word in HOT_WORDS"
+            v-for="word in hotWords"
             :key="word"
             type="button"
             class="nx-home-hotword"

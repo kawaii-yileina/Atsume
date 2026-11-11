@@ -2,9 +2,13 @@ package com.elaina.search.controller;
 
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ResultUtils;
+import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.manager.RateLimiterManager;
+import com.elaina.search.model.enums.UserRoleEnum;
 import com.elaina.search.model.vo.GalleryDetailVO;
+import com.elaina.search.model.vo.LoginUserVO;
 import com.elaina.search.service.GalleryService;
+import com.elaina.search.service.UserService;
 import com.elaina.search.utils.NetUtils;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,6 +32,8 @@ public class GalleryController {
 
     private final RateLimiterManager rateLimiterManager;
 
+    private final UserService userService;
+
     /**
      * 图集详情（爬虫类接口，限流 1 QPS/IP；url 仅允许白名单站点）
      */
@@ -35,6 +41,18 @@ public class GalleryController {
     public BaseResponse<GalleryDetailVO> getGalleryDetail(@RequestParam("url") String url,
                                                           HttpServletRequest request) {
         rateLimiterManager.checkRate(NetUtils.getClientIp(request), "gallery-detail");
-        return ResultUtils.success(galleryService.getGalleryDetail(url));
+        return ResultUtils.success(galleryService.getGalleryDetail(url, searchContext(request)));
+    }
+
+    /**
+     * 构造搜索上下文：私有脚本源的 detail 仅归属者/管理员可执行
+     */
+    private SearchContext searchContext(HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUser(request);
+        if (loginUser == null) {
+            return SearchContext.anonymous();
+        }
+        boolean admin = UserRoleEnum.ADMIN.getValue().equals(loginUser.getUserRole());
+        return SearchContext.of(loginUser.getId(), admin);
     }
 }

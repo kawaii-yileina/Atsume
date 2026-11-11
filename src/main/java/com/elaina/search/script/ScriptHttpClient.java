@@ -2,14 +2,13 @@ package com.elaina.search.script;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetSocketAddress;
-import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +19,7 @@ import java.util.stream.Collectors;
 import com.elaina.search.config.ScriptProperties;
 import com.elaina.search.utils.JsonUtils;
 import com.elaina.search.utils.NetUtils;
+import com.elaina.search.utils.SsrfUtils;
 
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -41,17 +41,21 @@ import org.graalvm.polyglot.HostAccess;
 public class ScriptHttpClient {
 
     /**
-     * 响应结构：序列化为 JSON 后交给脚本（JSON.parse 后取 status/body）
+     * 响应结构：序列化为 JSON 后交给脚本（JSON.parse 后取 status/body/headers）
+     * <p>headers 为小写键的响应头（首个值），供脚本读取分页元信息（如 x-wp-totalpages）。</p>
      */
-    record ScriptHttpResponse(int status, String body) {
+    record ScriptHttpResponse(int status, String body, Map<String, String> headers) {
     }
 
     /**
-     * 允许的响应类型（其余非 text/* 类型一律拒绝，防止拉取二进制大文件）
+     * 允许的响应类型：文本 / JSON / XML 各类变体（数据抓取场景），拒绝图片/视频等二进制大文件
      */
-    private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
-            "application/json", "application/xml", "application/xhtml+xml",
-            "application/rss+xml", "application/atom+xml");
+    private boolean isAllowedContentType(String contentType) {
+        if (contentType.isEmpty() || contentType.startsWith("text/")) {
+            return true;
+        }
+        return contentType.contains("json") || contentType.contains("xml");
+    }
 
     private final HttpClient httpClient;
 
@@ -62,29 +66,33 @@ public class ScriptHttpClient {
     private final Set<String> allowedHosts;
 
     /**
+     * 脚本自身声明的域名白名单（meta.allowedHosts）：AI 生成的新源脚本在此声明目标站点，
+     * 运行时与全局白名单取并集放行；SSRF 仍始终拦截内网/保留地址。
+     */
+    private final Set<String> scriptAllowedHosts;
+
+    /**
      * 单次执行（本实例生命周期）的出网请求计数
      */
     private final AtomicInteger requestCounter = new AtomicInteger();
 
-    public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard) {
+    public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard, HttpClient httpClient) {
+        this(properties, egressGuard, httpClient, null);
+    }
+
+    public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard, HttpClient httpClient,
+                            List<String> scriptAllowedHosts) {
         this.properties = properties;
         this.egressGuard = egressGuard;
+        this.httpClient = httpClient;
         this.allowedHosts = properties.getAllowedHosts().stream()
                 .map(host -> host.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
-        HttpClient.Builder builder = HttpClient.newBuilder()
-                // 重定向必须回白名单复核，因此一律不自动跟随
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
-        // 可选出站代理：被墙源（danbooru/pixiv/telegraph）经由代理访问
-        if (properties.getProxyHost() != null && !properties.getProxyHost().isBlank()
-                && properties.getProxyPort() > 0) {
-            builder.proxy(ProxySelector.of(new InetSocketAddress(
-                    properties.getProxyHost(), properties.getProxyPort())));
-            log.info("script http outbound proxy enabled: {}:{}", properties.getProxyHost(),
-                    properties.getProxyPort());
-        }
-        this.httpClient = builder.build();
+        this.scriptAllowedHosts = scriptAllowedHosts == null ? Set.of()
+                : scriptAllowedHosts.stream()
+                        .filter(host -> host != null && !host.isBlank())
+                        .map(host -> host.toLowerCase(Locale.ROOT))
+                        .collect(Collectors.toSet());
     }
 
     /**
@@ -114,7 +122,7 @@ public class ScriptHttpClient {
         String cacheKey = buildCacheKey(uri.toString(), headers);
         ScriptEgressGuard.CachedBody cached = egressGuard.getCached(cacheKey);
         if (cached != null) {
-            return JsonUtils.toJson(new ScriptHttpResponse(cached.status(), cached.body()));
+            return JsonUtils.toJson(new ScriptHttpResponse(cached.status(), cached.body(), cached.headers()));
         }
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         if (!egressGuard.tryAcquire(host)) {
@@ -140,21 +148,26 @@ public class ScriptHttpClient {
         }
         int status;
         String body;
+        Map<String, String> responseHeaders;
         try {
             HttpResponse<InputStream> response =
                     httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
             status = response.statusCode();
             String contentType = response.headers().firstValue("content-type").orElse("")
                     .split(";")[0].trim().toLowerCase(Locale.ROOT);
-            if (status == 200 && !contentType.isEmpty() && !contentType.startsWith("text/")
-                    && !ALLOWED_CONTENT_TYPES.contains(contentType)) {
-                throw new ScriptExecutionException("脚本 HTTP 响应类型不允许: " + contentType);
+            if (status == 200 && !isAllowedContentType(contentType)) {
+                throw new ScriptExecutionException("脚本 HTTP 响应类型不允许（非文本/JSON/XML）: " + contentType);
             }
+            responseHeaders = response.headers().map().entrySet().stream()
+                    .collect(Collectors.toMap(
+                            entry -> entry.getKey().toLowerCase(Locale.ROOT),
+                            entry -> entry.getValue().isEmpty() ? "" : entry.getValue().get(0),
+                            (first, ignored) -> first));
             try (InputStream is = response.body()) {
                 body = readCapped(is);
             }
             if (status == 200) {
-                egressGuard.cache(cacheKey, status, body);
+                egressGuard.cache(cacheKey, status, body, responseHeaders);
             }
             log.debug("script http get status={} url={}", status, NetUtils.maskUrl(url));
         } catch (IOException | InterruptedException e) {
@@ -164,7 +177,7 @@ public class ScriptHttpClient {
             throw new ScriptExecutionException("脚本 HTTP 请求失败: " + NetUtils.maskUrl(url), e);
         }
         // record 直接走统一 JSON 工具：保证 body 内容被正确转义为合法 JSON
-        return JsonUtils.toJson(new ScriptHttpResponse(status, body));
+        return JsonUtils.toJson(new ScriptHttpResponse(status, body, responseHeaders));
     }
 
     /**
@@ -181,8 +194,17 @@ public class ScriptHttpClient {
             throw new ScriptExecutionException("脚本 HTTP URL 非法");
         }
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-        if (!allowedHosts.contains(host)) {
-            throw new ScriptExecutionException("脚本访问的域名不在白名单: " + host);
+        if (host.isBlank()) {
+            throw new ScriptExecutionException("脚本 HTTP URL 缺少主机");
+        }
+        // 放行：全局白名单 ∪ 脚本自身声明的 allowedHosts（AI 新源脚本据此访问任意目标站点）
+        if (!allowedHosts.contains(host) && !scriptAllowedHosts.contains(host)) {
+            throw new ScriptExecutionException("脚本访问的域名不在白名单: " + host
+                    + "（请在脚本 meta.allowedHosts 中声明该域名）");
+        }
+        // SSRF 兜底：无论是否声明，解析后为内网/保留地址一律拒绝
+        if (!SsrfUtils.isPublicAddress(host)) {
+            throw new ScriptExecutionException("脚本访问的目标地址非法（内网/保留地址）: " + host);
         }
         return uri;
     }

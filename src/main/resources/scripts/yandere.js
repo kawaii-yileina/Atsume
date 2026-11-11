@@ -8,9 +8,14 @@
 }
 */
 function search(keyword, page, opts) {
-  // yande.re 公开 JSON API：tags 支持多标签（+ 连接由 encodeURIComponent 处理）
+  var limit = 20;
+  if (opts && opts.filters && opts.filters.pageSize) {
+    var n = parseInt(opts.filters.pageSize, 10);
+    if (n > 0 && n <= 50) limit = n;
+  }
+  // yande.re 公开 JSON API：tags 支持多标签（+ 连接），encodeURIComponent 处理特殊字符
   var url = 'https://yande.re/post.json?tags='
-    + encodeURIComponent(keyword) + '&page=' + page + '&limit=20';
+    + encodeURIComponent(keyword) + '&page=' + page + '&limit=' + limit;
   var resp = JSON.parse(http.get(url));
   if (resp.status !== 200) {
     throw new Error('yandere HTTP ' + resp.status);
@@ -43,5 +48,6 @@ function search(keyword, page, opts) {
       sourceUrl: 'https://yande.re/post/show/' + p.id
     });
   }
-  return { items: items };
+  // moebooru 接口不返回总数：后端按"返回满一页即有下一页"渐进估算
+  return { items: items, hasNext: posts.length >= limit };
 }

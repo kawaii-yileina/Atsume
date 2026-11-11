@@ -2,14 +2,17 @@ package com.elaina.search.controller;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.elaina.search.ai.AgentChatResponse;
 import com.elaina.search.ai.AgentChatService;
 import com.elaina.search.ai.AgentSessionService;
+import com.elaina.search.ai.TerminalTools;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.utils.JsonUtils;
+import com.elaina.search.utils.ThinkTagUtils;
 import com.elaina.search.config.AiProperties;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.manager.RateLimiterManager;
@@ -102,7 +105,6 @@ public class AgentController {
         emitter.onTimeout(() -> agentChatService.cleanupOnError(streamSessionKey));
         emitter.onError(e -> agentChatService.cleanupOnError(streamSessionKey));
 
-        // AI 未启用：走降级事件流（mode=fallback），不 5xx
         if (!agentChatService.isAiAvailable()) {
             sendDone(emitter, fallbackResponse());
             return emitter;
@@ -110,23 +112,61 @@ public class AgentController {
 
         // 流式全文累积：所见即所得，完成后整体落库（用户在流式中看到的全部 AI 文本都保留）
         StringBuilder accumulated = new StringBuilder();
+        // 推理模型内联 think 块剥离（流式状态机）：思考内容绝不展示、也不计入正文
+        ThinkTagUtils.LeadingThinkTagStripper thinkStripper = new ThinkTagUtils.LeadingThinkTagStripper();
+        // 终止型工具结果：写操作已生效时的最终答复来源
+        AtomicReference<String> terminalToolResult = new AtomicReference<>();
 
         try {
             TokenStream tokenStream = agentChatService.prepareAndStream(sessionKey, message, userId);
             tokenStream
-                    // 增量文本：推送前端 + 服务端累积
+                    // 增量文本：剥离 think 后推送前端 + 服务端累积
                     .onPartialResponse(delta -> {
-                        accumulated.append(delta);
-                        sendEvent(emitter, "delta", delta);
+                        String safe = thinkStripper.push(delta);
+                        if (!safe.isEmpty()) {
+                            accumulated.append(safe);
+                            sendEvent(emitter, "delta", safe);
+                        }
                     })
-                    // 工具调用提示（前端展示"正在搜索"）
-                    .onToolExecuted(tool -> sendEvent(emitter, "tool",
-                            tool.request() == null ? "search" : tool.request().name()))
+                    // 工具调用提示（前端展示"正在搜索"），并记录终止型工具结果用于空回复兜底
+                    .onToolExecuted(tool -> {
+                        sendEvent(emitter, "tool",
+                                tool.request() == null ? "search" : tool.request().name());
+                        if (tool.request() != null && TerminalTools.isTerminal(tool.request().name())
+                                && StringUtils.isNotBlank(tool.result())) {
+                            terminalToolResult.set(tool.result());
+                        }
+                    })
                     // 完成：以累积全文落库（清理多余空行），结果块一并持久化（Jackson 序列化，兼容 record 类型）
                     .onCompleteResponse(response -> {
-                        String reply = cleanReply(!accumulated.isEmpty()
-                                ? accumulated.toString()
-                                : StringUtils.defaultString(response.aiMessage().text()));
+                        String tail = thinkStripper.flush();
+                        if (!tail.isEmpty()) {
+                            accumulated.append(tail);
+                        }
+                        String reply = accumulated.isEmpty()
+                                ? cleanReply(ThinkTagUtils.stripLeadingThinkBlock(
+                                        StringUtils.defaultString(response.aiMessage().text())))
+                                : cleanReply(accumulated.toString());
+                        // 空回复兜底 1：终止型工具结果直接作为答复（写操作已生效，不再问模型）
+                        if (reply.isBlank() && StringUtils.isNotBlank(terminalToolResult.get())) {
+                            reply = cleanReply(terminalToolResult.get());
+                            log.info("agent empty reply recovered from terminal tool, sessionKey={}", sessionKey);
+                        }
+                        // 空回复兜底 2：基于已有工具结果返回
+                        if (reply.isBlank()) {
+                            log.warn("agent empty reply, sessionKey={}, finishReason={}, thinkingLen={}, toolCalls={}",
+                                    sessionKey, response.finishReason(),
+                                    response.aiMessage().thinking() == null
+                                            ? 0 : response.aiMessage().thinking().length(),
+                                    response.aiMessage().toolExecutionRequests() == null
+                                            ? 0 : response.aiMessage().toolExecutionRequests().size());
+                            reply = cleanReply(agentChatService.generateFallbackReply(sessionKey, message));
+                        }
+                        if (reply.isBlank()) {
+                            reply = "抱歉，本轮未生成有效回复，请重试或换个更简单的问法。";
+                        }
+                        log.info("agent stream complete, sessionKey={}, finishReason={}, tokenUsage={}",
+                                sessionKey, response.finishReason(), response.tokenUsage());
                         List<AgentChatResponse.ResultBlock> blocks = agentChatService.drainBlocks(sessionKey);
                         try {
                             String blocksJson = JsonUtils.toJson(blocks);
@@ -138,7 +178,6 @@ public class AgentController {
                             sendDone(emitter, new AgentChatResponse("ai", reply, List.of()));
                         }
                     })
-                    // 异常：告警并优雅收尾（不 5xx）
                     .onError(throwable -> {
                         log.warn("agent stream failed, sessionKey={}", sessionKey, throwable);
                         agentChatService.cleanupOnError(sessionKey);
@@ -147,7 +186,7 @@ public class AgentController {
                     })
                     .start();
         } catch (Exception e) {
-            // 记忆准备阶段异常：清场并降级
+            // 记忆准备阶段异常
             log.warn("agent stream init failed, sessionKey={}", sessionKey, e);
             agentChatService.cleanupOnError(sessionKey);
             sendDone(emitter, fallbackResponse());

@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.elaina.search.config.ScriptProperties;
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.script.store.ScriptStore;
 import com.elaina.search.script.store.StoredScript;

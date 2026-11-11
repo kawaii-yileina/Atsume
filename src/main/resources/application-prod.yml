@@ -34,6 +34,7 @@ nexus:
     inc-sync-enabled: true
     inc-window-minutes: 5
     inc-batch-size: 500
+    full-sync-on-startup: ${SYNC_FULL_ON_STARTUP:true}
   crawler:
     timeout-millis: 3000
     max-body-size: 5242880
@@ -44,10 +45,27 @@ nexus:
     aggregate-timeout-millis: 3000
     web-result-size: 10
     picture-page-size: 10
+    history-enabled: ${SEARCH_HISTORY_ENABLED:true}
+    hot-window-days: 30
+    hot-cache-minutes: 10
+    history-max-per-user: 100
+    failure-skip-threshold: 3
+    failure-skip-cooldown-minutes: 10
+    # 搜索质量基建（A4.2）：跨源去重 + 死链过滤（死链探测只丢弃 404/410，超时按未失效处理）
+    quality:
+      dead-link:
+        enabled: ${DEAD_LINK_FILTER_ENABLED:true}
+        timeout-millis: 300
+        budget-millis: 500
+        cache-minutes: 30
+  # AI 脚本工坊侦察抓取：默认允许任意公网站点（SSRF 始终拦截内网）
+  fetch:
+    allow-any-domain: ${FETCH_ALLOW_ANY_DOMAIN:true}
   # 脚本沙箱（A2 多源插件化）：默认仅内置脚本，外部目录按需开启热加载
   script:
     enabled: ${SCRIPT_ENABLED:true}
     external-dir: ${SCRIPT_EXTERNAL_DIR:}
+    reap-stale-tasks-on-startup: ${SCRIPT_REAP_STALE:true}
     timeout-millis: 10000
     statement-limit: 2000000
     # 被墙源（yande.re/pixiv/telegraph）需要的出站代理，空 = 直连

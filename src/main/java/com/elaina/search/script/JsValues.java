@@ -9,7 +9,7 @@ import org.graalvm.polyglot.Value;
 
 /**
  * GraalVM Value → Java 原生集合/标量的受控转换
- * <p>不做深度映射为宿主对象，仅生成纯 Java 数据，防止脚本结果携带可执行引用。</p>
+ * 不做深度映射为宿主对象，仅生成纯 Java 数据，防止脚本结果携带可执行引用。
  *
  * @author elaina
  */

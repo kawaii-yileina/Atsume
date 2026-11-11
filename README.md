@@ -39,8 +39,15 @@ docker compose up -d --build
 前置：JDK 17、Maven 3.9、Node 20、MySQL 8、Elasticsearch 8.11（需安装 [ik 分词器](https://github.com/infinilabs/analysis-ik/releases) 8.11.4）。
 
 ```bash
-# 1. 初始化数据库与索引
+# 1. 初始化数据库与索引（全新库执行全部脚本；已有库按 a1→a5 顺序补增量）
 mysql -uroot -p < sql/create_table.sql
+mysql -uroot -p nexus_search < sql/a1_agent_favorite.sql
+mysql -uroot -p nexus_search < sql/a2_subscription.sql
+mysql -uroot -p nexus_search < sql/a3_discovery_item.sql
+mysql -uroot -p nexus_search < sql/a3_taste_profile.sql
+mysql -uroot -p nexus_search < sql/a4_llm_config.sql
+mysql -uroot -p nexus_search < sql/a4_script_studio.sql
+mysql -uroot -p nexus_search < sql/a5_search_history.sql
 # 在 ES 中执行 sql/post_index.es 里的语句（或用 Kibana Dev Tools 粘贴执行）
 
 # 2. 启动后端（默认 active=local，读取环境变量或编辑 application-local.yml）
@@ -64,6 +71,9 @@ npm run dev      # http://localhost:5173
 | GitHub OAuth | 环境变量 `GITHUB_CLIENT_ID/SECRET` | [创建 OAuth App](https://github.com/settings/developers)，回调填 `http://localhost/oauth/redirect`；前端同步配 `VITE_GITHUB_CLIENT_ID` |
 | 数据同步开关 | `nexus.sync.*` | 双写 / 定时增量 / 窗口 / 批量大小 |
 | 爬虫行为 | `nexus.crawler.*` | 超时 / UA / 缓存 TTL / 重定向上限 |
+| 搜索历史与热词 | `nexus.search.history-*` `nexus.search.hot-*` | 是否记录、统计窗口、缓存时间、每用户保留条数 |
+| 搜索质量 | `nexus.search.quality.dead-link.*` | 死链过滤开关 / 单条超时 / 整页预算 / 缓存时间 |
+| 源健康分降级 | `nexus.search.failure-skip-*` | 连续失败阈值与冷却时长，冷却结束自动重试 |
 | 敏感词库 | `src/main/resources/sensitive_words.txt` | 管理端 `POST /api/sync/reload/words` 热更新 |
 
 ## 🧱 架构速览
@@ -77,6 +87,8 @@ npm run dev      # http://localhost:5173
                    ├── UserDataSource ── MySQL
                    └── PictureDataSource ── 必应图片爬虫
                    （统一经 DataSourceRegistry 自动注册 —— 新增数据源零改动）
+                          │
+                   SearchResultProcessor（质量层：URL 归一化去重 / 死链过滤 / 源健康分）
 ```
 
 设计细节：[PRD §5 设计模式规范](./doc/PRD.md) ｜ 编码约束：[编码要求](./doc/编码要求.md)。

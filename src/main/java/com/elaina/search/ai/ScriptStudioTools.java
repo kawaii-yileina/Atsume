@@ -15,8 +15,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 脚本工坊对话工具（A4.1 §9.11）：让用户用一句话发起"接入新源 / 修复失效源"
- * <p>只负责建异步任务并返回任务号；生成-审核-测试闭环由 ScriptDevelopmentPipeline 完成。</p>
+ * 脚本工坊对话工具：让用户用一句话发起"接入新源 / 修复失效源"
+ * 只负责建异步任务并返回任务号；生成-审核-测试闭环由 ScriptDevelopmentPipeline 完成。
  *
  * @author elaina
  */

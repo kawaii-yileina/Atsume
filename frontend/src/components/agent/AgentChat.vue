@@ -1,22 +1,15 @@
 <script setup lang="ts">
-// 对话流组件：流式渲染（SSE）+ 结果块复用现有卡片 + 输入框
+// 对话流（A4.3）：SSE 流式 + 停止生成 + 失败重试 + 推荐提问 + 结构化结果卡片
 import { nextTick, ref, watch } from 'vue'
-import { SendOutlined } from '@ant-design/icons-vue'
-import WebResultCard from '../search/WebResultCard.vue'
-import PostResultCard from '../search/PostResultCard.vue'
-import UserResultCard from '../search/UserResultCard.vue'
-import PictureGrid from '../search/PictureGrid.vue'
-import GalleryGrid from '../gallery/GalleryGrid.vue'
+import { SendOutlined, StopOutlined } from '@ant-design/icons-vue'
+import ChatMessage from './ChatMessage.vue'
 import { streamAgentChat } from '../../api/agent'
 import type { ChatMessageItem, ResultBlock } from '../../api/agent'
-import type { PostVO } from '../../api/post'
-import type { UserVO } from '../../api/user'
-import type { Picture, WebResult } from '../../api/search'
-import type { GalleryCardItem } from '../../api/gallery'
-import { useFavoriteStore } from '../../stores/favorite'
+
+type ChatItem = ChatMessageItem & { blocks?: ResultBlock[] }
 
 const props = defineProps<{
-  messages: (ChatMessageItem & { blocks?: ResultBlock[] })[]
+  messages: ChatItem[]
   sessionId: string
 }>()
 
@@ -24,93 +17,148 @@ const emit = defineEmits<{
   (e: 'send', message: string): void
   (e: 'stream-start'): void
   (e: 'stream-end'): void
+  (e: 'append-message', message: ChatItem): void
+  (e: 'patch-message', payload: { index: number; content?: string; blocks?: ResultBlock[] }): void
 }>()
+
+/** 空会话时的推荐提问：覆盖搜索、图集、插画、订阅四类常用意图 */
+const SUGGESTIONS = [
+  '找一些 Spring Boot 事务相关的帖子',
+  '帮我找 cosplay 图集',
+  '推荐一些插画',
+  '看看最近热门的网页结果',
+]
 
 const input = ref('')
 const streaming = ref(false)
 const toolStatus = ref('')
 /** 本次流是否已正常收尾（done/error），用于识别连接被超时/代理掐断 */
 const streamDone = ref(false)
+const aborted = ref(false)
+const retryable = ref(false)
+const lastPrompt = ref('')
+const lastAiIndex = ref(-1)
 const chatListRef = ref<HTMLElement | null>(null)
-const favoriteStore = useFavoriteStore()
-
-// AI 结果块里的 web/post/user 卡片无网格包装：统一批量回填收藏状态（一次 IO）
-watch(
-  () => props.messages,
-  () => {
-    const entries: { type: string; key: string }[] = []
-    for (const msg of props.messages) {
-      for (const block of msg.blocks ?? []) {
-        if (block.type === 'web' || block.type === 'post' || block.type === 'user') {
-          for (const item of block.items as Record<string, unknown>[]) {
-            const key = favoriteStore.keyOf(block.type, item)
-            if (key) entries.push({ type: block.type, key })
-          }
-        }
-      }
-    }
-    favoriteStore.ensureKnown(entries)
-  },
-  { deep: true },
-)
+let controller: AbortController | null = null
+let abortedByUser = false
 
 function send() {
   const value = input.value.trim()
   if (!value || streaming.value) return
   input.value = ''
-  // 用户消息立即入列（仅此处推入一次；流式收尾由服务端历史兜底）
-  props.messages.push({ role: 'user', content: value, createTime: '' })
-  emit('send', value)
-  startStream(value)
+  sendText(value)
 }
 
-/** 流式发送：增量更新最后一条 AI 消息 */
-async function startStream(message: string) {
+/** 推荐提问 / 输入框共用的发送入口 */
+function sendText(value: string) {
+  const text = value.trim()
+  if (!text || streaming.value) return
+  const aiIndex = props.messages.length + 1
+  emit('append-message', { role: 'user', content: text, createTime: '' })
+  emit('append-message', { role: 'ai', content: '', createTime: '' })
+  emit('send', text)
+  void startStream(text, aiIndex)
+}
+
+/**
+ * 开始一次流式回答
+ * @param message 用户问题
+ * @param index 本次 AI 消息在父组件数组中的下标（重试时复用同一条气泡）
+ */
+async function startStream(message: string, index: number) {
+  // 记录本次流所属会话：会话切换后所有回调都丢弃，避免内容写进新会话的消息数组
+  const streamSessionId = props.sessionId
+  const patch = (payload: { index: number; content?: string; blocks?: ResultBlock[] }) => {
+    if (props.sessionId === streamSessionId) {
+      emit('patch-message', payload)
+    }
+  }
+  const sessionChanged = () => props.sessionId !== streamSessionId
+
   streaming.value = true
   toolStatus.value = ''
   streamDone.value = false
+  aborted.value = false
+  retryable.value = false
+  abortedByUser = false
+  lastPrompt.value = message
+  lastAiIndex.value = index
   emit('stream-start')
-  // 占位的 AI 消息，流式填充
-  props.messages.push({ role: 'ai', content: '', createTime: '' })
-  const aiMessage = props.messages[props.messages.length - 1]
+  patch({ index, content: '', blocks: [] })
 
-  await streamAgentChat(props.sessionId, message, {
-    onDelta: (text) => {
-      if (!text) return
-      // 空白增量折叠：模型偶发连续空/换行 delta，配合 pre-wrap 会把气泡撑出大片空白；
-      // 3+ 连续换行压成 1 个空行，开头/全空的增量直接丢弃
-      const merged = (aiMessage.content + text)
-        .replace(/\n{3,}/g, '\n\n')
-        .replace(/^\n+/, '')
-      aiMessage.content = merged.trim() === '' ? '' : merged
-      scrollToBottom()
-    },
-    onTool: (toolName) => {
-      toolStatus.value = toolName
-      scrollToBottom()
-    },
-    onDone: (response) => {
-      streamDone.value = true
-      // 以服务端清理后的累积全文为准（与流式内容一致，仅去除多余空行），并挂载结果块
-      if (response.reply) {
-        aiMessage.content = response.reply
-      }
-      aiMessage.blocks = response.mode === 'ai' ? response.resultBlocks : []
-      finish()
-    },
-    onError: (msg) => {
-      streamDone.value = true
-      aiMessage.content = aiMessage.content || msg
-      finish()
-    },
-  })
+  let streamContent = ''
+  controller = new AbortController()
 
-  // 流结束但未收到 done/error：连接被超时或代理掐断，明确告知而不是永远转圈
-  if (!streamDone.value) {
-    aiMessage.content +=
-      (aiMessage.content ? '\n\n' : '') + '（连接中断：本次回答未完整生成，请重试或换个更简单的问法）'
-    finish()
+  try {
+    await streamAgentChat(streamSessionId, message, {
+      onDelta: (text) => {
+        if (!text) return
+        // 空白增量折叠：模型偶发连续空行 delta，避免气泡被撑出大片空白
+        const merged = (streamContent + text)
+          .replace(/\n{3,}/g, '\n\n')
+          .replace(/^\n+/, '')
+        streamContent = merged.trim() === '' ? '' : merged
+        patch({ index, content: streamContent })
+        scrollToBottom()
+      },
+      onTool: (toolName) => {
+        toolStatus.value = toolName
+        scrollToBottom()
+      },
+      onDone: (response) => {
+        streamDone.value = true
+        // 以服务端清理后的累积全文为准，并挂载结果块
+        const content = response.reply || streamContent
+        const blocks = response.mode === 'ai' ? response.resultBlocks : []
+        patch({ index, content, blocks })
+      },
+      onError: (msg) => {
+        streamDone.value = true
+        retryable.value = true
+        patch({ index, content: streamContent || msg })
+      },
+    }, controller.signal)
+  } catch {
+    if (abortedByUser) {
+      aborted.value = true
+    } else {
+      // 网络层中断（fetch 抛错）：保留已生成内容并允许重试
+      patch({
+        index,
+        content: streamContent ? `${streamContent}\n\n（连接中断，请重试）` : '（连接中断，请重试）',
+      })
+      retryable.value = true
+    }
+  } finally {
+    controller = null
   }
+
+  if (!sessionChanged()) {
+    if (aborted.value) {
+      const stopped = streamContent ? `${streamContent}\n\n（已停止生成）` : '（已停止生成）'
+      patch({ index, content: stopped })
+      retryable.value = true
+    } else if (!streamDone.value && !retryable.value) {
+      // 流结束但未收到 done/error：连接被超时或代理掐断，明确告知而不是一直转圈
+      const notice = '（连接中断：本次回答未完整生成，请重试或换个更简单的问法）'
+      patch({ index, content: streamContent ? `${streamContent}\n\n${notice}` : notice })
+      retryable.value = true
+    }
+  }
+  finish()
+}
+
+/** 停止生成：中断 fetch，保留已输出内容 */
+function stop() {
+  if (!streaming.value) return
+  abortedByUser = true
+  controller?.abort()
+}
+
+/** 重试上一条问题：复用原 AI 气泡，不重复插入用户消息 */
+function retry() {
+  if (streaming.value || !lastPrompt.value) return
+  void startStream(lastPrompt.value, lastAiIndex.value)
 }
 
 function finish() {
@@ -130,71 +178,51 @@ watch(
   () => scrollToBottom(),
 )
 
-/** 结果块渲染分发 */
-function isPostBlock(block: ResultBlock) {
-  return block.type === 'post'
-}
-function isUserBlock(block: ResultBlock) {
-  return block.type === 'user'
-}
-function isWebBlock(block: ResultBlock) {
-  return block.type === 'web'
-}
-function isPictureBlock(block: ResultBlock) {
-  return block.type === 'picture'
-}
-/** A2.3 脚本源块：插画（单图网格）/ 图集（专栏卡片）统一走 GalleryGrid */
-function isGalleryBlock(block: ResultBlock) {
-  return block.type === 'illustration' || block.type === 'album'
-}
+// 切换会话时中断上一会话的流，并清掉重试入口，避免内容串到新会话
+watch(
+  () => props.sessionId,
+  () => {
+    if (streaming.value) {
+      abortedByUser = true
+      controller?.abort()
+    }
+    retryable.value = false
+    lastPrompt.value = ''
+    lastAiIndex.value = -1
+  },
+)
 </script>
 
 <template>
   <div class="nx-chat">
     <div ref="chatListRef" class="nx-chat-list">
-      <!-- 欢迎语 -->
+      <!-- 欢迎语 + 推荐提问 -->
       <div v-if="messages.length === 0" class="nx-chat-welcome">
         <p class="nx-welcome-title">你好，我是 Nexus 智能体</p>
-        <p class="nx-welcome-desc">用自然语言告诉我你想找什么，比如"帮我找 Spring Boot 事务相关的帖子"</p>
+        <p class="nx-welcome-desc">用自然语言告诉我你想找什么，我会自己挑选数据源并整理结果。</p>
+        <div class="nx-suggestions">
+          <button
+            v-for="item in SUGGESTIONS"
+            :key="item"
+            type="button"
+            class="nx-suggestion"
+            @click="sendText(item)"
+          >
+            {{ item }}
+          </button>
+        </div>
       </div>
 
-      <div
+      <ChatMessage
         v-for="(msg, index) in messages"
         :key="index"
-        class="nx-chat-msg"
-        :class="`nx-chat-msg--${msg.role}`"
-      >
-        <div class="nx-chat-bubble">
-          <p class="nx-chat-text">{{ msg.content }}</p>
-        </div>
-        <!-- AI 消息附带的结构化结果块 -->
-        <div v-if="msg.blocks?.length" class="nx-chat-blocks">
-          <template v-for="(block, bi) in msg.blocks" :key="bi">
-            <div v-if="isPostBlock(block)" class="nx-block">
-              <post-result-card v-for="item in block.items as PostVO[]" :key="item.id" :post="item" />
-            </div>
-            <div v-else-if="isUserBlock(block)" class="nx-block">
-              <user-result-card v-for="item in block.items as UserVO[]" :key="item.id" :user="item" />
-            </div>
-            <div v-else-if="isWebBlock(block)" class="nx-block">
-              <web-result-card v-for="(item, i) in block.items as WebResult[]" :key="i" :result="item" />
-            </div>
-            <div v-else-if="isPictureBlock(block)" class="nx-block">
-              <picture-grid :pictures="block.items as Picture[]" />
-            </div>
-            <div v-else-if="isGalleryBlock(block)" class="nx-block">
-              <gallery-grid :items="block.items as GalleryCardItem[]" />
-            </div>
-          </template>
-        </div>
-      </div>
+        :message="msg"
+        :streaming="streaming && index === lastAiIndex"
+        :tool-status="toolStatus"
+      />
 
-      <!-- 加载中：工具状态或思考中 -->
-      <div v-if="streaming" class="nx-chat-msg nx-chat-msg--ai">
-        <div class="nx-chat-bubble nx-chat-bubble--loading">
-          <a-spin size="small" />
-          <span class="nx-loading-text">{{ toolStatus ? `正在调用工具：${toolStatus}` : '智能体正在思考…' }}</span>
-        </div>
+      <div v-if="retryable && !streaming" class="nx-chat-retry">
+        <a-button size="small" @click="retry">重试上一条</a-button>
       </div>
     </div>
 
@@ -205,7 +233,10 @@ function isGalleryBlock(block: ResultBlock) {
         :disabled="streaming"
         @press-enter="send"
       />
-      <a-button type="primary" :loading="streaming" @click="send">
+      <a-button v-if="streaming" danger @click="stop">
+        <stop-outlined />
+      </a-button>
+      <a-button v-else type="primary" @click="send">
         <send-outlined />
       </a-button>
     </div>
@@ -225,7 +256,7 @@ function isGalleryBlock(block: ResultBlock) {
 }
 .nx-chat-welcome {
   text-align: center;
-  padding: 80px 16px;
+  padding: 64px 16px 40px;
 }
 .nx-welcome-title {
   font-size: 18px;
@@ -236,58 +267,38 @@ function isGalleryBlock(block: ResultBlock) {
   color: var(--nx-text-3);
   margin: 0;
 }
-.nx-chat-msg {
+.nx-suggestions {
+  margin: 20px auto 0;
+  max-width: 520px;
   display: flex;
-  flex-direction: column;
-  margin-bottom: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
-.nx-chat-msg--user {
-  align-items: flex-end;
-}
-.nx-chat-msg--ai {
-  align-items: flex-start;
-}
-.nx-chat-bubble {
-  max-width: 78%;
+.nx-suggestion {
+  border: 1px solid var(--nx-rule);
   background: var(--nx-surface);
-  border-radius: var(--nx-radius-card);
-  padding: 10px 16px;
-  box-shadow: var(--nx-shadow-hover);
-}
-.nx-chat-msg--user .nx-chat-bubble {
-  background: var(--nx-gradient);
-  color: var(--nx-text-inverse);
-}
-.nx-chat-bubble--loading {
-  color: var(--nx-text-3);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.nx-loading-text {
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-family: var(--nx-font);
   font-size: 13px;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
 }
-.nx-chat-text {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
+.nx-suggestion:hover {
+  color: var(--nx-seal);
+  border-color: var(--nx-seal);
 }
-.nx-chat-blocks {
-  width: 100%;
-  margin-top: 8px;
+.nx-chat-retry {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.nx-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  justify-content: center;
+  padding: 4px 0 12px;
 }
 .nx-chat-input {
   display: flex;
   gap: 8px;
   padding: 12px 0 0;
-  border-top: 1px solid rgba(28, 32, 68, 0.06);
+  border-top: 1px solid var(--nx-rule);
 }
 </style>

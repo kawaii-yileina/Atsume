@@ -3,7 +3,7 @@
   "name": "pixiv",
   "searchType": "illustration",
   "displayName": "Pixiv 插画",
-  "description": "Pixiv 官方 ajax 接口，适合找高质量原创作画；匿名访问可能被限流（HTTP 403），用户提供登录 Cookie 后可用，拒绝提供时请改用 danbooru",
+  "description": "Pixiv 官方 ajax 接口，适合找高质量原创作画；匿名访问可能被限流（HTTP 403），用户提供登录 Cookie 后可用，拒绝提供时请改用其他源",
   "requiresAuth": true
 }
 */
@@ -30,6 +30,7 @@ function search(keyword, page, opts) {
     return { items: [] };
   }
   var data = body.body.illustManga.data || [];
+  var total = body.body.illustManga.total;
   var items = [];
   for (var i = 0; i < data.length; i++) {
     var d = data[i];
@@ -47,5 +48,10 @@ function search(keyword, page, opts) {
       sourceUrl: 'https://www.pixiv.net/artworks/' + d.id
     });
   }
-  return { items: items };
+  // Pixiv ajax 返回 total 总数（可换算真实页数）
+  var result = { items: items };
+  if (typeof total === 'number' && total >= 0) {
+    result.total = total;
+  }
+  return result;
 }

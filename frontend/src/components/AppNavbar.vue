@@ -49,9 +49,7 @@ watch(
 const isResultPage = computed(() => route.name === 'search')
 
 onMounted(() => {
-  // 刷新后恢复登录态
-  auth.ensureLoaded()
-  // 订阅红点：首查 + 60s 轮询（后端 3h 才 diff 一次，前端轻量轮询足够）
+  // 登录态由路由守卫统一 ensureLoaded；此处只订阅变化刷新红点，避免重复请求 /user/current
   refreshUnread()
   unreadTimer = window.setInterval(refreshUnread, 60_000)
 })
@@ -64,7 +62,7 @@ onUnmounted(() => {
 function onNavSearch() {
   const keyword = navKeywordInput.value.trim()
   if (!keyword) return
-  pushSearchState((path) => router.replace(path), { keyword, type: '', page: 1 })
+  pushSearchState((path) => router.replace(path), { keyword, type: '', page: 1, sources: [], title: '' })
 }
 
 async function onLogout() {

@@ -116,6 +116,24 @@ class GalleryScriptEngineTest {
     }
 
     @Test
+    @DisplayName("安全约束：脚本声明的 allowedHosts 可放行，但内网地址被 SSRF 拦截")
+    void should_block_declared_internal_host() throws Exception {
+        ScriptMeta meta = new ScriptMeta();
+        meta.setAllowedHosts(List.of("127.0.0.1"));
+        String js = """
+                function search(keyword, page, opts) {
+                  var resp = http.get('https://127.0.0.1/secret');
+                  return { items: [] };
+                }
+                """;
+        ScriptDefinition definition = new ScriptDefinition(meta,
+                Source.newBuilder("js", js, "internal.js").cached(true).buildLiteral(), "memory:internal.js");
+        ScriptExecutionException e = assertThrows(ScriptExecutionException.class,
+                () -> engine.invokeSearch(definition, "x", 1, null));
+        assertTrue(e.getMessage().contains("内网") || e.getMessage().contains("非法"));
+    }
+
+    @Test
     @DisplayName("白名单域名 + opts 传参可正常执行")
     void should_allow_whitelisted_http_host_with_opts() throws Exception {
         // opts 以 JSON 桥接为原生 JS 对象；真实网络断言放 A2.2 集成测试
@@ -128,5 +146,30 @@ class GalleryScriptEngineTest {
         opts.put("tag", "elaina");
         Map<String, Object> result = engine.invokeSearch(definition(js), "x", 1, opts);
         assertEquals("elaina", result.get("echo"));
+    }
+
+    @Test
+    @DisplayName("detail：脚本实现 detail(url) 时可执行并转换结果")
+    void should_invoke_detail() throws Exception {
+        String js = """
+                function search(keyword, page, opts) { return { items: [] }; }
+                function detail(url) {
+                  return { title: 'T', items: [
+                    { type: 'image', url: url + '/1.jpg' },
+                    { type: 'video', url: 'https://player.example.com/embed/1' }
+                  ] };
+                }
+                """;
+        Map<String, Object> result = engine.invokeDetail(definition(js), "https://example.com/a");
+        assertEquals("T", result.get("title"));
+        assertEquals(2, ((List<?>) result.get("items")).size());
+    }
+
+    @Test
+    @DisplayName("detail：脚本未实现时抛 ScriptNoDetailException（调用方据此回退）")
+    void should_throw_when_detail_absent() throws Exception {
+        String js = "function search(keyword, page, opts) { return { items: [] }; }";
+        assertThrows(ScriptNoDetailException.class,
+                () -> engine.invokeDetail(definition(js), "https://example.com/a"));
     }
 }

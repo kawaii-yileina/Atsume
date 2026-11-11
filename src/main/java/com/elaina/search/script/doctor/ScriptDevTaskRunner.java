@@ -35,13 +35,19 @@ public class ScriptDevTaskRunner {
      * 异步执行任务（不阻塞调用方）
      */
     public void submit(long taskId) {
+        // 同步领取运行代次：重复提交/取消后重试会使旧代次失效
+        int generation = pipeline.beginRun(taskId);
         scriptDevExecutor.execute(() -> {
             try {
-                pipeline.run(taskId);
-            } catch (RuntimeException e) {
-                // 兜底：流水线内部已尽量落失败态，这里防止任务永久停在 RUNNING
+                pipeline.run(taskId, generation);
+            } catch (Throwable e) {
+                // 兜底：流水线内部已尽量落失败态，这里防止任务永久停在 RUNNING/QUEUED
                 log.error("script dev task unexpected failure, taskId={}", taskId, e);
-                devTaskService.markFailed(taskId, "内部错误: " + e.getMessage());
+                try {
+                    devTaskService.markFailed(taskId, "内部错误: " + e.getMessage());
+                } catch (Throwable markError) {
+                    log.error("mark script dev task failed error, taskId={}", taskId, markError);
+                }
             }
         });
     }

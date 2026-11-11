@@ -53,5 +53,11 @@ public class ScriptMeta {
      * 统一筛选维度声明（§9.7）：脚本声明支持哪些统一筛选维度，流水线强制验证其真实生效
      */
     private List<String> filters;
+
+    /**
+     * 站点适配的实测关键词（2 个以上、该站点真实能搜出结果）：流水线优先用它做沙箱双关键词校验，
+     * 避免"固定关键词在某些站点搜不出内容"导致误判
+     */
+    private List<String> testKeywords;
 }
 

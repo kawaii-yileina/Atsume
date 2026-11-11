@@ -30,6 +30,11 @@ public class ScriptProperties {
     private String externalDir = "";
 
     /**
+     * 外部技能目录（标准 SKILL.md 所在目录，可多个）；默认空 = 仅加载 classpath 内置技能
+     */
+    private List<String> skillDirs = new ArrayList<>();
+
+    /**
      * 单次脚本执行的语句数上限（防死循环/资源耗尽）
      */
     private long statementLimit = 2_000_000L;
@@ -69,6 +74,7 @@ public class ScriptProperties {
      * 凭据加密密钥（Base64 编码的 16/24/32 字节 AES 密钥）；空 = 凭据功能关闭
      * <p>生产环境务必走环境变量注入，禁止明文入库。</p>
      */
+    @lombok.ToString.Exclude
     private String credentialKey = "";
 
     /**
@@ -108,6 +114,12 @@ public class ScriptProperties {
     private long devTimeoutMinutes = 5;
 
     /**
+     * 启动时回收僵尸任务：单机部署下，应用重启后上一进程遗留的 QUEUED/RUNNING 任务
+     * 已无执行者，启动即标记失败，避免永久占用用户的"进行中任务"配额
+     */
+    private boolean reapStaleTasksOnStartup = true;
+
+    /**
      * 单任务 fetch 次数上限（防 token / 网络失控）
      */
     private int devFetchLimitPerTask = 60;
@@ -128,9 +140,16 @@ public class ScriptProperties {
     private int devQualityMinScore = 60;
 
     /**
-     * 沙箱实测的双关键词（须能产出不同结果，用于反硬编码校验）
+     * 沙箱实测的双关键词（须能产出不同结果，用于反硬编码校验）；
+     * 仅作为脚本未声明 testKeywords 时的兜底池，按顺序取用
      */
-    private List<String> devTestKeywords = new ArrayList<>(List.of("girl", "landscape"));
+    private List<String> devTestKeywords = new ArrayList<>(List.of(
+            "girl", "landscape", "cosplay", "anime", "wallpaper", "nature"));
+
+    /**
+     * 单任务工具调用轮次上限：模型抓取失败时可能反复重试，限制轮次避免无限循环与 token 失控
+     */
+    private int devMaxToolRounds = 30;
 
     /**
      * 单次脚本执行的最大出网请求数（防脚本批量请求压垮源站）

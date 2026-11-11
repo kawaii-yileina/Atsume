@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
@@ -107,7 +108,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setStage(stage);
         update.setRoundNo(roundNo);
         update.setErrorMessage("");
-        scriptDevTaskMapper.updateById(update);
+        updateUnlessCanceled(update);
     }
 
     @Override
@@ -117,7 +118,8 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setId(id);
         update.setStage(stage);
         update.setRoundNo(roundNo);
-        scriptDevTaskMapper.updateById(update);
+        // 与 markRunning 一致：取消是终态，不允许后续阶段推进覆盖 stage
+        updateUnlessCanceled(update);
     }
 
     @Override
@@ -127,7 +129,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setId(id);
         update.setStatus(ScriptDevTaskStatusEnum.SUCCEEDED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.SUCCEEDED.getValue());
-        scriptDevTaskMapper.updateById(update);
+        updateUnlessCanceled(update);
     }
 
     @Override
@@ -138,7 +140,29 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setStatus(ScriptDevTaskStatusEnum.FAILED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.FAILED.getValue());
         update.setErrorMessage(StrUtil.maxLength(StrUtil.trimToEmpty(errorMessage), ERROR_MESSAGE_MAX));
-        scriptDevTaskMapper.updateById(update);
+        updateUnlessCanceled(update);
+    }
+
+    /**
+     * 状态推进时排除已取消任务：取消是终态，不允许后续 markRunning/Succeeded/Failed 覆盖
+     */
+    private void updateUnlessCanceled(ScriptDevTask update) {
+        scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
+                .eq(ScriptDevTask::getId, update.getId())
+                .ne(ScriptDevTask::getStatus, ScriptDevTaskStatusEnum.CANCELED.getValue()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int failActiveTasks(String reason) {
+        ScriptDevTask update = new ScriptDevTask();
+        update.setStatus(ScriptDevTaskStatusEnum.FAILED.getValue());
+        update.setStage(ScriptDevTaskStatusEnum.FAILED.getValue());
+        update.setErrorMessage(StrUtil.maxLength(StrUtil.trimToEmpty(reason), ERROR_MESSAGE_MAX));
+        return scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
+                .in(ScriptDevTask::getStatus,
+                        ScriptDevTaskStatusEnum.QUEUED.getValue(),
+                        ScriptDevTaskStatusEnum.RUNNING.getValue()));
     }
 
     @Override
@@ -168,16 +192,38 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         if (task == null || !Objects.equals(task.getOwnerUserId(), ownerUserId)) {
             return false;
         }
-        String status = task.getStatus();
-        if (!ScriptDevTaskStatusEnum.QUEUED.getValue().equals(status)
-                && !ScriptDevTaskStatusEnum.RUNNING.getValue().equals(status)) {
-            return false;
-        }
         ScriptDevTask update = new ScriptDevTask();
         update.setId(taskId);
         update.setStatus(ScriptDevTaskStatusEnum.CANCELED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.CANCELED.getValue());
-        return scriptDevTaskMapper.updateById(update) > 0;
+        // CAS：仅 QUEUED/RUNNING 可取消，避免并发下把已成功/已失败的任务覆盖为取消
+        return scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
+                .eq(ScriptDevTask::getId, taskId)
+                .in(ScriptDevTask::getStatus,
+                        ScriptDevTaskStatusEnum.QUEUED.getValue(),
+                        ScriptDevTaskStatusEnum.RUNNING.getValue())) > 0;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean retry(long ownerUserId, long taskId) {
+        ScriptDevTask task = scriptDevTaskMapper.selectById(taskId);
+        // 水平越权防护：只能重跑自己的任务
+        if (task == null || !Objects.equals(task.getOwnerUserId(), ownerUserId)) {
+            return false;
+        }
+        ScriptDevTask update = new ScriptDevTask();
+        update.setId(taskId);
+        update.setStatus(ScriptDevTaskStatusEnum.QUEUED.getValue());
+        update.setStage(ScriptDevTaskStatusEnum.QUEUED.getValue());
+        update.setRoundNo(0);
+        update.setErrorMessage("");
+        // CAS：仅 FAILED/CANCELED 终态可重跑，双击/并发重试只会成功一次
+        return scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
+                .eq(ScriptDevTask::getId, taskId)
+                .in(ScriptDevTask::getStatus,
+                        ScriptDevTaskStatusEnum.FAILED.getValue(),
+                        ScriptDevTaskStatusEnum.CANCELED.getValue())) > 0;
     }
 
     @Override

@@ -10,6 +10,7 @@ import com.elaina.search.model.dto.script.ScriptDevTaskCreateRequest;
 import com.elaina.search.model.entity.ScriptDevTask;
 import com.elaina.search.model.entity.ScriptRevision;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
+import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.model.vo.ScriptDevTaskVO;
@@ -26,6 +27,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 脚本工坊用户侧编排实现（A4.1 P4）
@@ -60,9 +63,51 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
         }
         ScriptDevTask task = devTaskService.createTask(userId, kind, request.getTargetUrl(),
                 request.getRequirement(), visibility);
-        // 异步执行：不阻塞接口返回，前端轮询任务状态
-        devTaskRunner.submit(task.getId());
+        // 事务提交后再提交异步任务：否则工作线程在新连接里读不到未提交的任务行，
+        // pipeline 会拿到 null 直接返回，任务永远停在 QUEUED（历史故障根因）
+        submitAfterCommit(task.getId());
         return devTaskService.toVo(task);
+    }
+
+    /**
+     * 在当前事务提交后提交异步执行；无事务上下文时直接提交
+     */
+    private void submitAfterCommit(Long taskId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    devTaskRunner.submit(taskId);
+                }
+            });
+        } else {
+            devTaskRunner.submit(taskId);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean cancel(long userId, long taskId) {
+        boolean canceled = devTaskService.cancel(userId, taskId);
+        if (canceled) {
+            log.info("script dev task canceled, userId={}, taskId={}", userId, taskId);
+        }
+        return canceled;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean retry(long userId, long taskId) {
+        // 并发：同一用户同时仅允许一个进行中任务
+        ThrowUtils.throwIf(devTaskService.countActiveByOwner(userId) > 0,
+                ErrorCode.TOO_MANY_REQUEST_ERROR, "你有正在进行的开发任务，请稍后再试");
+        boolean retried = devTaskService.retry(userId, taskId);
+        if (retried) {
+            // 重置为 QUEUED 并提交执行，同样等事务提交后再提交异步任务
+            submitAfterCommit(taskId);
+            log.info("script dev task retried, userId={}, taskId={}", userId, taskId);
+        }
+        return retried;
     }
 
     @Override
@@ -124,6 +169,15 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
         ScriptRevision revision = requireOwnRevision(userId, revisionId);
         ThrowUtils.throwIf(ScriptRevisionStatusEnum.APPLIED.getValue().equals(revision.getStatus()),
                 ErrorCode.OPERATION_ERROR, "已生效的修订不可删除");
+        // 任务进行中禁止删除其修订：否则流水线后续回写命中 0 行，
+        // 会出现"任务标记成功但无可用修订"的悬挂状态
+        if (revision.getTaskId() != null) {
+            ScriptDevTask task = devTaskService.getById(revision.getTaskId());
+            ThrowUtils.throwIf(task != null
+                            && (ScriptDevTaskStatusEnum.QUEUED.getValue().equals(task.getStatus())
+                            || ScriptDevTaskStatusEnum.RUNNING.getValue().equals(task.getStatus())),
+                    ErrorCode.OPERATION_ERROR, "任务进行中，暂不可删除该修订");
+        }
         return revisionService.delete(revisionId);
     }
 

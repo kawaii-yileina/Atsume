@@ -33,4 +33,14 @@ public class LlmProperties {
     private int maxTokens = 4096;
 
     private long timeoutSeconds = 120;
+
+    /**
+     * 推理模型兼容：解析 reasoning_content 到 thinking（对非推理模型无副作用）
+     */
+    private boolean returnThinking = true;
+
+    /**
+     * 推理模型兼容：多轮对话回传 reasoning_content（DeepSeek 等推理模型要求）
+     */
+    private boolean sendThinking = true;
 }

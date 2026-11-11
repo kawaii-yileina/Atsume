@@ -1,28 +1,32 @@
 package com.elaina.search.ai;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import com.elaina.search.ai.memory.DbChatMemoryStore;
+import com.elaina.search.ai.memory.RoundWindowChatMemory;
 import com.elaina.search.config.AiProperties;
 import com.elaina.search.model.entity.ChatSession;
 
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.agent.tool.ToolSpecifications;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
-import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.TokenStream;
-import dev.langchain4j.service.tool.HallucinatedToolNameStrategy;
+import dev.langchain4j.service.tool.AiServiceTool;
+import dev.langchain4j.service.tool.ToolErrorHandlerResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
  * Agent 会话服务：装配 SearchAgent（AiServices）、编排"记忆-对话-展示"链路
- * <p>SRP：本类只做编排；工具在 SearchTools，记忆存储在 DbChatMemoryStore。
- * AI 未启用时降级返回普通提示，绝不 5xx（可用性红线）。</p>
+ * 本类只做编排；工具在 SearchTools，记忆存储在 DbChatMemoryStore。
  *
  * @author elaina
  */
@@ -48,10 +52,16 @@ public class AgentChatService {
 
     private final ScriptStudioTools scriptStudioTools;
 
-    /**
-     * Agent 实例懒加载缓存（模型 Bean 可用时构建一次；AiServices 实例线程安全）
-     */
+    private final SubAgentTools subAgentTools;
+
     private volatile SearchAgent searchAgent;
+
+    private volatile SearchAgentFallback fallbackAgent;
+
+    /**
+     * 全部可用工具名，用于纠正模型幻觉工具名
+     */
+    private final String availableToolNames;
 
     public AgentChatService(ObjectProvider<ChatModel> chatModelProvider,
                             ObjectProvider<StreamingChatModel> streamingModelProvider,
@@ -61,7 +71,8 @@ public class AgentChatService {
                             SearchTools searchTools,
                             SiteCapabilityTools siteCapabilityTools,
                             DiscoveryTools discoveryTools,
-                            ScriptStudioTools scriptStudioTools) {
+                            ScriptStudioTools scriptStudioTools,
+                            SubAgentTools subAgentTools) {
         this.chatModelProvider = chatModelProvider;
         this.streamingModelProvider = streamingModelProvider;
         this.memoryStore = memoryStore;
@@ -71,6 +82,13 @@ public class AgentChatService {
         this.siteCapabilityTools = siteCapabilityTools;
         this.discoveryTools = discoveryTools;
         this.scriptStudioTools = scriptStudioTools;
+        this.subAgentTools = subAgentTools;
+        List<String> names = new ArrayList<>();
+        for (Object tools : List.of(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools, subAgentTools)) {
+            ToolSpecifications.toolSpecificationsFrom(tools).stream()
+                    .map(ToolSpecification::name).forEach(names::add);
+        }
+        this.availableToolNames = names.stream().distinct().collect(Collectors.joining(", "));
     }
 
     /**
@@ -134,26 +152,81 @@ public class AgentChatService {
             if (searchAgent == null) {
                 ChatModel model = chatModelProvider.getObject();
                 StreamingChatModel streamingModel = streamingModelProvider.getObject();
-                searchAgent = AiServices.builder(SearchAgent.class)
+                AiServices<SearchAgent> builder = AiServices.builder(SearchAgent.class)
                         .chatModel(model)
                         .streamingChatModel(streamingModel)
-                        .chatMemoryProvider(memoryId -> MessageWindowChatMemory.builder()
-                                .id(memoryId)
-                                .maxMessages(aiProperties.getMemoryWindow())
-                                .chatMemoryStore(memoryStore)
-                                .build())
-                        .hallucinatedToolNameStrategy(toolExecutionRequest -> {
-                            String retryMessage = String.format(
-                                    "Tool '%s' does not exist. Available tools are: %s. " +
-                                            "Please use one of the available tools.",
-                                    toolExecutionRequest.name(), "listCapabilities,executeSearchPlan");
-                            return ToolExecutionResultMessage.from(toolExecutionRequest, retryMessage);
-                        })
-                        .tools(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools)
-                        .build();
-                log.info("SearchAgent assembled, model={}", aiProperties.getModel());
+                        .chatMemoryProvider(memoryId -> new RoundWindowChatMemory(memoryId, memoryStore,
+                                aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens()))
+                        // 工具轮次上限：默认 100 过高，模型工具失败时会反复空转
+                        .maxToolCallingRoundTrips(Math.max(aiProperties.getMaxToolCalls(), 1))
+                        // 幻觉工具名：回灌真实可用工具清单，让模型自纠而非抛异常
+                        .hallucinatedToolNameStrategy(toolExecutionRequest -> ToolExecutionResultMessage.from(
+                                toolExecutionRequest,
+                                "工具 '" + toolExecutionRequest.name() + "' 不存在。可用工具：" + availableToolNames
+                                        + "。请使用上述工具之一。"))
+                        // 工具参数 JSON 非法：回灌提示，避免整条流因解析异常中断
+                        .toolArgumentsErrorHandler((error, context) -> ToolErrorHandlerResult.text(
+                                "工具参数解析失败（" + safeMessage(error) + "）。请用合法 JSON 重新调用该工具。"))
+                        // 工具执行异常：回灌提示，让模型换策略而非重复同一调用
+                        .toolExecutionErrorHandler((error, context) -> ToolErrorHandlerResult.text(
+                                "工具执行失败（" + safeMessage(error) + "）。请调整参数或换用其他方式。"))
+                        // 可观测性：每轮起止 + 工具调用都带 invocationId，便于关联诊断
+                        .registerListener(new AgentTraceListeners.Started())
+                        .registerListener(new AgentTraceListeners.Completed())
+                        .beforeToolExecution(exec -> log.info("agent tool start, invocationId={}, tool={}",
+                                exec.invocationContext().invocationId(), exec.request().name()))
+                        .afterToolExecution(exec -> log.info("agent tool done, invocationId={}, tool={}, resultLen={}",
+                                exec.invocationContext().invocationId(), exec.request().name(),
+                                exec.result() == null ? 0 : exec.result().length()));
+                // 无进展保护：同一轮内相同 (工具, 参数) 重复调用超过阈值即回灌提示，阻止空转
+                List<AiServiceTool> guardedTools = ToolGuards.withNoProgressGuard(
+                        List.of(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools, subAgentTools));
+                if (guardedTools != null) {
+                    builder.tools(guardedTools);
+                } else {
+                    builder.tools(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools, subAgentTools);
+                }
+                searchAgent = builder.build();
+                log.info("SearchAgent assembled, model={}, tools=[{}]", aiProperties.getModel(), availableToolNames);
             }
             return searchAgent;
         }
+    }
+
+    /**
+     * 空回复兜底：主链路未产出任何文本时，用无工具 Agent 基于已获得的工具结果强制收尾。
+     * 失败返回空串，由调用方再兜底为通用提示。
+     */
+    public String generateFallbackReply(String sessionKey, String userMessage) {
+        try {
+            SearchAgentFallback fallback = obtainFallbackAgent();
+            String text = fallback.reply(sessionKey, "请基于已有信息用简短中文直接回答：" + userMessage);
+            return text == null ? "" : text.strip();
+        } catch (RuntimeException e) {
+            log.warn("agent fallback reply failed, sessionKey={}, reason={}", sessionKey, e.getMessage());
+            return "";
+        }
+    }
+
+    private SearchAgentFallback obtainFallbackAgent() {
+        SearchAgentFallback agent = fallbackAgent;
+        if (agent != null) {
+            return agent;
+        }
+        synchronized (this) {
+            if (fallbackAgent == null) {
+                fallbackAgent = AiServices.builder(SearchAgentFallback.class)
+                        .chatModel(chatModelProvider.getObject())
+                        .chatMemoryProvider(memoryId -> new RoundWindowChatMemory(memoryId, memoryStore,
+                                aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens()))
+                        .build();
+            }
+            return fallbackAgent;
+        }
+    }
+
+    private String safeMessage(Throwable error) {
+        String message = error == null ? null : error.getMessage();
+        return message == null ? "未知错误" : (message.length() > 200 ? message.substring(0, 200) : message);
     }
 }

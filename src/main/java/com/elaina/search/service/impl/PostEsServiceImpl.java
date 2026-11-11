@@ -2,6 +2,7 @@ package com.elaina.search.service.impl;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -42,11 +43,21 @@ import co.elastic.clients.elasticsearch._types.query_dsl.TextQueryType;
 @RequiredArgsConstructor
 public class PostEsServiceImpl implements PostEsService {
 
+    /**
+     * 全量同步下界：早于所有业务数据，等价于"无时间过滤"，用于复用含逻辑删除的查询
+     */
+    private static final LocalDateTime FULL_SYNC_MIN_UPDATE_TIME = LocalDateTime.of(1970, 1, 1, 0, 0);
+
     private final PostEsDao postEsDao;
 
     private final PostMapper postMapper;
 
     private final ElasticsearchTemplate elasticsearchTemplate;
+
+    /**
+     * ES 写入失败计数（双写 + 同步任务），用于观测静默丢数据，避免"索引为空但无人知"
+     */
+    private final AtomicLong writeFailureCount = new AtomicLong();
 
     // ==================== 写路径 ====================
 
@@ -56,7 +67,9 @@ public class PostEsServiceImpl implements PostEsService {
             postEsDao.save(postEsDTO);
         } catch (Exception e) {
             // 双写失败不允许影响主业务：告警后交由定时增量任务兜底补偿
-            log.error("dual write to es failed, postId={}", postEsDTO == null ? null : postEsDTO.getId(), e);
+            long failures = writeFailureCount.incrementAndGet();
+            log.error("dual write to es failed, postId={}, totalFailures={}",
+                    postEsDTO == null ? null : postEsDTO.getId(), failures, e);
         }
     }
 
@@ -76,7 +89,8 @@ public class PostEsServiceImpl implements PostEsService {
                 log.info("bulk save to es, from={} to={}", i, end);
             } catch (Exception e) {
                 // 单批失败记录告警，后续批次继续；遗漏数据由下一轮增量任务补偿
-                log.error("bulk save to es failed, from={} to={}", i, end, e);
+                long failures = writeFailureCount.addAndGet(end - i);
+                log.error("bulk save to es failed, from={} to={}, totalFailures={}", i, end, failures, e);
             }
         }
         log.info("bulk save to es end, total={}", total);
@@ -84,13 +98,14 @@ public class PostEsServiceImpl implements PostEsService {
 
     @Override
     public long fullSyncToEs() {
-        // 全量同步：从 MySQL 分页拉取全部记录（含逻辑删除），保证 ES 与库最终一致
+        // 全量同步：从 MySQL 分页拉取全部记录（含逻辑删除，走 listPostWithDelete 绕过 @TableLogic），
+        // 保证 ES 与库最终一致、删除态也能回写到 ES
         long total = 0;
         long current = 1;
         long pageSize = 1000;
         Page<Post> page;
         do {
-            page = postMapper.selectPage(new Page<>(current, pageSize), null);
+            page = postMapper.listPostWithDelete(new Page<>(current, pageSize), FULL_SYNC_MIN_UPDATE_TIME);
             List<PostEsDTO> dtoList = page.getRecords().stream()
                     .map(PostEsDTO::objToDto)
                     .toList();
@@ -138,6 +153,9 @@ public class PostEsServiceImpl implements PostEsService {
                         .query(searchText)
                         .type(TextQueryType.BestFields)
                         .operator(Operator.Or)));
+                // bool 中存在 filter 时 should 默认非必需（minimum_should_match=0），
+                // 不显式设置会导致关键词退化为排序加权而非过滤条件，返回大量无关帖子
+                b.minimumShouldMatch("1");
             }
             // 2. 过滤条件：标签精确匹配 + 作者过滤 + 过滤逻辑删除
             if (CollectionUtils.isNotEmpty(queryRequest.getTags())) {
@@ -170,5 +188,10 @@ public class PostEsServiceImpl implements PostEsService {
         IPage<Post> resultPage = new Page<>(current, pageSize, searchHits.getTotalHits());
         resultPage.setRecords(postList);
         return resultPage;
+    }
+
+    @Override
+    public long getWriteFailureCount() {
+        return writeFailureCount.get();
     }
 }

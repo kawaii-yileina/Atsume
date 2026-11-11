@@ -32,4 +32,10 @@ public class SyncProperties {
      * 增量同步分批大小（bulk 每批条数）
      */
     private int incBatchSize = 500;
+
+    /**
+     * 启动引导开关：ES 索引为空时自动全量同步 MySQL，保证新环境/索引重建后历史帖子可检索；
+     * 索引非空则跳过，强制重建走 POST /sync/full
+     */
+    private boolean fullSyncOnStartup = true;
 }

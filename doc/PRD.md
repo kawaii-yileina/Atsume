@@ -1,6 +1,6 @@
 # NexusSearch 聚合搜索中台 —— PRD（完整产品需求文档）
 
-> 版本：v1.0 ｜ 状态：已评审定稿
+> 版本：v1.1 ｜ 状态：已评审定稿（v1.1 增补 R10 搜索历史、A4.2 搜索质量基建、A4.3 智能体前端完善）
 > 前置文档：[需求文档](./需求文档.md) ｜ 本文档包含：完整功能需求、系统设计约束、接口与数据设计、**UI 设计规范**、里程碑
 > 技术基线：Spring Boot 3.x + JDK 17 ｜ Vue 3 + Vite + Ant Design Vue 4.x ｜ MySQL 8 ｜ Elasticsearch 8.x ｜ Logstash ｜ Kibana
 
@@ -150,7 +150,9 @@ sequenceDiagram
 | 分类深度搜索 | Tab 切换"网页/帖子/用户/图片"，各自独立分页 | 首屏聚合结果直接复用；翻页/换词才发分类接口 |
 | URL 状态同步 | `?type=post&q=java&page=2` | 刷新/前进后退/复制链接均可还原结果 |
 | 敏感词过滤 | 搜索词与发帖内容过敏感词库（DFA/AC 自动机） | 命中则拒绝或脱敏 |
-| 搜索历史/热词（P1） | 登录用户记录历史；首页展示热词榜 | 历史本地+云端双份，可清空 |
+| 搜索历史/热词（P1，已交付） | 登录用户记录历史；匿名用户记录浏览器本地历史；首页展示热词榜；搜索结果页右栏展示相关搜索/最近搜索/热搜 | 登录用户历史存 MySQL（每用户最多保留 100 条，按"用户+关键词"去重）；匿名历史存 localStorage；热词按 30 天窗口统计并缓存 10 分钟；历史可单条删除与一键清空 |
+| 搜索质量（A4.2，已交付） | 跨引擎/跨脚本按 URL 归一化去重；死链过滤（仅丢弃 404/410）；脚本源连续失败按健康分降级并冷却重试 | 去重与死链数量、降级来源通过 `quality` 字段返回；死链探测只发 HEAD、不跟随重定向、仅探测 80/443、整页 500ms 预算 |
+| 智能体前端完善（A4.3，已交付） | AI 回答 Markdown 渲染、一键复制、停止生成、失败重试、空会话推荐提问 | Markdown 经 DOMPurify 白名单消毒（不含 img/iframe/script）；停止后保留已生成内容；切换会话自动中断在途流 |
 
 ### 4.3 网页结果聚合模块（P0，本项目特色）
 
@@ -214,12 +216,15 @@ sequenceDiagram
 | 项 | 说明 |
 | --- | --- |
 | 沙箱引擎 | GraalJS：禁 Java 互操作/文件/进程；语句数 + 超时双重熔断；每次执行独立上下文 |
-| 脚本契约 | 头部 `/* nexus-script {...} */` 元数据（name/searchType/displayName/requiresAuth）+ `search(keyword, page, opts)`；HTTP 经 `JSON.parse(http.get(url))`（JSON 字符串契约，无跨语言映射歧义） |
-| 内置源 | `yandere.js`（moebooru JSON API）、`pixiv.js`（官方 ajax，Cookie 可选）、`cosplaytele.js`（WordPress 官方接口） |
+| 脚本契约 | 头部 `/* nexus-script {...} */` 元数据（name/searchType/displayName/requiresAuth/allowedHosts/filters）+ `search(keyword, page, opts)`；HTTP 经 `JSON.parse(http.get(url))`（JSON 字符串契约，无跨语言映射歧义） |
+| 分页契约 | `search` 可返回 `total`/`totalPages`/`hasNext`；`http.get` 响应含 `headers`（小写键，可读 `x-wp-total` 等源站分页头）；后端把每脚本预算经 `opts.filters.pageSize` 注入，脚本应遵守 |
+| 详情契约（album 可选） | 脚本可实现 `detail(url)` 返回 `{ title?, cover?, items:[{type,url}] }`；未实现则后端回退 WordPress / 通用 HTML |
+| 内置源 | `yandere.js`（moebooru JSON API）、`pixiv.js`（官方 ajax，Cookie 可选）、`cosplaytele.js`（WordPress 官方接口，含 `detail`） |
 | 网络安全 | 域名白名单（SSRF 防护）+ http 强制升级 https + 不跟随重定向 + 出站代理可选（被墙源） |
 | 新源扩展 | 新增 js 文件即被注册表装载、聚合搜索/红点订阅/AI 能力清单自动感知（OCP） |
-| 图集浏览 | 图集专栏卡片 → 详情页按**上传顺序**浏览整组媒体：视频（iframe）在前、图片懒加载带序号；数据经 wp-json 官方接口（已站点实证） |
-| 分页 | 渐进式总数（当前页之前确切数 + 当前页 + 有下一页预支一页），支持逐页翻看源站全部内容 |
+| 图集浏览 | 图集专栏卡片 → 详情页按**上传顺序**浏览整组媒体：视频（iframe）在前、图片懒加载带序号；**三级解析链**：脚本 `detail(url)` → WordPress 官方接口（slug 去 `.html`/`.php` 后缀）→ 通用 HTML 解析（懒加载兼容 + 占位/图标过滤），新增策略零改主流程 |
+| 分页 | 脚本源可回传真实总数（`total`/`totalPages`），分页器显示准确页数；拿不到时回退"渐进式总数"（当前页之前确切数 + 当前页 + 有下一页预支一页）。**多脚本合并采用轮转交叉 + 按源均分预算**，保证每个源都能进入本页 |
+| 结果页筛选 | 分类态新增筛选条：**搜索源多选**（服务端筛选，只跑选中脚本、总数同步收敛）+ **标题多关键字**（前端 AND，当前页）；筛选条件写入 URL（`sources`/`title`）可还原 |
 
 ### 4.11 订阅更新流模块（P1，A2.4 已交付）
 
@@ -242,7 +247,8 @@ controller      接口层（参数校验、封装返回）
 service         业务层（业务逻辑、ES 查询）
 mapper/esdao    数据层（MyBatis-Plus + ES DAO）
 datasource      数据源层（★设计模式核心★）
-manager         通用管理层（搜索门面、文件/COS 管理等）
+manager         通用管理层（搜索门面、搜索结果后处理、限流/敏感词等）
+quality         搜索质量层（结果清洗 SPI、死链探测、源健康分）
 job             定时任务（once 全量 / cycle 增量）
 aop/annotation  切面与注解（权限校验、鉴权）
 common          通用返回、错误码、常量
@@ -381,6 +387,9 @@ post_favour(id, post_id, user_id, create_time, update_time,
 | AI 助手 | `/agent/chat/stream`（SSE） `/agent/chat` `/agent/sessions` `/agent/session/{key}/messages` `/agent/session/{key}` | POST/GET/DELETE | 登录 |
 | 跨源收藏 | `/favorite/add` `/favorite/{id}` `/favorite/my/list` | POST/DELETE/GET | 登录 |
 | 图集 | `/gallery/detail?url=` | GET | 公开（限流） |
+| 搜索源筛选 | `/search/sources?type=`（列出该类型可选脚本源） | GET | 公开（登录可见私有源） |
+| 搜索历史 | `/search/history` `/search/history/{id}` | GET/DELETE | 登录（仅本人） |
+| 热词/相关搜索 | `/search/hot` `/search/suggest?q=` | GET | 公开（按 IP 限流 5 QPS） |
 | 订阅 | `/subscription/add` `/subscription/my/list` `/subscription/{id}/read` `/subscription/{id}/check` `/subscription/{id}` `/subscription/unread-count` | POST/GET/DELETE | 登录 |
 | 脚本 | `/script/reload` `/script/list` | POST/GET | admin |
 
@@ -396,10 +405,25 @@ response: { "code": 0, "data": {
     "pictureList": [ { "title": "...", "url": "..." } ]
 }}
 
-POST /search/type       # 分类搜索（含网页 Tab 分页）
-request:  { "searchText": "java", "type": "post|user|picture|web", "current": 1, "pageSize": 10 }
-response: { "code": 0, "data": { "dataList": [...], "total": 100 } }
+POST /search/type       # 分类搜索（含网页 Tab 分页 + 脚本源筛选）
+request:  { "searchText": "java", "type": "post|user|picture|web|illustration|album", "current": 1, "pageSize": 10,
+            "sources": ["yandere", "pixiv"] }   # sources 仅对脚本源生效；为空不筛选
+response: { "code": 0, "data": { "dataList": [...], "total": 100, "quality": { ... } } }
+
+GET /search/sources?type=illustration   # 列出该类型可选来源（搜索源筛选用）
+response: { "code": 0, "data": [ { "name": "yandere", "displayName": "Yande.re 插画" } ] }
+
+GET /search/history?limit=10            # 我的搜索历史（需登录）
+response: { "code": 0, "data": [ { "id": 1, "keyword": "java", "createTime": "...", "updateTime": "..." } ] }
+
+GET /search/hot?limit=8                 # 全站热搜词
+response: { "code": 0, "data": [ { "keyword": "java", "count": 12 } ] }
+
+GET /search/suggest?q=ja&limit=6        # 相关搜索（登录用户匹配本人历史；匿名用户从公开热词筛选）
+response: { "code": 0, "data": [ { "keyword": "java 事务", "count": 2 } ] }
 ```
+
+**`quality` 字段约定（A4.2）**：`duplicateRemoved` 本次去重条数，`deadLinkRemoved` 本次过滤的失效/非法链接条数，`degradedSources` 处于降级状态的脚本源（含 `type/name/displayName/score/status/failureCount`，`status` 为 `DEGRADED` 或 `UNAVAILABLE`）。
 
 - 统一返回体：`code=0` 成功；`4xxxx` 业务错误；`5xxxx` 系统错误。
 - 分页参数校验：`current ≥ 1`，`pageSize ≤ 20`（网页/图片源强制上游限制）。
@@ -541,8 +565,9 @@ response: { "code": 0, "data": { "dataList": [...], "total": 100 } }
 └──────────────────────────┴───────────────────┘
 ```
 
-- 状态同步：Tab/关键词/页码全部写入 URL query；`onMounted` 从 URL 还原；
-- "查看更多"点击即切 Tab（本地切换，无请求）；翻页才发 `/search/type`。
+- 状态同步：Tab/关键词/页码/筛选条件（`sources`/`title`）全部写入 URL query；`onMounted` 从 URL 还原；
+- "查看更多"点击即切 Tab（本地切换，无请求）；翻页才发 `/search/type`；
+- 分类态筛选条：搜索源多选（`GET /search/sources?type=` 取可选源，服务端筛选）+ 标题多关键字（前端 AND，仅当前页），显示"筛选后 N 条"并可一键重置。
 
 ### 10.4 帖子详情页
 
@@ -568,6 +593,8 @@ response: { "code": 0, "data": { "dataList": [...], "total": 100 } }
 | M6 调优交付 | 压测对比报告、docker-compose、README、Kibana 看板 | 一键启动演示成功 |
 | A1 AI 智能体与跨源收藏（已完成） | /agent 会话式 AI 搜索（SSE 流式 + 受限工具 + 会话持久化）+ 跨源收藏夹 + 收藏集成 AI 卡片 | 用户实测通过：流式回答/结果卡片/收藏/刷新还原 |
 | A2 脚本化多源与订阅（已完成） | GraalJS 沙箱多源（yandere/pixiv/cosplaytele）+ 图集浏览页 + 订阅更新流（3h diff 红点）+ 渐进式分页 + A2.5 AI 自诊断（listScriptSources/diagnoseSource）与脚本热重载（/script/reload） | 三源真实数据可搜可翻页、图集可顺序浏览、订阅红点闭环、AI 可诊断源故障——均已实测通过 |
+| A2.6 详情/分页/筛选增强（已完成） | 图集详情三级解析链（脚本 `detail` / WordPress / 通用 HTML，含 slug 去后缀与 SSRF+白名单）；脚本分页元信息（`total`/`totalPages`/`hasNext` + `http.get` 响应头 + `opts.filters.pageSize`）；多脚本轮转公平合并（修复后续源被截断）；结果页搜索源多选（`/search/sources`）+ 标题多关键字；筛选入 URL；内置脚本 GBK→UTF-8 修复 | 后端 169 测试全绿、前端 `vue-tsc`+build 通过；实测 cosplaytele 131 图 / fourkhd 22 图详情可达、`album` 双源每页交替、cosplaytele 真实总数 3021 |
+| A4.2/A4.3 + R10（已完成） | 搜索质量基建：URL 规范化去重、死链过滤（404/410）、脚本源健康分降级与冷却重试、结果质量提示；智能体前端：Markdown + 复制 + 停止 + 重试 + 推荐提问；搜索历史：登录云端 + 匿名本地、热词/相关搜索、单条删除与清空 | 后端 193 测试全绿、前端 `vue-tsc`+build 通过；新增 `search_history` 表；`/search/history`、`/search/hot`、`/search/suggest` 接口 |
 
 ---
 

@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.script.store.ScriptStore;
 import com.elaina.search.script.store.StoredScript;
@@ -47,6 +47,11 @@ public class ScriptRegistry {
     private final Map<String, AtomicInteger> failureCounters = new ConcurrentHashMap<>();
 
     /**
+     * 脚本名 → 最近一次失败时间（毫秒）：用于降级后的冷却重试，避免永久停用
+     */
+    private final Map<String, Long> lastFailureTimes = new ConcurrentHashMap<>();
+
+    /**
      * 最近一次热重载时间（管理端脚本健康记录展示）
      */
     private volatile java.time.LocalDateTime lastReloadTime;
@@ -75,6 +80,9 @@ public class ScriptRegistry {
             }
         }
         this.scripts = Collections.unmodifiableMap(map);
+        // 脚本被删除或改名后，旧的失败计数一并清理，避免误伤同名新脚本
+        failureCounters.keySet().retainAll(map.keySet());
+        lastFailureTimes.keySet().retainAll(map.keySet());
         this.lastReloadTime = java.time.LocalDateTime.now();
         log.info("ScriptRegistry loaded {} scripts from {} stores: {}", map.size(), stores.size(), map.keySet());
     }
@@ -109,9 +117,12 @@ public class ScriptRegistry {
         try {
             Map<String, Object> result = engine.invokeSearch(script.definition(), keyword, page, opts);
             failureCounters.remove(scriptName);
+            lastFailureTimes.remove(scriptName);
             return result;
-        } catch (ScriptExecutionException e) {
+        } catch (RuntimeException e) {
+            // 沙箱拒绝、引擎异常等运行时失败同样计入连续失败，供源健康分使用
             failureCounters.computeIfAbsent(scriptName, k -> new AtomicInteger()).incrementAndGet();
+            lastFailureTimes.put(scriptName, System.currentTimeMillis());
             throw e;
         }
     }
@@ -122,6 +133,38 @@ public class ScriptRegistry {
     public int failureCount(String scriptName) {
         AtomicInteger counter = failureCounters.get(scriptName);
         return counter == null ? 0 : counter.get();
+    }
+
+    /**
+     * 是否处于降级冷却期：连续失败达到阈值，且距离最近失败未超过冷却时长
+     *
+     * 冷却结束后允许再次尝试，成功一次即清零恢复，避免把源永久判死。
+     *
+     * @param scriptName   脚本名
+     * @param threshold    连续失败阈值
+     * @param cooldownMs   冷却时长（毫秒）
+     */
+    public boolean isCoolingDown(String scriptName, int threshold, long cooldownMs) {
+        if (failureCount(scriptName) < Math.max(1, threshold)) {
+            return false;
+        }
+        Long lastFailure = lastFailureTimes.get(scriptName);
+        return lastFailure != null && System.currentTimeMillis() - lastFailure < Math.max(0, cooldownMs);
+    }
+
+    /**
+     * 执行指定脚本可选的 detail(url)（图集详情），带用户访问校验
+     * 脚本未实现 detail 时抛 {@link ScriptNoDetailException}（不计入失败计数）。
+     */
+    public Map<String, Object> invokeDetail(String scriptName, String url, SearchContext context) {
+        RegisteredScript script = scripts.get(scriptName);
+        if (script == null) {
+            throw new ScriptExecutionException("脚本不存在: " + scriptName);
+        }
+        if (!ScriptAccessPolicy.canAccess(script, context)) {
+            throw new ScriptExecutionException("无权访问脚本: " + scriptName);
+        }
+        return engine.invokeDetail(script.definition(), url);
     }
 
     /**

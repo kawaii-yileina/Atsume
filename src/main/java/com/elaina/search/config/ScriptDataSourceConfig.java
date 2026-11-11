@@ -18,12 +18,16 @@ import com.elaina.search.script.image.ImageProxy;
 public class ScriptDataSourceConfig {
 
     @Bean
-    public ScriptDataSource illustrationScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy) {
-        return new ScriptDataSource(SearchTypeEnum.ILLUSTRATION.getValue(), scriptRegistry, imageProxy);
+    public ScriptDataSource illustrationScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy,
+                                                         SearchProperties searchProperties) {
+        return new ScriptDataSource(SearchTypeEnum.ILLUSTRATION.getValue(), scriptRegistry, imageProxy,
+                searchProperties.getFailureSkipThreshold(), searchProperties.getFailureSkipCooldownMinutes());
     }
 
     @Bean
-    public ScriptDataSource albumScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy) {
-        return new ScriptDataSource(SearchTypeEnum.ALBUM.getValue(), scriptRegistry, imageProxy);
+    public ScriptDataSource albumScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy,
+                                                  SearchProperties searchProperties) {
+        return new ScriptDataSource(SearchTypeEnum.ALBUM.getValue(), scriptRegistry, imageProxy,
+                searchProperties.getFailureSkipThreshold(), searchProperties.getFailureSkipCooldownMinutes());
     }
 }

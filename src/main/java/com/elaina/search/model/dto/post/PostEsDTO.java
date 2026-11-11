@@ -13,7 +13,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Data;
 import org.springframework.data.annotation.Id;
-import org.springframework.data.elasticsearch.annotations.DateFormat;
 import org.springframework.data.elasticsearch.annotations.Document;
 import org.springframework.data.elasticsearch.annotations.Field;
 import org.springframework.data.elasticsearch.annotations.FieldType;
@@ -33,6 +32,14 @@ import org.springframework.data.elasticsearch.annotations.Setting;
 public class PostEsDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
+
+    /**
+     * ES 日期格式：LocalDateTime 不含时区/偏移量，必须使用无偏移量的自定义 pattern。
+     * 若使用 {@code DateFormat.date_time}（pattern 含 OffsetSeconds），序列化 LocalDateTime
+     * 会抛 UnsupportedTemporalTypeException 导致写入静默失败、索引恒为空。
+     * 该 pattern 必须与 sql/post_index.es 的 mapping 保持一致。
+     */
+    private static final String DATE_PATTERN = "uuuu-MM-dd'T'HH:mm:ss.SSS";
 
     /**
      * 文档主键，与 MySQL post.id 一致，保证 upsert 幂等
@@ -68,13 +75,13 @@ public class PostEsDTO implements Serializable {
     private Long favourCount;
 
     /**
-     * Jackson 序列化 LocalDateTime 需要显式格式，与索引 mapping 的 date 格式对应
+     * Jackson 序列化 LocalDateTime 使用无偏移量 pattern，与索引 mapping 的 date 格式对应
      */
-    @Field(type = FieldType.Date, format = DateFormat.date_time)
+    @Field(type = FieldType.Date, format = {}, pattern = DATE_PATTERN)
     @JsonProperty("createTime")
     private LocalDateTime createTime;
 
-    @Field(type = FieldType.Date, format = DateFormat.date_time)
+    @Field(type = FieldType.Date, format = {}, pattern = DATE_PATTERN)
     @JsonProperty("updateTime")
     private LocalDateTime updateTime;
 

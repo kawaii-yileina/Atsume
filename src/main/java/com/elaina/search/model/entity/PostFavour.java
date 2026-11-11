@@ -34,9 +34,4 @@ public class PostFavour implements Serializable {
 
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updateTime;
-
-    /**
-     * 收藏记录物理删除（配合联合唯一索引保证幂等，不走逻辑删除）
-     */
-    private Integer isDelete;
 }

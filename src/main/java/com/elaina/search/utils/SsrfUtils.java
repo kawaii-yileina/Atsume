@@ -47,9 +47,7 @@ public final class SsrfUtils {
         if (address instanceof Inet6Address ipv6) {
             byte[] bytes = ipv6.getAddress();
             // IPv6 唯一本地地址 fc00::/7
-            if ((bytes[0] & 0xFE) == 0xFC) {
-                return true;
-            }
+            return (bytes[0] & 0xFE) == 0xFC;
         }
         return false;
     }

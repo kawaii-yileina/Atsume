@@ -72,6 +72,22 @@ export const useFavoriteStore = defineStore('favorite', () => {
     }
   }
 
+  /**
+   * 从结果块批量回填收藏状态（AI 对话结果块专用）：
+   * 仅在结果块产生/加载时调用一次，替代对消息数组的 deep watch，避免每 token 全量遍历
+   */
+  function ensureKnownForBlocks(blocks: { type: string; items: unknown[] }[]) {
+    const entries: { type: string; key: string }[] = []
+    for (const block of blocks) {
+      if (block.type !== 'web' && block.type !== 'post' && block.type !== 'user') continue
+      for (const item of block.items as Record<string, unknown>[]) {
+        const key = keyOf(block.type, item)
+        if (key) entries.push({ type: block.type, key })
+      }
+    }
+    return ensureKnown(entries)
+  }
+
   /** 按钮读取：仅当状态已知时返回，避免误显示 */
   function is(type: string, key: string): boolean {
     return map.value[composite(type, key)] === true
@@ -81,5 +97,5 @@ export const useFavoriteStore = defineStore('favorite', () => {
     return key ? map.value[composite(type, key)] !== undefined : true
   }
 
-  return { map, keyOf, mark, markManyKnown, ensureKnown, is, isKnown }
+  return { map, keyOf, mark, markManyKnown, ensureKnown, ensureKnownForBlocks, is, isKnown }
 })

@@ -44,4 +44,9 @@ public class SearchVO {
      * 后端一次 SQL 回填，避免前端逐卡片 N+1 查询
      */
     private java.util.List<String> favoritedKeys;
+
+    /**
+     * 结果质量信息（A4.2）：去重/死链条数与被降级的来源，前端据此提示用户
+     */
+    private SearchQualityVO quality;
 }

@@ -2,6 +2,7 @@ package com.elaina.search.service.impl;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -9,6 +10,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.mapper.ScriptSourceMapper;
+import com.elaina.search.model.entity.ScriptDevTask;
 import com.elaina.search.model.entity.ScriptRevision;
 import com.elaina.search.model.entity.ScriptSource;
 import com.elaina.search.model.enums.ScriptSourceStatusEnum;
@@ -17,6 +19,7 @@ import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.model.vo.ScriptSourceVO;
 import com.elaina.search.script.ScriptMeta;
 import com.elaina.search.script.ScriptMetaParser;
+import com.elaina.search.service.ScriptDevTaskService;
 import com.elaina.search.service.ScriptSourceService;
 import com.elaina.search.utils.JsonUtils;
 
@@ -39,6 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     private final ScriptSourceMapper scriptSourceMapper;
+
+    private final ScriptDevTaskService devTaskService;
 
     @Override
     @Transactional(readOnly = true)
@@ -106,6 +111,12 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
         ScriptSource existing = getByName(revision.getScriptName());
         boolean creating = existing == null;
+        if (!creating) {
+            // 名称冲突防护：只允许覆盖"同一归属者"的源；内置源(owner=null)与他人源一律拒绝，
+            // 否则可借同名修订越权覆盖他人/公开源内容（供应链投毒）
+            ThrowUtils.throwIf(!Objects.equals(existing.getOwnerUserId(), revision.getOwnerUserId()),
+                    ErrorCode.NO_AUTH_ERROR, "脚本名已被占用（非本人脚本源），请更换脚本名");
+        }
         ScriptSource source = creating ? new ScriptSource() : existing;
         source.setScriptName(revision.getScriptName());
         source.setSearchType(meta.getSearchType());
@@ -117,6 +128,13 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         source.setFilters(meta.getFilters() == null ? null : JsonUtils.toJson(meta.getFilters()));
         source.setActiveRevisionId(revision.getId());
         source.setStatus(ScriptSourceStatusEnum.ACTIVE.getValue());
+        // 持久化目标站点地址：FIX 任务按 targetUrl 匹配既有源（resolveNameHint）依赖它
+        if (StrUtil.isBlank(source.getSourceUrl()) && revision.getTaskId() != null) {
+            ScriptDevTask task = devTaskService.getById(revision.getTaskId());
+            if (task != null && StrUtil.isNotBlank(task.getTargetUrl())) {
+                source.setSourceUrl(task.getTargetUrl());
+            }
+        }
         if (creating) {
             ScriptVisibilityEnum visibility = requestedVisibility == null
                     ? ScriptVisibilityEnum.PRIVATE : requestedVisibility;
@@ -125,7 +143,10 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
             source.setFailureCount(0);
             scriptSourceMapper.insert(source);
         } else {
-            // 已存在源（含内置公开源）沿用原可见性与归属，避免越权私有化
+            // 归属校验已通过：ADMIN 放行可将其提升为公开；用户 apply 不回退既有公开可见性
+            if (ScriptVisibilityEnum.PUBLIC.equals(requestedVisibility)) {
+                source.setVisibility(ScriptVisibilityEnum.PUBLIC.getValue());
+            }
             scriptSourceMapper.updateById(source);
         }
         log.info("script source applied, name={}, visibility={}, revisionId={}, creating={}",

@@ -1,5 +1,7 @@
 package com.elaina.search.script;
 
+import java.util.regex.Pattern;
+
 import org.graalvm.polyglot.Source;
 
 /**
@@ -14,9 +16,21 @@ import org.graalvm.polyglot.Source;
 public record ScriptDefinition(ScriptMeta meta, Source source, String location, String content) {
 
     /**
+     * detail 函数声明探测（图集详情用）：仅作候选筛选，真正执行仍由引擎校验
+     */
+    private static final Pattern DETAIL_DECLARATION = Pattern.compile("function\\s+detail\\s*\\(");
+
+    /**
      * 兼容构造：无原文（仅执行场景）
      */
     public ScriptDefinition(ScriptMeta meta, Source source, String location) {
         this(meta, source, location, null);
+    }
+
+    /**
+     * 脚本是否声明了 detail(url) 函数（图集详情可选能力）
+     */
+    public boolean declaresDetail() {
+        return content != null && DETAIL_DECLARATION.matcher(content).find();
     }
 }

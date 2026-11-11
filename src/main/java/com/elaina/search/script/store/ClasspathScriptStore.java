@@ -9,6 +9,8 @@ import java.util.List;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
@@ -20,6 +22,7 @@ import org.springframework.util.FileCopyUtils;
  * @author elaina
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class ClasspathScriptStore implements ScriptStore {
 

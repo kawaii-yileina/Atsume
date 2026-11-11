@@ -10,21 +10,25 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.SearchProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
+import com.elaina.search.datasource.SourceOption;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.WebSearchDataSource;
 import com.elaina.search.datasource.PostDataSource;
 import com.elaina.search.datasource.UserDataSource;
 import com.elaina.search.exception.ThrowUtils;
-import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.dto.post.PostQueryRequest;
 import com.elaina.search.model.dto.search.SearchRequest;
 import com.elaina.search.model.dto.user.UserQueryRequest;
 import com.elaina.search.model.entity.Picture;
+import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.model.vo.PostVO;
+import com.elaina.search.model.vo.SearchQualityVO;
 import com.elaina.search.model.vo.SearchVO;
+import com.elaina.search.model.vo.SourceHealthVO;
 import com.elaina.search.model.vo.UserVO;
+import com.elaina.search.quality.SourceHealthService;
 import com.elaina.search.service.PostService;
 import com.elaina.search.service.UserService;
 
@@ -39,6 +43,9 @@ import org.springframework.stereotype.Component;
  * <p>性能设计（编码要求 §3）：四类数据源 CompletableFuture 并发查询，聚合 RT ≈ 最慢单源；
  * 查询任务跑 searchQueryExecutor，爬虫类数据源内部自带 crawlExecutor 隔离，双池互不拖垮。
  * 单源超时/异常 → 该源降级为空集合，其余源结果正常返回（高可用 §2.1 失败隔离）。</p>
+ *
+ * <p>质量处理（A4.2）：聚合完成后统一交给 SearchResultProcessor 做去重与死链过滤，
+ * 并把过滤数量与降级来源放进 SearchQualityVO 返回给前端。</p>
  *
  * @author elaina
  */
@@ -64,6 +71,10 @@ public class SearchFacade {
 
     private final Executor searchQueryExecutor;
 
+    private final SearchResultProcessor searchResultProcessor;
+
+    private final SourceHealthService sourceHealthService;
+
     public SearchFacade(DataSourceRegistry dataSourceRegistry,
                         PostDataSource postDataSource,
                         UserDataSource userDataSource,
@@ -72,7 +83,9 @@ public class SearchFacade {
                         SensitiveWordManager sensitiveWordManager,
                         PostService postService,
                         UserService userService,
-                        @Qualifier("searchQueryExecutor") Executor searchQueryExecutor) {
+                        @Qualifier("searchQueryExecutor") Executor searchQueryExecutor,
+                        SearchResultProcessor searchResultProcessor,
+                        SourceHealthService sourceHealthService) {
         this.dataSourceRegistry = dataSourceRegistry;
         this.postDataSource = postDataSource;
         this.userDataSource = userDataSource;
@@ -82,6 +95,8 @@ public class SearchFacade {
         this.postService = postService;
         this.userService = userService;
         this.searchQueryExecutor = searchQueryExecutor;
+        this.searchResultProcessor = searchResultProcessor;
+        this.sourceHealthService = sourceHealthService;
     }
 
     /**
@@ -128,21 +143,38 @@ public class SearchFacade {
 
         // ---- 任务四：图片（实时爬必应，图片数据源内部为慢 IO）----
         CompletableFuture<IPage<Picture>> pictureTask = CompletableFuture.supplyAsync(() -> {
-            TypedDataSource<Picture> pictureDataSource = dataSourceRegistry.getDataSourceByType("picture");
+            TypedDataSource<Picture> pictureDataSource =
+                    dataSourceRegistry.getDataSourceByType(SearchTypeEnum.PICTURE.getValue());
             return pictureDataSource.doSearch(searchText, 1, searchProperties.getPicturePageSize(), context);
         }, searchQueryExecutor);
 
         // ---- 聚合：单源超时/异常一律降级空集合，不向外抛 ----
-        IPage<com.elaina.search.datasource.web.WebResult> webPage = waitWithFallback(webTask, "web", timeoutMillis);
+        IPage<WebResult> webPage = waitWithFallback(webTask, "web", timeoutMillis);
         IPage<PostVO> postPage = waitWithFallback(postTask, "post", timeoutMillis);
         IPage<UserVO> userPage = waitWithFallback(userTask, "user", timeoutMillis);
         IPage<Picture> picturePage = waitWithFallback(pictureTask, "picture", timeoutMillis);
 
+        // ---- 质量处理：去重 + 死链过滤（单源清洗互不影响）----
+        SearchResultProcessor.ProcessedResult<WebResult> web = searchResultProcessor
+                .processWithStats(SearchTypeEnum.WEB.getValue(), webPage.getRecords());
+        SearchResultProcessor.ProcessedResult<PostVO> post = searchResultProcessor
+                .processWithStats(SearchTypeEnum.POST.getValue(), postPage.getRecords());
+        SearchResultProcessor.ProcessedResult<UserVO> user = searchResultProcessor
+                .processWithStats(SearchTypeEnum.USER.getValue(), userPage.getRecords());
+        SearchResultProcessor.ProcessedResult<Picture> picture = searchResultProcessor
+                .processWithStats(SearchTypeEnum.PICTURE.getValue(), picturePage.getRecords());
+
         SearchVO searchVO = new SearchVO();
-        searchVO.setWebList(webPage.getRecords() == null ? List.of() : webPage.getRecords());
-        searchVO.setPostList(postPage.getRecords() == null ? List.of() : postPage.getRecords());
-        searchVO.setUserList(userPage.getRecords() == null ? List.of() : userPage.getRecords());
-        searchVO.setPictureList(picturePage.getRecords() == null ? List.of() : picturePage.getRecords());
+        searchVO.setWebList(web.items());
+        searchVO.setPostList(post.items());
+        searchVO.setUserList(user.items());
+        searchVO.setPictureList(picture.items());
+        searchVO.setQuality(buildQuality(
+                web.stats().getDuplicateRemoved() + post.stats().getDuplicateRemoved()
+                        + user.stats().getDuplicateRemoved() + picture.stats().getDuplicateRemoved(),
+                web.stats().getDeadLinkRemoved() + post.stats().getDeadLinkRemoved()
+                        + user.stats().getDeadLinkRemoved() + picture.stats().getDeadLinkRemoved(),
+                sourceHealthService.degradedSources(context)));
         return searchVO;
     }
 
@@ -165,14 +197,48 @@ public class SearchFacade {
                 ErrorCode.PARAMS_ERROR, "搜索类型不合法");
         TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
         long pageSize = Math.min(searchRequest.getPageSize(), 20);
-        IPage<?> page = dataSource.doSearch(searchText, searchRequest.getCurrent(), pageSize, context);
+        IPage<?> page;
+        try {
+            page = dataSource.doSearch(searchText, searchRequest.getCurrent(), pageSize, context,
+                    searchRequest.getSources());
+        } catch (RuntimeException e) {
+            // 单源异常只让本页为空，不让整个分类页 500
+            log.warn("type search source failed, type={}, reason={}", type, e.getClass().getSimpleName());
+            page = new Page<>(searchRequest.getCurrent(), pageSize);
+        }
+
+        List<?> rawRecords = page.getRecords() == null ? List.of() : page.getRecords();
+        SearchResultProcessor.ProcessedResult<?> processed = searchResultProcessor.processWithStats(type, rawRecords);
+
         SearchVO searchVO = new SearchVO();
-        searchVO.setDataList(page.getRecords() == null ? List.of() : page.getRecords());
+        searchVO.setDataList(processed.items());
+        // 总数沿用数据源口径，不按本页过滤条数反复调整，避免翻页时总数跳动
         searchVO.setTotal(page.getTotal());
+        searchVO.setQuality(buildQuality(processed.stats().getDuplicateRemoved(),
+                processed.stats().getDeadLinkRemoved(),
+                sourceHealthService.degradedSources(type, context)));
         return searchVO;
     }
 
+    /**
+     * 列出某类型下可选来源（搜索源筛选用）；无来源概念的类型返回空列表
+     */
+    public List<SourceOption> listSources(String type, SearchContext context) {
+        ThrowUtils.throwIf(!dataSourceRegistry.isRegistered(type),
+                ErrorCode.PARAMS_ERROR, "搜索类型不合法");
+        return dataSourceRegistry.getDataSourceByType(type).listSources(context);
+    }
+
     // ==================== 私有方法 ====================
+
+    /**
+     * 组装质量信息（去重/死链条数 + 降级来源）
+     */
+    private SearchQualityVO buildQuality(int duplicateRemoved, int deadLinkRemoved,
+                                         List<SourceHealthVO> degradedSources) {
+        return new SearchQualityVO(duplicateRemoved, deadLinkRemoved,
+                degradedSources == null ? List.of() : degradedSources);
+    }
 
     /**
      * 等待单源结果：超时/异常一律降级为空页并告警，绝不向外抛出

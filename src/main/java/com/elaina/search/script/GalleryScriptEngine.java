@@ -1,6 +1,10 @@
 package com.elaina.search.script;
 
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -16,13 +20,7 @@ import com.elaina.search.utils.JsonUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.graalvm.polyglot.Context;
-import org.graalvm.polyglot.Engine;
-import org.graalvm.polyglot.HostAccess;
-import org.graalvm.polyglot.PolyglotAccess;
-import org.graalvm.polyglot.PolyglotException;
-import org.graalvm.polyglot.ResourceLimits;
-import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.*;
 import org.graalvm.polyglot.io.IOAccess;
 import org.springframework.stereotype.Component;
 
@@ -67,9 +65,28 @@ public class GalleryScriptEngine {
      */
     private final ScriptEgressGuard egressGuard;
 
+    /**
+     * 共享 HTTP 客户端：HttpClient 每次构建都会启动 selector 线程且 Java 17 不可关闭，
+     * 必须全局复用；per-execution 的请求计数/限速仍在 {@link ScriptHttpClient} 实例内维护
+     */
+    private final HttpClient httpClient;
+
     public GalleryScriptEngine(ScriptProperties properties) {
         this.properties = properties;
         this.egressGuard = new ScriptEgressGuard(properties);
+        HttpClient.Builder builder = HttpClient.newBuilder()
+                // 重定向必须回白名单复核，因此一律不自动跟随
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
+        // 可选出站代理：被墙源（danbooru/pixiv/telegraph）经由代理访问
+        if (properties.getProxyHost() != null && !properties.getProxyHost().isBlank()
+                && properties.getProxyPort() > 0) {
+            builder.proxy(ProxySelector.of(new InetSocketAddress(
+                    properties.getProxyHost(), properties.getProxyPort())));
+            log.info("script http outbound proxy enabled: {}:{}", properties.getProxyHost(),
+                    properties.getProxyPort());
+        }
+        this.httpClient = builder.build();
     }
 
     /**
@@ -84,39 +101,72 @@ public class GalleryScriptEngine {
     @SuppressWarnings("unchecked")
     public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
                                             Map<String, Object> opts) {
+        Object result = runInSandbox(definition, context -> {
+            Value bindings = context.getBindings("js");
+            Value searchFn = bindings.getMember("search");
+            if (searchFn == null || !searchFn.canExecute()) {
+                throw new ScriptExecutionException("脚本缺少可执行的 search(keyword, page, opts) 函数");
+            }
+            // 以 JSON 为桥接：Map → JSON → 原生 JS 对象，
+            // 避免 Map 宿主对象属性访问语义差异（opts.tag 在 Map 上取不到）
+            Value optsValue = toJsValue(context, opts);
+            return JsValues.toJava(searchFn.execute(keyword, page, optsValue));
+        });
+        if (!(result instanceof Map)) {
+            throw new ScriptExecutionException("脚本 search 必须返回对象（含 items 数组）");
+        }
+        return (Map<String, Object>) result;
+    }
+
+    /**
+     * 执行脚本可选的 detail(url) 函数（图集详情：由脚本自行解析站点内页结构）
+     * <p>脚本未实现时抛 {@link ScriptNoDetailException}，调用方据此回退通用解析。</p>
+     *
+     * @param definition 脚本定义（编译缓存）
+     * @param url        图集/专栏页地址
+     * @return 脚本返回对象（约定含 items 数组，可选 title/cover）
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> invokeDetail(ScriptDefinition definition, String url) {
+        Object result = runInSandbox(definition, context -> {
+            Value detailFn = context.getBindings("js").getMember("detail");
+            if (detailFn == null || !detailFn.canExecute()) {
+                throw new ScriptNoDetailException(definition.meta().getName());
+            }
+            return JsValues.toJava(detailFn.execute(url));
+        });
+        if (!(result instanceof Map)) {
+            throw new ScriptExecutionException("脚本 detail 必须返回对象（含 items 数组）");
+        }
+        return (Map<String, Object>) result;
+    }
+
+    private Value toJsValue(Context context, Map<String, Object> opts) {
+        if (opts == null || opts.isEmpty()) {
+            return null;
+        }
+        return context.eval("js", "JSON.parse").execute(JsonUtils.toJson(opts));
+    }
+
+    /**
+     * 沙箱内执行一次动作：每次独立 Context（脚本无跨请求状态），
+     * 统一超时中断 / 资源超限 / 异常分类包装
+     */
+    private Object runInSandbox(ScriptDefinition definition, SandboxTask task) {
         if (!properties.isEnabled()) {
             throw new ScriptExecutionException("脚本引擎已禁用");
         }
         AtomicReference<Context> contextRef = new AtomicReference<>();
         Future<Object> future = sandboxExecutor.submit(() -> {
-            try (Context context = newSandboxContext()) {
+            try (Context context = newSandboxContext(definition)) {
                 contextRef.set(context);
-                Value bindings = context.getBindings("js");
                 // 编译缓存 Source 在独立 Context 中求值（无跨请求状态）
                 context.eval(definition.source());
-                Value searchFn = bindings.getMember("search");
-                if (searchFn == null || !searchFn.canExecute()) {
-                    throw new ScriptExecutionException("脚本缺少可执行的 search(keyword, page, opts) 函数");
-                }
-                Value optsValue;
-                if (opts == null || opts.isEmpty()) {
-                    optsValue = null;
-                } else {
-                    // 以 JSON 为桥接：Map → JSON → 原生 JS 对象，
-                    // 避免 Map 宿主对象属性访问语义差异（opts.tag 在 Map 上取不到）
-                    String optsJson = JsonUtils.toJson(opts);
-                    optsValue = context.eval("js", "JSON.parse").execute(optsJson);
-                }
-                Value result = searchFn.execute(keyword, page, optsValue);
-                return JsValues.toJava(result);
+                return task.run(context);
             }
         });
         try {
-            Object result = future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
-            if (!(result instanceof Map)) {
-                throw new ScriptExecutionException("脚本 search 必须返回对象（含 items 数组）");
-            }
-            return (Map<String, Object>) result;
+            return future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             // 超时兜底：中断沙箱线程上的脚本执行
             Context running = contextRef.get();
@@ -155,6 +205,14 @@ public class GalleryScriptEngine {
     }
 
     /**
+     * 沙箱内待执行动作（Context 已求值脚本原文）
+     */
+    @FunctionalInterface
+    private interface SandboxTask {
+        Object run(Context context);
+    }
+
+    /**
      * 按脚本原文直接执行（A4.1 测试器用）：内容即时编译，不经过注册表
      *
      * @param scriptName 脚本名（仅用于错误信息与 Source 名）
@@ -166,9 +224,9 @@ public class GalleryScriptEngine {
      */
     public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
                                             long page, Map<String, Object> opts) {
-        org.graalvm.polyglot.Source source;
+        Source source;
         try {
-            source = org.graalvm.polyglot.Source.newBuilder("js", content, scriptName + ".js")
+            source = Source.newBuilder("js", content, scriptName + ".js")
                     .cached(true)
                     .buildLiteral();
         } catch (RuntimeException e) {
@@ -184,7 +242,7 @@ public class GalleryScriptEngine {
      * 构造一次性沙箱 Context（执行完毕随 try-with-resources 关闭释放），
      * 注入受限主机对象 http/console，并施加语句数资源限制
      */
-    private Context newSandboxContext() {
+    private Context newSandboxContext(ScriptDefinition definition) {
         Context.Builder builder = Context.newBuilder("js")
                 .engine(sharedEngine)
                 // 仅允许访问显式 @HostAccess.Export 的主机方法
@@ -202,7 +260,10 @@ public class GalleryScriptEngine {
                         .build());
         Context context = builder.build();
         Value bindings = context.getBindings("js");
-        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard));
+        // 出网白名单 = 全局默认合并脚本自身声明的 allowedHosts（新源脚本据此访问目标站点），SSRF 仍拦截内网
+        List<String> scriptAllowedHosts = definition == null || definition.meta() == null
+                ? List.of() : definition.meta().getAllowedHosts();
+        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard, httpClient, scriptAllowedHosts));
         bindings.putMember("console", new ScriptConsole());
         return context;
     }

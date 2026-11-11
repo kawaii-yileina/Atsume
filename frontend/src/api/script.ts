@@ -102,6 +102,16 @@ export function listScriptTasks(params: { current: number; pageSize: number }) {
   return request.get<never, PageResult & { records: ScriptDevTaskVO[] }>('/script/dev/tasks', { params })
 }
 
+/** 取消排队中/执行中的开发任务（仅本人） */
+export function cancelScriptTask(id: number) {
+  return request.post<never, boolean>(`/script/dev/tasks/${id}/cancel`)
+}
+
+/** 重新开始失败/已取消的开发任务（仅本人） */
+export function retryScriptTask(id: number) {
+  return request.post<never, boolean>(`/script/dev/tasks/${id}/retry`)
+}
+
 export function listScriptRevisions(params: { current: number; pageSize: number }) {
   return request.get<never, PageResult & { records: ScriptRevisionVO[] }>('/script/revisions', { params })
 }

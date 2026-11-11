@@ -1,6 +1,6 @@
 package com.elaina.search.script;
 
-import com.elaina.search.datasource.SearchContext;
+import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 
 import org.junit.jupiter.api.DisplayName;
