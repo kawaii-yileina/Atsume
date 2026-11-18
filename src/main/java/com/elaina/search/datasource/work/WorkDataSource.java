@@ -53,12 +53,16 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
             @SuppressWarnings("unchecked")
             Map<String, Object> item = (Map<String, Object>) map;
             String title = asString(item.get("title"));
+            // 详情页地址的取值优先级：detailUrl 为标准字段，url 是早期脚本的写法，
+            // sourceUrl 是兜底。取到后既要做协议校验，也要命中脚本声明的 allowedHosts，
+            // 不在白名单里的条目直接丢弃，避免脚本把用户引到未授权站点。
             String detailUrl = safeUrl(firstNonBlank(asString(item.get("detailUrl")),
                     asString(item.get("url")), asString(item.get("sourceUrl"))));
             if (title == null || title.isBlank() || detailUrl == null
                     || !hostAllowed(detailUrl, definition)) {
                 continue;
             }
+            // 脚本没声明 contentType 时用数据源类型补齐，保证后续按类型分组时不会出现空键。
             String contentType = asString(item.get("contentType"));
             if (contentType == null || contentType.isBlank()) {
                 contentType = getType().toUpperCase(Locale.ROOT);
@@ -107,6 +111,10 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
 
     /**
      * 同一作品在多个脚本来源出现时合并来源列表，并补齐缺失字段。
+     *
+     * 归并键用 contentType 加清洗后的标题：不同来源对同一作品的书名常有空格、书名号、
+     * 标点差异，normalizeTitle 去掉这些噪声后再比；带上 contentType 是为了避免
+     * 同名的小说和漫画被误合成一条。
      */
     private List<WorkItem> groupWorks(List<WorkItem> items) {
         Map<String, WorkItem> grouped = new LinkedHashMap<>();
@@ -128,6 +136,8 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
         if (extra.getSources() != null) {
             sources.addAll(extra.getSources());
         }
+        // 来源去重键用详情页地址：同一脚本内同一作品的详情页唯一，
+        // 而来源名在跨脚本时可能重名，用名字去重会误删真正不同的来源。
         Map<String, WorkSource> unique = new LinkedHashMap<>();
         for (WorkSource source : sources) {
             if (source != null && source.getDetailUrl() != null) {
@@ -135,6 +145,9 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
             }
         }
         target.setSources(new ArrayList<>(unique.values()));
+        // 字段补齐遵循“先到先得、缺失才补”：
+        // 最新章节取第一个非空的，总单元数取更大的（更完整），封面和简介只在目标为空时补，
+        // 这样首个来源已提供的展示信息不会被后续来源覆盖。
         if (target.getLatestUnit() == null && extra.getLatestUnit() != null) {
             target.setLatestUnit(extra.getLatestUnit());
         }
@@ -154,6 +167,11 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
         if (title == null) {
             return "";
         }
+        // 正则分三段理解：
+        // \s 匹配空格、制表、换行等空白；
+        // \p{Punct} 是 ASCII 标点（英文句点、连字符、冒号等）；
+        // 后面紧跟的中文标点逐个列出（，。！？、：；（）【】《》·），覆盖书名号、间隔号等。
+        // 连续命中这些字符一并删掉，只保留字母、数字和汉字，作为跨来源比较的标题键。
         return title.toLowerCase(Locale.ROOT)
                 .replaceAll("[\\s\\p{Punct}，。！？、：；（）【】《》·]+", "");
     }

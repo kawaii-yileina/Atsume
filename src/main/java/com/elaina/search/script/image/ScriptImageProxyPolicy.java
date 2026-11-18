@@ -25,10 +25,15 @@ public final class ScriptImageProxyPolicy {
      * 计算展示地址，不需要代理时返回 null。
      */
     public String displayUrlFor(String imageUrl, String refererHost) {
+        // imageProxy 是后来加的总开关，表示脚本要求代理它返回的全部图片，优先级高于主机白名单；
+        // 两者同时配置时按开关走，避免行为取决于字段书写顺序。
         if (Boolean.TRUE.equals(meta.getImageProxy())) {
             String displayUrl = imageProxy.toDisplayUrl(imageUrl, refererHost);
+            // 代理实现原样返回原地址时视为“无需代理”，对外给 null，让前端直接用原图。
             return displayUrl != null && !displayUrl.equals(imageUrl) ? displayUrl : null;
         }
+        // imageProxyHosts 是旧版按图片域名声明的细粒度配置，保留它是因为大量存量脚本只写了这个；
+        // 新脚本可以只写 imageProxy 开关，旧脚本不改也能继续工作。
         List<String> proxyHosts = meta.getImageProxyHosts();
         if (proxyHosts != null && !proxyHosts.isEmpty()
                 && imageProxy.supports(imageUrl, proxyHosts)) {

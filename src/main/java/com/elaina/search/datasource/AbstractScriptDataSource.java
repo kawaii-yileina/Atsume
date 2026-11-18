@@ -79,6 +79,8 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
             log.warn("script datasource has no accessible scripts, type={}, sources={}", type, sources);
             return page;
         }
+        // 每脚本预算 = 本页条数在可用脚本间平均分，向上取整且至少 1 条。
+        // 不把整页给单个脚本，是为了避免先注册的脚本把一页占满、后面的脚本永远拿不到位置。
         int perScriptSize = (int) Math.max(1, (pageSize + definitions.size() - 1) / definitions.size());
         Map<String, Object> scriptFilters = toScriptFilters(query.filters());
         scriptFilters.put("pageSize", perScriptSize);
@@ -96,6 +98,9 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
                     items = new ArrayList<>(items.subList(0, MAX_ITEMS_PER_SCRIPT));
                 }
                 perScript.add(items);
+                // 不同脚本暴露的总数字段并不统一：有的给总条数 total，有的给总页数 totalPages，
+                // 有的只声明 hasNext 是否为 false（表示已到末页）。三种来源各按自己的口径换算成
+                // 条数后累加；命中任何一种就把 totalKnown 置真，前端分页器才有确定的总数可用。
                 Long total = asLong(result == null ? null : result.get("total"));
                 Long totalPages = asLong(result == null ? null : result.get("totalPages"));
                 Boolean hasNext = asBoolean(result == null ? null : result.get("hasNext"));
@@ -107,11 +112,16 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
                     knownTotal = Math.min(maxTotal, knownTotal + pages * perScriptSize);
                     totalKnown = true;
                 } else if (Boolean.FALSE.equals(hasNext)) {
+                    // 末页时总数 = 前面完整页 + 本页实际条数。这里的 items 已被裁到
+                    // MAX_ITEMS_PER_SCRIPT 以内，和旧实现按 50 条截断的口径保持一致。
                     knownTotal = Math.min(maxTotal,
                             knownTotal + (pageNum - 1) * perScriptSize + items.size());
                     totalKnown = true;
                 }
             } catch (ScriptExecutionException e) {
+                // 单个脚本失败只记日志、跳过本脚本，其余脚本结果照常返回。
+                // 这里不向上抛，是因为一次聚合页不该被某一个不稳定的脚本整体拖垮；
+                // 连续失败次数由注册器维护，达到阈值后该脚本会进入冷却被直接过滤。
                 log.warn("script source failed, type={}, script={}, reason={}",
                         type, definition.meta().getName(), e.getMessage());
             }

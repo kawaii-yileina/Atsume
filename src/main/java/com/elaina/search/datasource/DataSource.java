@@ -28,6 +28,10 @@ public interface DataSource<T> {
     /**
      * 兼容旧调用：仅关键词与分页。
      *
+     * 这些按参数展开的重载保留下来，是为了不逼所有调用方一次性改成构造 SearchQuery：
+     * 门面、订阅任务等存量代码仍按原签名调用，内部统一转成一个 SearchQuery，
+     * 这样实现类只需要实现带 SearchQuery 的那一个方法。
+     *
      * @param searchText 关键词
      * @param pageNum    页码
      * @param pageSize   每页条数

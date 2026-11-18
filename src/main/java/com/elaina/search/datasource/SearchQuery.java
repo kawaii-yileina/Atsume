@@ -21,6 +21,10 @@ public record SearchQuery(String searchText, long pageNum, long pageSize,
 
     /**
      * 收敛空上下文，避免实现类重复判空。
+     *
+     * 统一在构造时把 null 换成匿名上下文，而不是在各数据源里各判一次：
+     * 一是脚本源按上下文决定可见脚本，漏判会变成可见性漏洞；二是并发任务流转时
+     * 上下文若为空，很难定位是哪一层丢的，构造时就补上可以保证后续始终非空。
      */
     public SearchQuery {
         context = context == null ? SearchContext.anonymous() : context;

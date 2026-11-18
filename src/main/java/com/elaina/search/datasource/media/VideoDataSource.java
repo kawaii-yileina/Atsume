@@ -28,6 +28,8 @@ public class VideoDataSource implements TypedDataSource<PostVO> {
     public IPage<PostVO> doSearch(SearchQuery query) {
         log.debug("video datasource not connected yet, keyword length={}, page={}",
                 query.searchText().length(), query.pageNum());
+        // 总数固定为 0：视频源当前没有上游数据，明确告诉前端没有下一页，
+        // 避免分页器按“还有更多”反复请求空页。
         Page<PostVO> emptyPage = new Page<>(query.pageNum(), query.pageSize(), 0);
         emptyPage.setRecords(java.util.List.of());
         return emptyPage;

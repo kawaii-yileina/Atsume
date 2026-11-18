@@ -44,6 +44,8 @@ public class ScriptDataSource extends AbstractScriptDataSource<GalleryItem> {
             Map<String, Object> item = (Map<String, Object>) map;
             String title = asString(item.get("title"));
             // 脚本输出进入前端前统一校验：只接受 http/https，阻断 javascript:/data: 等伪协议
+            // 字段别名是有意保留的：脚本契约里详情页叫 url，早期脚本和 AI 生成的脚本常用 detailUrl；
+            // 缩略图同理，thumbUrl 是标准名，coverUrl/image 是历史别名，按顺序取第一个合法值。
             String url = firstSafeUrl(item, "url", "detailUrl");
             String thumbUrl = firstSafeUrl(item, "thumbUrl", "coverUrl", "image");
             String sourceUrl = safeUrl(asString(item.get("sourceUrl")));
@@ -65,7 +67,11 @@ public class ScriptDataSource extends AbstractScriptDataSource<GalleryItem> {
                     .sourceUrl(sourceUrl == null || sourceUrl.isBlank() ? url : sourceUrl)
                     .build();
             String imageUrl = thumbUrl == null || thumbUrl.isBlank() ? url : thumbUrl;
+            // 代理取的是详情页主机而不是图片主机：像 pixiv 这类源校验的是 Referer 是否来自站点本身，
+            // 图片来源域名（如 i.pximg.net）不能当作 Referer。依次从详情页、条目页、图集页找主机。
             String refererHost = refererHostOf(sourceUrl, url, galleryUrl);
+            // displayUrl 只在命中脚本的代理配置时才有值，未配置代理时保持为空，
+            // 前端回退直接使用 thumbUrl，避免多生成一层无意义的代理地址。
             String displayUrl = proxyPolicy.displayUrlFor(imageUrl, refererHost);
             if (displayUrl != null) {
                 galleryItem.setDisplayUrl(displayUrl);
@@ -95,6 +101,8 @@ public class ScriptDataSource extends AbstractScriptDataSource<GalleryItem> {
 
     /**
      * 依次从详情页、条目页、图集页推导图片代理需要的 Referer 主机。
+     * 顺序就是可信度顺序：详情页最贴近真实看图来源；全部解析失败时返回 null，
+     * 代理侧按不带凭据处理，而不是拿图片域名硬凑一个 Referer。
      */
     private String refererHostOf(String... urls) {
         for (String value : urls) {

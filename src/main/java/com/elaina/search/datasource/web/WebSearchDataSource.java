@@ -76,6 +76,9 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
 
         for (WebEngineStrategy strategy : webEngineRegistry.getEngines()) {
             WebEngineRequest request = engineRequest(strategy, context);
+            // 缓存键由引擎名、关键词、本页取数上限和会话后缀组成：引擎要隔离，各自结果不同；
+            // limit 要带上，否则大分页和小分页会互相串结果；cacheSuffix 由登录用户身份决定，
+            // 保证登录态和匿名态、不同用户之间不会看到对方的抓取结果。
             String cacheKey = strategy.engine() + ":" + searchText + ":" + limit
                     + request.cacheSuffix();
             futures.add(CompletableFuture.runAsync(() -> {
@@ -99,6 +102,10 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
             }, crawlExecutor));
         }
 
+        // 这里用不带超时的 join：各引擎自身的 HTTP 客户端已有连接和读取超时兜底，
+        // 单引擎任务内部也吞掉异常，所以等待的边界就是各引擎的调用耗时。若在上层再加超时，
+        // 对 allOf 的 future 调用 cancel 也未必能立刻中断阻塞中的 IO 任务，
+        // 反而可能让线程池里留下继续运行的孤儿任务。
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
 
         Page<WebResult> page = new Page<>(query.pageNum(), query.pageSize(), merged.size());
@@ -128,6 +135,9 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
                 }
             }, crawlExecutor));
         }
+        // AI 重排是附加能力，不能为了等慢引擎拖住整个回答，所以总预算固定 8 秒：
+        // 超时后尽力取消剩余 future 并保留已拿到的候选。取消只是给任务一个中断信号，
+        // 卡在网络 IO 上的任务未必立刻停止，因此这里只保证方法按时返回。
         try {
             CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
                     .get(8, TimeUnit.SECONDS);
@@ -140,6 +150,8 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
             log.warn("rerank candidate collection partial failure, reason={}",
                     e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
         }
+        // 不同引擎常返回同一链接，按 URL 去重保留首次出现的来源。
+        // 上限 30 条是给重排模型的输入预算：候选再多边际收益很低，反而拉高模型耗时和费用。
         List<WebResult> deduped = new ArrayList<>();
         java.util.Set<String> urls = new java.util.HashSet<>();
         for (WebResult item : merged) {

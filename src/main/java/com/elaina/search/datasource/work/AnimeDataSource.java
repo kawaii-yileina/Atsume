@@ -60,6 +60,7 @@ public class AnimeDataSource implements TypedDataSource<WorkItem> {
 
     /**
      * 仅在详情页需要播放源时调用，搜索结果本身不触发任何脚本源查询。
+     * 用作品标题而不是用户关键词去查脚本源，是因为脚本源只按标题匹配剧集。
      */
     public IPage<WorkItem> searchSourcePage(String title, long pageNum, long pageSize,
                                             SearchContext context) {
@@ -72,6 +73,8 @@ public class AnimeDataSource implements TypedDataSource<WorkItem> {
     }
 
     private WorkItem toWorkItem(AnimeMetaVO meta) {
+        // 详情地址固定指向 Bangumi 条目页：搜索阶段只展示元数据，播放线路留给详情页再查，
+        // 这样搜索结果不会因为脚本源慢或被限流而变慢。
         String bangumiUrl = "https://bgm.tv/subject/" + meta.getBangumiId();
         String title = firstNonBlank(meta.getNameCn(), meta.getName());
         Map<String, Object> attributes = new LinkedHashMap<>();

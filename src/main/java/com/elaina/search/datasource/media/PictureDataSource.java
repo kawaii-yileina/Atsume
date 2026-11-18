@@ -50,7 +50,9 @@ public class PictureDataSource implements TypedDataSource<Picture> {
         String searchText = query.searchText();
         long pageNum = query.pageNum();
         long pageSize = query.pageSize();
-        // 响应图片分页参数：first = (页码-1)*每页条数 + 1
+        // 必应图片的翻页参数 first 表示“从第几条结果开始”，从 1 计数，
+        // 所以第 pageNum 页的起点是 (pageNum-1)*pageSize + 1；这里没有加深度上限，
+        // 分页上限由上层门面统一限制。
         long first = (pageNum - 1) * pageSize + 1;
         Document doc;
         try {
@@ -90,6 +92,8 @@ public class PictureDataSource implements TypedDataSource<Picture> {
         }
         // 相关性过滤：必应对长尾关键词/深翻页偶发返回完全无关的推广结果，
         // 保留标题或 URL 命中任一关键词分词的条目；全被过滤时降级返回原始结果（可用性优先）
+        // 空结果回退的原因：过滤是启发式的，若把全部结果都判为不相关，返回空页对用户更糟，
+        // 不如把必应原始结果交回去，让用户自行判断。过滤只在“确实筛出了东西”时生效。
         List<Picture> relevant = filterByRelevance(pictures, searchText);
         List<Picture> finalList = relevant.isEmpty() ? pictures : relevant;
         if (finalList.size() > (int) pageSize) {
@@ -109,6 +113,9 @@ public class PictureDataSource implements TypedDataSource<Picture> {
      * 标题或 URL 命中任一词根才算相关；无有效词根时跳过过滤
      */
     private List<Picture> filterByRelevance(List<Picture> pictures, String keyword) {
+        // 拆分正则按空白和中英文常见标点切词：\s 空白，后面依次是中文逗号、句号、顿号、
+        // 叹号、问号、中英文括号和方括号。切出来的词根只保留长度至少 2 的：
+        // 单字（如“的”“图”）几乎命中一切结果，反而会放过无关条目。
         List<String> tokens = new ArrayList<>();
         for (String token : keyword.split("[\\s，。,、！!？?（）()\\[\\]]+")) {
             String trimmed = token.trim();
