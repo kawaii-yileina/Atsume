@@ -2,7 +2,7 @@ package com.elaina.search.service.gallery;
 
 import java.util.List;
 
-import com.elaina.search.model.vo.GalleryDetailVO;
+import com.elaina.search.model.vo.content.GalleryDetailVO;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

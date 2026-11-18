@@ -1,34 +1,108 @@
 <script setup lang="ts">
-// 用户结果卡片（PLATE）：方形头像 + 昵称 + 简介，来源色标
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { UserOutlined } from '@ant-design/icons-vue'
+import { message } from 'ant-design-vue'
+import { UserAddOutlined, UserOutlined } from '@ant-design/icons-vue'
 import type { UserVO } from '../../api/user'
-import FavoriteButton from '../favorite/FavoriteButton.vue'
+import { followUser, unfollowUser, type FollowStatus } from '../../api/follow'
+import {
+  ensureFollowStatus,
+  getCachedFollowStatus,
+  setCachedFollowStatus,
+} from '../../composables/useFollowStatus'
+import { useAuthStore } from '../../stores/auth'
+import { useAuthDialogStore } from '../../stores/authDialog'
 
 const props = defineProps<{ user: UserVO }>()
 const router = useRouter()
+const auth = useAuthStore()
+const authDialog = useAuthDialogStore()
+const status = ref<FollowStatus>('NONE')
+const statusReady = ref(false)
+const followLoading = ref(false)
+
+const viewerId = computed(() => auth.loginUser?.id ?? 0)
+const isSelf = computed(() => viewerId.value === props.user.id)
 
 function openProfile() {
   router.push(`/user/${props.user.id}`)
 }
+
+function statusText(value: FollowStatus) {
+  if (value === 'FOLLOWING') return '已关注'
+  if (value === 'MUTUAL') return '互相关注'
+  if (value === 'FOLLOWER') return '回关'
+  return '关注'
+}
+
+async function refreshStatus() {
+  if (isSelf.value) {
+    status.value = 'SELF'
+    return
+  }
+  const cached = getCachedFollowStatus(viewerId.value, props.user.id)
+  if (cached) {
+    status.value = cached
+    statusReady.value = true
+    return
+  }
+  status.value = await ensureFollowStatus(viewerId.value, props.user.id)
+  statusReady.value = true
+}
+
+async function onFollow() {
+  if (!auth.loginUser) {
+    message.warning('请先登录后关注')
+    authDialog.showLogin()
+    return
+  }
+  if (isSelf.value || followLoading.value) return
+  followLoading.value = true
+  try {
+    if (status.value === 'FOLLOWING' || status.value === 'MUTUAL') {
+      const wasMutual = status.value === 'MUTUAL'
+      await unfollowUser(props.user.id)
+      status.value = wasMutual ? 'FOLLOWER' : 'NONE'
+    } else {
+      const wasFollower = status.value === 'FOLLOWER'
+      await followUser(props.user.id)
+      status.value = wasFollower ? 'MUTUAL' : 'FOLLOWING'
+    }
+    setCachedFollowStatus(viewerId.value, props.user.id, status.value)
+  } catch (error) {
+    message.error((error as { message?: string })?.message || '操作失败')
+  } finally {
+    followLoading.value = false
+  }
+}
+
+onMounted(refreshStatus)
+watch(viewerId, refreshStatus)
 </script>
 
 <template>
   <div class="nx-user-card nx-fade-up" @click="openProfile">
-    <a-avatar :size="44" shape="square" :src="user.userAvatar">
+    <a-avatar :size="44" shape="circle" :src="user.userAvatar">
       <template #icon><user-outlined /></template>
     </a-avatar>
     <div class="nx-user-info">
       <p class="nx-user-name">{{ user.userName || `用户${user.id}` }}</p>
-      <p class="nx-user-profile">{{ user.userProfile || '这个用户很神秘，什么都没有留下' }}</p>
+      <p class="nx-user-profile">{{ user.userProfile || '这位用户还没有填写简介' }}</p>
     </div>
-    <favorite-button
-      content-type="user"
-      source="nexus"
-      :content-key="String(user.id)"
-      :title="user.userName || `用户${user.id}`"
-      :detail-url="`/user/${user.id}`"
-    />
+    <a-button
+      v-if="!isSelf"
+      class="nx-user-follow"
+      size="small"
+      :type="status === 'NONE' || status === 'FOLLOWER' ? 'primary' : 'default'"
+      :loading="followLoading"
+      :disabled="!statusReady"
+      @click.stop="onFollow"
+    >
+      <template v-if="status === 'NONE' || status === 'FOLLOWER'" #icon>
+        <user-add-outlined />
+      </template>
+      {{ statusText(status) }}
+    </a-button>
     <span class="nx-source-tag nx-num">用户</span>
   </div>
 </template>
@@ -72,6 +146,9 @@ function openProfile() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.nx-user-follow {
+  flex-shrink: 0;
 }
 .nx-source-tag {
   font-size: 10px;

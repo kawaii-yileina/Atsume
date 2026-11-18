@@ -3,10 +3,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
 import { favourPost, getPostById, thumbPost, type PostVO } from '../api/post'
 import { useAuthStore } from '../stores/auth'
+import { sanitizePostHtml } from '../utils/postContent'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -16,11 +15,7 @@ const loading = ref(true)
 const thumbLoading = ref(false)
 const favourLoading = ref(false)
 
-/** 消毒后的 Markdown HTML（唯一允许 v-html 的位置） */
-const safeHtml = computed(() => {
-  if (!post.value?.content) return ''
-  return DOMPurify.sanitize(marked.parse(post.value.content) as string)
-})
+const safeHtml = computed(() => sanitizePostHtml(post.value?.content ?? ''))
 
 onMounted(async () => {
   const postId = Number(route.params.id)
@@ -85,14 +80,14 @@ function requireLogin() {
         <h1 class="nx-detail-title">{{ post.title }}</h1>
         <div class="nx-detail-author">
           <router-link :to="`/user/${post.userId}`" class="nx-author-link">
-            <a-avatar :size="32" :src="post.userAvatar">{{ post.userName?.[0] || 'N' }}</a-avatar>
+            <a-avatar :size="32" shape="circle" :src="post.userAvatar">{{ post.userName?.[0] || 'N' }}</a-avatar>
             <span>{{ post.userName || `用户${post.userId}` }}</span>
           </router-link>
           <span class="nx-detail-time">{{ post.createTime }}</span>
           <span v-for="tag in post.tags" :key="tag" class="nx-detail-tag">#{{ tag }}</span>
         </div>
         <!-- v-html 唯一合法位置：内容已经 DOMPurify 消毒 -->
-        <div class="nx-detail-content" v-html="safeHtml" />
+        <div class="nx-detail-content nx-rich-content" v-html="safeHtml" />
 
         <div class="nx-detail-actions">
           <a-button :loading="thumbLoading" @click="onThumb">

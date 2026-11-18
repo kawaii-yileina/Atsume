@@ -1,4 +1,8 @@
 package com.elaina.search.ai;
+import com.elaina.search.ai.agent.AgentChatResponse;
+import com.elaina.search.ai.agent.AgentResultCache;
+import com.elaina.search.ai.tools.DiscoveryTools;
+import com.elaina.search.ai.tools.SiteCapabilityTools;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -14,11 +18,11 @@ import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.dto.favorite.FavoriteAddRequest;
-import com.elaina.search.model.vo.TasteProfileVO;
-import com.elaina.search.service.DiscoveryService;
-import com.elaina.search.service.FavoriteService;
-import com.elaina.search.service.SubscriptionService;
-import com.elaina.search.service.TasteProfileService;
+import com.elaina.search.model.vo.personal.TasteProfileVO;
+import com.elaina.search.service.personal.DiscoveryService;
+import com.elaina.search.service.personal.FavoriteService;
+import com.elaina.search.service.personal.SubscriptionService;
+import com.elaina.search.service.personal.TasteProfileService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

@@ -1,4 +1,6 @@
 package com.elaina.search.quality;
+import com.elaina.search.quality.health.QualityStats;
+import com.elaina.search.quality.sanitize.SearchResultSanitizer;
 
 import java.util.HashMap;
 import java.util.List;

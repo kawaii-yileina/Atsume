@@ -1,12 +1,13 @@
 package com.elaina.search.ai;
+import com.elaina.search.ai.tools.ScriptStudioTools;
 
 import java.util.List;
 
 import com.elaina.search.model.dto.script.ScriptDevTaskCreateRequest;
-import com.elaina.search.model.vo.ScriptDevTaskVO;
-import com.elaina.search.service.ScriptDevAppService;
-import com.elaina.search.service.ScriptSourceService;
-import com.elaina.search.service.TasteProfileService;
+import com.elaina.search.model.vo.script.ScriptDevTaskVO;
+import com.elaina.search.service.script.ScriptDevAppService;
+import com.elaina.search.service.script.ScriptSourceService;
+import com.elaina.search.service.personal.TasteProfileService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

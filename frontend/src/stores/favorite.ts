@@ -29,6 +29,12 @@ export const useFavoriteStore = defineStore('favorite', () => {
       case 'illustration':
         return (typeof item.sourceUrl === 'string' && item.sourceUrl) ||
           (typeof item.url === 'string' ? item.url : '') || null
+      case 'novel':
+      case 'comic':
+      case 'anime':
+      case 'drama':
+        return (typeof item.sourceUrl === 'string' && item.sourceUrl) ||
+          (typeof item.detailUrl === 'string' ? item.detailUrl : '') || null
       default:
         return null
     }

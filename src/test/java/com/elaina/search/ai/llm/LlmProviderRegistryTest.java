@@ -1,6 +1,6 @@
 package com.elaina.search.ai.llm;
 
-import com.elaina.search.service.LlmConfigService;
+import com.elaina.search.service.llm.LlmConfigService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

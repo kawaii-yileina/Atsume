@@ -4,7 +4,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.elaina.search.service.LlmConfigService;
+import com.elaina.search.service.llm.LlmConfigService;
 
 import dev.langchain4j.model.chat.ChatModel;
 import lombok.extern.slf4j.Slf4j;
@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * LLM 提供者注册表（A4.1 §9.1）：按角色解析 provider/model，支持运行时刷新
- * <p>配置来源由 {@link LlmConfigService} 决定（DB 覆盖 > 配置文件 > nexus.ai）。
- * 管理员更新配置后发布 {@link LlmConfigChangedEvent}，本类监听并重建，**无需重启**。</p>
+ * 配置来源由 {@link LlmConfigService} 决定（DB 覆盖 > 配置文件 > nexus.ai）。
+ * 管理员更新配置后发布 {@link LlmConfigChangedEvent}，本类监听并重建，**无需重启**。
  *
  * @author elaina
  */

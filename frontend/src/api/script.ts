@@ -20,7 +20,10 @@ export interface ScriptDevTaskVO {
 export interface ScriptRevisionVO {
   id: number
   taskId: number
+  taskNo?: string
+  targetUrl?: string
   scriptName: string
+  displayName?: string
   kind: string
   roundNo: number
   status: string
@@ -65,6 +68,8 @@ export interface ScriptSourceVO {
   visibility: string
   status: string
   requiresAuth?: boolean
+  imageProxy?: boolean
+  imageProxyHosts?: string[]
   failureCount?: number
   lastReloadTime?: string
   createTime?: string
@@ -87,6 +92,7 @@ export interface LlmConfigVO {
 
 export function createScriptTask(data: {
   kind?: string
+  sourceScriptName?: string
   targetUrl: string
   requirement?: string
   visibility?: string
@@ -134,6 +140,29 @@ export function deleteRevision(id: number) {
 
 export function listMyScriptSources() {
   return request.get<never, ScriptSourceVO[]>('/script/sources')
+}
+
+export interface ScriptSourceContentVO {
+  id: number
+  scriptName: string
+  displayName?: string
+  content: string
+}
+
+export function getSourceContent(id: number) {
+  return request.get<never, ScriptSourceContentVO>(`/script/sources/${id}/content`)
+}
+
+export function updateSourceContent(id: number, content: string) {
+  return request.put<never, boolean>(`/script/sources/${id}/content`, { content })
+}
+
+export function updateSourceVisibility(id: number, visibility: string) {
+  return request.put<never, boolean>(`/script/sources/${id}/visibility`, { visibility })
+}
+
+export function updateSourceImageProxy(id: number, payload: { imageProxy?: boolean; imageProxyHosts?: string[] }) {
+  return request.put<never, boolean>(`/script/sources/${id}/image-proxy`, payload)
 }
 
 // ---------------- 凭据 ----------------

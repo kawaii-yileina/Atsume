@@ -1,4 +1,6 @@
 package com.elaina.search.architecture;
+import com.elaina.search.datasource.DataSource;
+import com.elaina.search.datasource.TypedDataSource;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -13,13 +15,13 @@ import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 
 /**
  * 架构守护测试（ArchUnit，编码要求 §8.1）
- * <p>将编码要求 §1 的分层依赖规则固化为可执行测试，CI 中持续校验：</p>
- * <ol>
- *   <li>service 层禁止依赖 datasource 层（防止业务层反向耦合数据源适配层）；</li>
- *   <li>controller 层禁止直接访问 mapper/esdao（必须经 service）；</li>
- *   <li>datasource 包内以 DataSource 结尾的类必须实现 DataSource 接口（适配器统一契约）；</li>
- *   <li>分层架构规则：controller → service → mapper/esdao 单向依赖。</li>
- * </ol>
+ * 将编码要求 §1 的分层依赖规则固化为可执行测试，CI 中持续校验：
+ *
+ * - service 层禁止依赖 datasource 层（防止业务层反向耦合数据源适配层）；
+ * - controller 层禁止直接访问 mapper/esdao（必须经 service）；
+ * - datasource 包内以 DataSource 结尾的类必须实现 DataSource 接口（适配器统一契约）；
+ * - 分层架构规则：controller → service → mapper/esdao 单向依赖。
+ *
  *
  * @author elaina
  */

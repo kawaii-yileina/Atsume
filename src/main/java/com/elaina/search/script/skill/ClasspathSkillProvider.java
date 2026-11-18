@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 
 import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.PostConstruct;

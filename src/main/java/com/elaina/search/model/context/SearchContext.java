@@ -1,35 +1,38 @@
 package com.elaina.search.model.context;
 
+import com.elaina.search.model.captcha.CaptchaChallengeCollector;
+
 /**
- * 搜索上下文（A4.1 §9.9）：显式传递当前用户，**绝不使用 ThreadLocal**（规避异步丢上下文）
+ * 搜索上下文，传递当前用户、管理员标记和验证码挑战收集器。
  *
- * @param userId 当前登录用户 id；匿名时为 null
- * @param admin  是否管理员（管理员可见全部源）
+ * @param userId     当前登录用户 id，匿名时为 null
+ * @param admin      是否为管理员
+ * @param challenges 验证码挑战收集器，可为 null
  * @author elaina
  */
-public record SearchContext(Long userId, boolean admin) {
+public record SearchContext(Long userId, boolean admin, CaptchaChallengeCollector challenges) {
 
-    private static final SearchContext ANONYMOUS = new SearchContext(null, false);
+    public SearchContext(Long userId, boolean admin) {
+        this(userId, admin, null);
+    }
 
-    /**
-     * 匿名上下文：仅可见公开源
-     */
+    private static final SearchContext ANONYMOUS = new SearchContext(null, false, null);
+
     public static SearchContext anonymous() {
         return ANONYMOUS;
     }
 
-    /**
-     * 普通登录用户上下文
-     */
     public static SearchContext of(Long userId) {
-        return userId == null ? ANONYMOUS : new SearchContext(userId, false);
+        return userId == null ? ANONYMOUS : new SearchContext(userId, false, null);
     }
 
-    /**
-     * 指定角色上下文
-     */
     public static SearchContext of(Long userId, boolean admin) {
-        return new SearchContext(userId, admin);
+        return new SearchContext(userId, admin, null);
+    }
+
+    public static SearchContext withChallenges(Long userId, boolean admin,
+                                               CaptchaChallengeCollector challenges) {
+        return new SearchContext(userId, admin, challenges);
     }
 
     public boolean isAnonymous() {

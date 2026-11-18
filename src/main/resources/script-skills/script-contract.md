@@ -15,7 +15,7 @@
 */
 ```
 - `name` 必须与文件名一致，全局唯一，小写字母/数字/下划线。
-- `searchType` 必须是：`illustration`（单图）或 `album`（图集专栏）。
+- `searchType` 必须是：`illustration`（单图）、`album`（图集专栏）、`novel`（小说）、`comic`（漫画）、`anime`（番剧）或 `drama`（连续剧）。
 - `allowedHosts` **必填**：脚本出网只会命中这里的域名（与全局白名单取交集）。
 - `filters` 声明脚本支持的统一筛选维度（见下），**未声明的维度不会被验证**。
 
@@ -82,6 +82,71 @@ function detail(url) {
 - 未实现时后端会回退到 WordPress 接口 / 通用 HTML 解析，但**页面结构特殊的站点必须实现本函数**，否则详情页打不开。
 - `items` 顺序即展示顺序；`type` 取 `image`（默认）或 `video`（iframe 嵌入）。
 - `detail` 出错或返回空 `items` 时后端会继续尝试回退解析。
+
+## 连续内容 item 契约（novel/comic/anime/drama）
+连续内容脚本的 `search` 返回作品摘要，不要求在列表页抓取完整章节。
+```js
+{
+  items: [
+    {
+      contentType: 'novel',
+      title: '作品名',
+      coverUrl: 'https://...jpg',
+      description: '简介',
+      author: '作者',
+      artist: '画师',
+      tags: ['标签'],
+      status: 'ONGOING',
+      year: 2026,
+      region: 'CN',
+      language: 'zh-CN',
+      totalUnits: 120,
+      latestUnit: '第120章',
+      updatedAt: '2026-11-15',
+      sourceUrl: 'https://...',
+      detailUrl: 'https://...',
+      attributes: { wordCount: 100000, chapterCount: 120 }
+    }
+  ]
+}
+```
+- `detailUrl` / `url` / `sourceUrl` 至少提供一个 http/https 地址，否则条目会被丢弃。
+- `contentType` 可取 `novel/comic/anime/drama`；省略时使用脚本声明的 `searchType`。
+
+## 连续内容详情 detail(url)
+```js
+function detail(url) {
+  return {
+    summary: {
+      contentType: 'novel',
+      title: '作品名',
+      coverUrl: 'https://...jpg',
+      description: '简介',
+      author: '作者',
+      status: 'ONGOING',
+      totalUnits: 120,
+      latestUnit: '第120章'
+    },
+    units: [
+      { type: 'CHAPTER', index: 1, title: '第一章', url: 'https://...', publishedAt: '2026-01-01' },
+      { type: 'EPISODE', index: 1, title: '第一集', url: 'https://...' }
+    ],
+    resources: [
+      { kind: 'READ', url: 'https://...', language: 'zh-CN', official: false },
+      { kind: 'WATCH', url: 'https://...', quality: '1080p', official: true }
+    ]
+  };
+}
+```
+- 小说正文、漫画章节图片和播放器能力后续版本再扩展。
+
+### 番剧视频源要求
+- `searchType` 为 `anime` 时，`detail(url)` 返回的 `units[].url` 必须是可直接播放的视频地址，例如 `.mp4`、`.webm`、`.ogg` 或 `.m3u8`。
+- 不能把作品详情页、`/play/` 播放页、`/watch/` 播放页或第三方播放器 iframe 当作视频地址返回。
+- 如果详情页只有播放页，应继续请求播放页；如果播放页里是 iframe，再请求 iframe 页面并解析真实视频地址。
+- 可以在 `resources` 里额外返回同一个视频地址，使用 `kind: 'WATCH'`。
+- `allowedHosts` 必须包含脚本实际访问的详情页、播放页和 iframe 域名。
+- 视频地址可以带查询字符串，不要为了匹配后缀而丢掉鉴权参数。
 
 ## 统一筛选（opts.filters）
 `opts` 形如 `{ filters: { tagsInclude: ["a"], tagsExclude: ["b"], rating: "safe", minWidth: 800, minHeight: 600, mediaType: "image", author: "x", dateFrom: "2024-01-01", dateTo: "2024-12-31", sort: "newest", pageSize: 20 } }`

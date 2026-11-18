@@ -6,16 +6,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.elaina.search.config.ScriptProperties;
-import com.elaina.search.script.ScriptMeta;
+import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.script.model.ScriptMeta;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
  * 确定性规则质量评估（A4.1 §9.1）
- * <p>从条目数量、必填字段、重复度、标签丰富度等可判定维度打分，低于阈值判定低质触发修订。
- * 语义相关性由可选的 LLM 评估器补充。</p>
+ * 从条目数量、必填字段、重复度、标签丰富度等可判定维度打分，低于阈值判定低质触发修订。
+ * 语义相关性由可选的 LLM 评估器补充。
  *
  * @author elaina
  */

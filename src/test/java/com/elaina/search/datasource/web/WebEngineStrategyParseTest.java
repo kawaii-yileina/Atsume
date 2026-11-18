@@ -2,7 +2,7 @@ package com.elaina.search.datasource.web;
 
 import java.util.List;
 
-import com.elaina.search.config.CrawlerProperties;
+import com.elaina.search.config.search.CrawlerProperties;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 引擎策略解析单元测试：使用固定 HTML fixture，不发真实 HTTP 请求（编码要求 §8.1）
- * <p>parse 为 protected，测试类与策略同包可直接调用；抓取安全骨架（fetchWithProtection）
- * 由白名单/重定向相关测试与线上监控覆盖，此处专注解析正确性与页面结构变化的兜底行为。</p>
+ * parse 为 protected，测试类与策略同包可直接调用；抓取安全骨架（fetchWithProtection）
+ * 由白名单/重定向相关测试与线上监控覆盖，此处专注解析正确性与页面结构变化的兜底行为。
  *
  * @author elaina
  */

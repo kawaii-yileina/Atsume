@@ -1,6 +1,5 @@
 package com.elaina.search.model.dto.user;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -23,10 +22,10 @@ public class UserUpdateRequest implements Serializable {
     @Size(max = 64, message = "昵称最长 64 字")
     private String userName;
 
+    @Size(max = 1024, message = "头像地址过长")
     private String userAvatar;
 
     @Size(max = 512, message = "简介最长 512 字")
-    @Email(message = "邮箱格式不正确")
     private String userProfile;
 
     /**

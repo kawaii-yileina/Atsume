@@ -1,4 +1,5 @@
 package com.elaina.search.annotation;
+import com.elaina.search.aop.AuthAspect;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -9,7 +10,7 @@ import com.elaina.search.model.enums.UserRoleEnum;
 
 /**
  * 权限校验注解：标注在需要鉴权的接口方法或控制器类上，由 AuthAspect 统一拦截
- * <p>类级标注对该控制器全部接口生效，方法级标注优先级更高。</p>
+ * 类级标注对该控制器全部接口生效，方法级标注优先级更高。
  *
  * @author elaina
  */

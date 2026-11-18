@@ -10,7 +10,7 @@ import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 /**
  * OpenAI 兼容模型的统一构建工厂统一开启推理模型兼容（{@code returnThinking}/{@code sendThinking}）：
  * 避免推理模型把回答放进 reasoning_content 导致 content 为空，以及多轮工具调用时
- * reasoning_content 丢失（DeepSeek 等要求回传）。对非推理模型无副作用。</p>
+ * reasoning_content 丢失（DeepSeek 等要求回传）。对非推理模型无副作用。
  *
  * @author elaina
  */

@@ -1,4 +1,5 @@
 package com.elaina.search.common;
+import com.elaina.search.exception.ThrowUtils;
 
 import java.io.Serializable;
 

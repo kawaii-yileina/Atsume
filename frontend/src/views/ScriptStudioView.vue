@@ -1,6 +1,6 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 // 脚本工坊（A4.1 P6）：发起 AI 开发任务、查看进度与修订、启用私有源、管理凭据
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import {
   applyRevision,
@@ -9,6 +9,7 @@ import {
   deleteCredential,
   deleteRevision,
   getScriptRevision,
+  getSourceContent,
   listCredentialHosts,
   listMyScriptSources,
   listScriptRevisions,
@@ -16,18 +17,60 @@ import {
   requestPublicRevision,
   retryScriptTask,
   saveCredential,
+  updateSourceContent,
+  updateSourceImageProxy,
+  updateSourceVisibility,
   type ScriptDevTaskVO,
   type ScriptRevisionVO,
   type ScriptSourceVO,
 } from '../api/script'
+import { useAuthStore } from '../stores/auth'
 
+const authStore = useAuthStore()
 const activeTab = ref('create')
 
+// ---------- 展示辅助 ----------
+/** 后端 LocalDateTime 形如 2026-11-17T10:20:30，这里只展示到分钟 */
+function formatTime(value?: string) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 从站点地址取主机名，作为比任务号更好认的标题 */
+function hostOf(url?: string) {
+  if (!url) return '—'
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+/** 只有本人或管理员能改这个源 */
+function canEdit(source: ScriptSourceVO) {
+  return authStore.isAdmin() || (source.ownerUserId != null && source.ownerUserId === authStore.loginUser?.id)
+}
+
 // ---------- 发起任务 ----------
-const form = reactive({ kind: 'NEW', targetUrl: '', requirement: '', visibility: 'PRIVATE' })
+const form = reactive({ kind: 'NEW', sourceScriptName: '', targetUrl: '', requirement: '', visibility: 'PRIVATE' })
 const submitting = ref(false)
 
+/** 切到修复模式时加载自己的源，供选择要修复的脚本 */
+watch(
+  () => form.kind,
+  (kind) => {
+    if (kind === 'FIX' && !sources.value.length) loadSources()
+  },
+)
+
 async function onCreate() {
+  if (form.kind === 'FIX' && !form.sourceScriptName) {
+    message.warning('请选择要修复的脚本')
+    return
+  }
   if (!form.targetUrl.trim()) {
     message.warning('请填写目标站点地址')
     return
@@ -38,6 +81,7 @@ async function onCreate() {
     message.success(`已提交任务 ${task.taskNo}`)
     form.targetUrl = ''
     form.requirement = ''
+    form.sourceScriptName = ''
     activeTab.value = 'tasks'
     taskPage.value = 1
     await loadTasks()
@@ -116,10 +160,89 @@ async function loadSources() {
   sources.value = await listMyScriptSources()
 }
 
+/** 可见性开关：公开/私有随时可改，改完立即重新装载注册表 */
+async function onToggleVisibility(source: ScriptSourceVO, checked: boolean) {
+  try {
+    await updateSourceVisibility(source.id, checked ? 'PUBLIC' : 'PRIVATE')
+    message.success(checked ? '已设为公开，所有人都能看到这个源' : '已设为私有，仅自己可见')
+  } finally {
+    await loadSources()
+  }
+}
+
+/** 图片代理开关：整个脚本返回的图片统一走服务端代理 */
+async function onToggleProxy(source: ScriptSourceVO, checked: boolean) {
+  try {
+    await updateSourceImageProxy(source.id, { imageProxy: checked })
+    message.success(checked ? '已开启图片代理：该脚本返回的图片统一走服务端代理' : '已关闭图片代理：图片直接加载')
+  } finally {
+    await loadSources()
+  }
+}
+
+// ---------- 脚本内容 ----------
+const scriptVisible = ref(false)
+const scriptSource = ref<ScriptSourceVO | null>(null)
+const scriptText = ref('')
+const scriptSaving = ref(false)
+
+async function openScriptEditor(source: ScriptSourceVO) {
+  const detail = await getSourceContent(source.id)
+  scriptSource.value = source
+  scriptText.value = detail.content
+  scriptVisible.value = true
+}
+
+async function onSaveScript() {
+  if (!scriptSource.value) return
+  if (!scriptText.value.trim()) {
+    message.warning('脚本内容不能为空')
+    return
+  }
+  scriptSaving.value = true
+  try {
+    await updateSourceContent(scriptSource.value.id, scriptText.value)
+    message.success('脚本已保存并重新加载')
+    scriptVisible.value = false
+    await loadSources()
+  } finally {
+    scriptSaving.value = false
+  }
+}
+
+// ---------- 图片代理高级配置 ----------
+const proxyVisible = ref(false)
+const proxySource = ref<ScriptSourceVO | null>(null)
+const proxyText = ref('')
+const proxySaving = ref(false)
+
+function openProxyEditor(source: ScriptSourceVO) {
+  proxySource.value = source
+  proxyText.value = (source.imageProxyHosts ?? []).join('\n')
+  proxyVisible.value = true
+}
+
+async function onSaveProxy() {
+  if (!proxySource.value) return
+  proxySaving.value = true
+  try {
+    const hosts = proxyText.value
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    await updateSourceImageProxy(proxySource.value.id, { imageProxyHosts: hosts })
+    message.success('图片代理配置已保存，脚本已重新加载')
+    proxyVisible.value = false
+    await loadSources()
+  } finally {
+    proxySaving.value = false
+  }
+}
+
 // ---------- 修订动作 ----------
 async function onApply(revision: ScriptRevisionVO) {
   await applyRevision(revision.id)
-  message.success(`已启用「${revision.scriptName}」，现在可以搜索到它了`)
+  message.success(`已启用「${revision.displayName || revision.scriptName}」，现在可以搜索到它了`)
   await Promise.all([loadRevisions(), loadSources()])
 }
 
@@ -190,7 +313,7 @@ function statusColor(status: string) {
 
 onMounted(async () => {
   // 各加载互相隔离：任一失败也不阻断轮询启动（否则运行中任务永远不刷新）
-  await Promise.allSettled([loadTasks(), loadRevisions(), loadHosts(), loadSources()])
+  await Promise.allSettled([authStore.ensureLoaded(), loadTasks(), loadRevisions(), loadHosts(), loadSources()])
   startPolling()
 })
 onUnmounted(() => {
@@ -216,6 +339,15 @@ onUnmounted(() => {
                 <a-radio-button value="NEW">接入新源</a-radio-button>
                 <a-radio-button value="FIX">修复失效源</a-radio-button>
               </a-radio-group>
+            </a-form-item>
+            <a-form-item v-if="form.kind === 'FIX'" label="要修复的脚本" required>
+              <a-select
+                v-model:value="form.sourceScriptName"
+                placeholder="选择自己的一个脚本源进行原地修复"
+                :options="sources.map((s) => ({ label: `${s.scriptName}（${s.searchType}）`, value: s.scriptName }))"
+                show-search
+                option-filter-prop="label"
+              />
             </a-form-item>
             <a-form-item label="目标站点地址" required>
               <a-input v-model:value="form.targetUrl" placeholder="https://example.com" />
@@ -250,21 +382,33 @@ onUnmounted(() => {
             :pagination="{ current: taskPage, total: taskTotal, pageSize: 10 }"
             @change="(p: { current: number }) => { taskPage = p.current; loadTasks() }"
           >
-            <a-table-column title="任务号" data-index="taskNo" key="taskNo" />
-            <a-table-column title="类型" key="kind">
+            <a-table-column title="站点" key="site">
+              <template #default="{ record }">
+                <div class="nx-cell-main" :title="record.targetUrl">{{ hostOf(record.targetUrl) }}</div>
+                <div class="nx-cell-sub" :title="record.taskNo">{{ record.taskNo }}</div>
+              </template>
+            </a-table-column>
+            <a-table-column title="类型" key="kind" width="76">
               <template #default="{ record }">{{ record.kind === 'FIX' ? '修复' : '新建' }}</template>
             </a-table-column>
-            <a-table-column title="状态" key="status">
+            <a-table-column title="状态" key="status" width="110">
               <template #default="{ record }">
                 <a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag>
               </template>
             </a-table-column>
-            <a-table-column title="阶段" data-index="stage" key="stage" />
-            <a-table-column title="轮次" data-index="roundNo" key="roundNo" />
+            <a-table-column title="阶段" key="stage" width="150">
+              <template #default="{ record }">
+                {{ record.stage || '—' }}
+                <span v-if="record.roundNo" class="nx-cell-sub"> · 第 {{ record.roundNo }} 轮</span>
+              </template>
+            </a-table-column>
+            <a-table-column title="提交时间" key="time" width="140">
+              <template #default="{ record }">{{ formatTime(record.createTime) }}</template>
+            </a-table-column>
             <a-table-column title="说明" key="msg">
               <template #default="{ record }">{{ record.errorMessage || '—' }}</template>
             </a-table-column>
-            <a-table-column title="操作" key="actions">
+            <a-table-column title="操作" key="actions" width="100">
               <template #default="{ record }">
                 <a-popconfirm
                   v-if="record.status === 'QUEUED' || record.status === 'RUNNING'"
@@ -299,9 +443,20 @@ onUnmounted(() => {
             :pagination="{ current: revisionPage, total: revisionTotal, pageSize: 10 }"
             @change="(p: { current: number }) => { revisionPage = p.current; loadRevisions() }"
           >
-            <a-table-column title="脚本名" data-index="scriptName" key="scriptName" />
-            <a-table-column title="轮次" data-index="roundNo" key="roundNo" />
-            <a-table-column title="状态" key="status">
+            <a-table-column title="脚本" key="script">
+              <template #default="{ record }">
+                <div class="nx-cell-main">{{ record.displayName || record.scriptName }}</div>
+                <div class="nx-cell-sub">{{ record.scriptName }}</div>
+              </template>
+            </a-table-column>
+            <a-table-column title="所属任务" key="task">
+              <template #default="{ record }">
+                <div class="nx-cell-main" :title="record.targetUrl">{{ hostOf(record.targetUrl) }}</div>
+                <div class="nx-cell-sub" :title="record.taskNo">{{ record.taskNo || '—' }}</div>
+              </template>
+            </a-table-column>
+            <a-table-column title="轮次" data-index="roundNo" key="roundNo" width="64" />
+            <a-table-column title="状态" key="status" width="110">
               <template #default="{ record }">
                 <a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag>
               </template>
@@ -314,7 +469,10 @@ onUnmounted(() => {
                 </span>
               </template>
             </a-table-column>
-            <a-table-column title="操作" key="actions">
+            <a-table-column title="创建时间" key="time" width="140">
+              <template #default="{ record }">{{ formatTime(record.createTime) }}</template>
+            </a-table-column>
+            <a-table-column title="操作" key="actions" width="190">
               <template #default="{ record }">
                 <a-button type="link" size="small" @click="openDetail(record)">详情</a-button>
                 <a-button
@@ -342,18 +500,50 @@ onUnmounted(() => {
         </a-tab-pane>
 
         <a-tab-pane key="sources" tab="我的源">
+          <p class="nx-hint">开关改完立即生效：可见性控制谁能看到这个源，图片代理控制该脚本返回的图片是否由服务端代拉。</p>
           <a-table :data-source="sources" row-key="id" size="small" :pagination="false">
-            <a-table-column title="脚本名" data-index="scriptName" key="scriptName" />
-            <a-table-column title="类型" data-index="searchType" key="searchType" />
-            <a-table-column title="展示名" data-index="displayName" key="displayName" />
-            <a-table-column title="可见性" key="visibility">
+            <a-table-column title="脚本" key="script">
               <template #default="{ record }">
-                <a-tag :color="record.visibility === 'PUBLIC' ? 'blue' : 'default'">{{ record.visibility }}</a-tag>
+                <div class="nx-cell-main">{{ record.displayName || record.scriptName }}</div>
+                <div class="nx-cell-sub">{{ record.scriptName }}</div>
               </template>
             </a-table-column>
-            <a-table-column title="状态" key="status">
+            <a-table-column title="类型" data-index="searchType" key="searchType" width="100" />
+            <a-table-column title="可见性" key="visibility" width="100">
+              <template #default="{ record }">
+                <a-switch
+                  :checked="record.visibility === 'PUBLIC'"
+                  checked-children="公开"
+                  un-checked-children="私有"
+                  :disabled="!canEdit(record)"
+                  @change="(checked: boolean | string | number) => onToggleVisibility(record, Boolean(checked))"
+                />
+              </template>
+            </a-table-column>
+            <a-table-column title="图片代理" key="imageProxy" width="100">
+              <template #default="{ record }">
+                <a-switch
+                  :checked="!!record.imageProxy"
+                  checked-children="代理"
+                  un-checked-children="直连"
+                  :disabled="!canEdit(record)"
+                  @change="(checked: boolean | string | number) => onToggleProxy(record, Boolean(checked))"
+                />
+              </template>
+            </a-table-column>
+            <a-table-column title="状态" key="status" width="100">
               <template #default="{ record }">
                 <a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag>
+              </template>
+            </a-table-column>
+            <a-table-column title="操作" key="actions" width="150">
+              <template #default="{ record }">
+                <a-button type="link" size="small" :disabled="!canEdit(record)" @click="openScriptEditor(record)">
+                  查看脚本
+                </a-button>
+                <a-button type="link" size="small" :disabled="!canEdit(record)" @click="openProxyEditor(record)">
+                  高级
+                </a-button>
               </template>
             </a-table-column>
           </a-table>
@@ -376,7 +566,14 @@ onUnmounted(() => {
 
     <a-modal v-model:open="detailVisible" title="修订详情" width="760px" :footer="null">
       <template v-if="detailRevision">
-        <p class="nx-num">脚本名：{{ detailRevision.scriptName }} ｜ 状态：{{ detailRevision.status }}</p>
+        <p class="nx-num">
+          脚本：{{ detailRevision.displayName || detailRevision.scriptName }}
+          （{{ detailRevision.scriptName }}）
+        </p>
+        <p class="nx-num">
+          所属任务：{{ hostOf(detailRevision.targetUrl) }} · {{ detailRevision.taskNo || '—' }}
+        </p>
+        <p class="nx-num">状态：{{ detailRevision.status }} ｜ 创建时间：{{ formatTime(detailRevision.createTime) }}</p>
         <p class="nx-eyebrow">脚本内容</p>
         <pre class="nx-code">{{ detailRevision.content }}</pre>
         <p class="nx-eyebrow">各阶段报告</p>
@@ -385,6 +582,43 @@ onUnmounted(() => {
 测试：{{ detailRevision.testReport }}
 质量：{{ detailRevision.qualityReport }}</pre>
       </template>
+    </a-modal>
+
+    <a-modal
+      v-model:open="scriptVisible"
+      title="脚本内容"
+      width="860px"
+      :confirm-loading="scriptSaving"
+      ok-text="保存并重载"
+      cancel-text="关闭"
+      @ok="onSaveScript"
+    >
+      <p class="nx-num">
+        {{ scriptSource?.displayName || scriptSource?.scriptName }}
+        <span class="nx-cell-sub">{{ scriptSource?.scriptName }}</span>
+      </p>
+      <p class="nx-hint">保存前会跑一遍静态扫描；脚本名不可改，保存后立即热重载。</p>
+      <a-textarea v-model:value="scriptText" :rows="20" class="nx-script-editor" spellcheck="false" />
+    </a-modal>
+
+    <a-modal
+      v-model:open="proxyVisible"
+      title="图片代理高级配置"
+      :confirm-loading="proxySaving"
+      ok-text="保存"
+      cancel-text="取消"
+      @ok="onSaveProxy"
+    >
+      <p class="nx-hint">
+        通常直接用列表里的「图片代理」开关即可。只有图片主机和 Referer 站点不同域时才需要在这里补：
+        每行一条，格式为 图片主机 或 图片主机=Referer站点主机，例如 i.pximg.net=www.pixiv.net。
+      </p>
+      <a-textarea
+        v-model:value="proxyText"
+        :rows="5"
+        placeholder="i.pximg.net=www.pixiv.net"
+      />
+      <p class="nx-hint">脚本：{{ proxySource?.scriptName }}</p>
     </a-modal>
   </div>
 </template>
@@ -435,6 +669,25 @@ onUnmounted(() => {
   font-size: 13px;
   margin: 0 0 14px;
 }
+.nx-cell-main {
+  color: var(--nx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-cell-sub {
+  color: var(--nx-ink-3);
+  font-family: var(--nx-font-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-script-editor {
+  font-family: var(--nx-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
 .nx-cred-form {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
@@ -465,3 +718,4 @@ onUnmounted(() => {
   }
 }
 </style>
+

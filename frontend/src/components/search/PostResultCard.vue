@@ -3,6 +3,7 @@
 import { useRouter } from 'vue-router'
 import type { PostVO } from '../../api/post'
 import FavoriteButton from '../favorite/FavoriteButton.vue'
+import { postPlainText } from '../../utils/postContent'
 
 const props = defineProps<{ post: PostVO }>()
 const router = useRouter()
@@ -27,7 +28,7 @@ function openDetail() {
         :tags="post.tags"
       />
     </div>
-    <p class="nx-post-content">{{ post.content }}</p>
+    <p class="nx-post-content">{{ postPlainText(post.content) }}</p>
     <div class="nx-post-meta">
       <span v-for="tag in post.tags?.slice(0, 3)" :key="tag" class="nx-post-tag">#{{ tag }}</span>
       <span class="nx-meta-item nx-num">❤ {{ post.thumbCount }}</span>

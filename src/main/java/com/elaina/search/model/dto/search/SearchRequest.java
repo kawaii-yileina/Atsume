@@ -38,4 +38,9 @@ public class SearchRequest implements Serializable {
      * 数据源筛选：仅对脚本源生效（脚本名列表，来自 /search/sources）；为空表示不筛选
      */
     private List<String> sources;
+
+    /**
+     * 统一筛选维度，脚本源按 meta.filters 选择性使用。
+     */
+    private SearchFilters filters;
 }

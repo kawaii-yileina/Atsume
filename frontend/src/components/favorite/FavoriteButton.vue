@@ -4,11 +4,11 @@
 // - 点击为开关语义（/favorite/toggle）：未收藏→收藏，已收藏→取消
 // - 未登录点击引导去登录页
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { StarFilled, StarOutlined } from '@ant-design/icons-vue'
 import { toggleFavorite, type FavoriteAddData } from '../../api/agent'
 import { useAuthStore } from '../../stores/auth'
+import { useAuthDialogStore } from '../../stores/authDialog'
 import { useFavoriteStore } from '../../stores/favorite'
 
 const props = defineProps<{
@@ -21,8 +21,8 @@ const props = defineProps<{
   tags?: string[]
 }>()
 
-const router = useRouter()
 const auth = useAuthStore()
+const authDialog = useAuthDialogStore()
 const favoriteStore = useFavoriteStore()
 const loading = ref(false)
 
@@ -32,7 +32,7 @@ const favorited = computed(() => favoriteStore.is(props.contentType, props.conte
 async function onFavorite() {
   if (!auth.loginUser) {
     message.warning('请先登录后再收藏')
-    router.push('/login')
+    authDialog.showLogin()
     return
   }
   if (loading.value) return
@@ -64,7 +64,8 @@ async function onFavorite() {
     class="nx-fav-btn"
     :class="{ 'nx-fav-btn--active': favorited }"
     :title="favorited ? '取消收藏' : '收藏'"
-    @click.stop="onFavorite"
+    @click.stop.prevent="onFavorite"
+    @mousedown.stop
   >
     <star-filled v-if="favorited" />
     <star-outlined v-else />

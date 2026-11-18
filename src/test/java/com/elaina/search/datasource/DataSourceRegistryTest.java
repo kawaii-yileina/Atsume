@@ -1,4 +1,5 @@
 package com.elaina.search.datasource;
+import com.elaina.search.model.enums.SearchTypeEnum;
 
 import java.util.List;
 

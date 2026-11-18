@@ -3,19 +3,21 @@ package com.elaina.search.datasource.web;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.CrawlerProperties;
+import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * 百度网页搜索策略
- * <p>页面结构：结果容器 div.c-container（历史选择器 div.result 亦尝试），
- * 标题在 h3 > a，摘要类名多变（c-abstract / content-right 等），采用多候选选择器兜底。</p>
+ * 页面结构：结果容器 div.c-container（历史选择器 div.result 亦尝试），
+ * 标题在 h3 > a，摘要类名多变（c-abstract / content-right 等），采用多候选选择器兜底。
  *
- * <p>注意：百度返回的 href 是百度跳转链接（www.baidu.com/link?url=...），
- * 展示时可直接使用，点击后由百度 302 到真实站点；不在后端解链，避免额外请求。</p>
+ * 注意：百度返回的 href 是百度跳转链接（www.baidu.com/link?url=...），
+ * 展示时可直接使用，点击后由百度 302 到真实站点；不在后端解链，避免额外请求。
  *
  * @author elaina
  */
@@ -25,7 +27,13 @@ public class BaiduEngineStrategy extends AbstractWebEngineStrategy {
     private static final String SEARCH_URL = "https://www.baidu.com/s?wd=";
 
     public BaiduEngineStrategy(CrawlerProperties crawlerProperties) {
-        super(crawlerProperties);
+        this(crawlerProperties, null);
+    }
+
+    @Autowired
+    public BaiduEngineStrategy(CrawlerProperties crawlerProperties,
+                               BrowserPageFetcher browserPageFetcher) {
+        super(crawlerProperties, browserPageFetcher);
     }
 
     @Override

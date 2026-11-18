@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 
 import cn.hutool.core.util.StrUtil;
@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 外部目录脚本存储（运维热修入口）：同名录覆盖内置由注册表冲突策略决定
- * <p>未配置目录时返回空集合。外部目录脚本视为公开（非用户归属）。</p>
+ * 未配置目录时返回空集合。外部目录脚本视为公开（非用户归属）。
  *
  * @author elaina
  */

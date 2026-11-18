@@ -13,13 +13,14 @@ const statusText = ref('正在完成 GitHub 登录…')
 
 onMounted(async () => {
   const code = typeof route.query.code === 'string' ? route.query.code : ''
-  if (!code) {
+  const state = typeof route.query.state === 'string' ? route.query.state : ''
+  if (!code || !state) {
     status.value = 'error'
     statusText.value = '授权码缺失，请重新登录'
     return
   }
   try {
-    const loginUser = await githubLogin(code)
+    const loginUser = await githubLogin(code, state)
     auth.setLoginUser(loginUser)
     status.value = 'success'
     statusText.value = '登录成功，正在跳转…'

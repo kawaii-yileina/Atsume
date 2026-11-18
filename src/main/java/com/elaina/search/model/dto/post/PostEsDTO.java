@@ -6,7 +6,7 @@ import java.util.List;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.json.JSONUtil;
-import com.elaina.search.model.entity.Post;
+import com.elaina.search.model.entity.content.Post;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -20,8 +20,8 @@ import org.springframework.data.elasticsearch.annotations.Setting;
 
 /**
  * 帖子 ES 文档模型
- * <p>三种同步方式（双写 / 定时增量 / Logstash）写入的文档结构必须与本项目录保持同构，
- * 避免不同来源数据互相覆盖时出现字段缺失。</p>
+ * 三种同步方式（双写 / 定时增量 / Logstash）写入的文档结构必须与本项目录保持同构，
+ * 避免不同来源数据互相覆盖时出现字段缺失。
  *
  * @author elaina
  */

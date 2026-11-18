@@ -1,4 +1,4 @@
--- A3.3 发掘池：跨会话的候选内容池（已推送去重 + 喜欢/不喜欢反馈闭环）
+-- A3.3 发掘池：跨会话的候选内容池（按用户 + 来源关键词去重 + 喜欢/不喜欢反馈闭环）
 
 CREATE TABLE IF NOT EXISTS discovery_item (
     id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS discovery_item (
     create_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_user_key (user_id, content_key(180)),
+    UNIQUE KEY uk_discovery (user_id, source_keyword, content_key(180)),
     KEY idx_user_status (user_id, status)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci
   COMMENT '发掘池';

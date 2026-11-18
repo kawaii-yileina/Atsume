@@ -10,11 +10,9 @@ import lombok.NoArgsConstructor;
 
 /**
  * 图集/插画通用结果条目（A2 脚本数据源的统一出参模型）
- * <p>脚本侧约定字段（缺省可空，适配器做容错归一化）：</p>
- * <ul>
- *   <li>kind=image：单图（url 为原图或跳转地址，thumbUrl 为缩略图）</li>
- *   <li>kind=gallery：图集（galleryUrl 为相册页地址，A2.3 图集浏览页按此解析内页图片）</li>
- * </ul>
+ * 脚本侧约定字段（缺省可空，适配器做容错归一化）：
+ *   kind=image：单图（url 为原图或跳转地址，thumbUrl 为缩略图）
+ *   kind=gallery：图集（galleryUrl 为相册页地址，A2.3 图集浏览页按此解析内页图片）
  *
  * @author elaina
  */

@@ -1,7 +1,7 @@
 package com.elaina.search.job.cycle;
 
-import com.elaina.search.config.SubscriptionProperties;
-import com.elaina.search.service.SubscriptionService;
+import com.elaina.search.config.app.SubscriptionProperties;
+import com.elaina.search.service.personal.SubscriptionService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

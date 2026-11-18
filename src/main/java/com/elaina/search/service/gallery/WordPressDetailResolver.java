@@ -4,9 +4,9 @@ import java.net.URI;
 import java.util.List;
 
 import com.elaina.search.model.context.SearchContext;
-import com.elaina.search.model.vo.GalleryDetailVO;
-import com.elaina.search.utils.JsonUtils;
-import com.elaina.search.utils.NetUtils;
+import com.elaina.search.model.vo.content.GalleryDetailVO;
+import com.elaina.search.utils.text.JsonUtils;
+import com.elaina.search.utils.http.NetUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * WordPress 官方接口策略（A2.3）：wp-json 按 slug 取结构化内容后解析媒体
- * <p>内置 cosplaytele 等 WordPress 站点的回退；结构不匹配时返回 null 交给通用策略。</p>
+ * 内置 cosplaytele 等 WordPress 站点的回退；结构不匹配时返回 null 交给通用策略。
  *
  * @author elaina
  */

@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /**
  * 技能知识库 SPI（A4.1 §9.1）：为生成 Agent 提供分级上下文（协议/最佳实践/本站范式）
- * <p>内置 classpath 实现；可扩展远程技能仓库。</p>
+ * 内置 classpath 实现；可扩展远程技能仓库。
  *
  * @author elaina
  */

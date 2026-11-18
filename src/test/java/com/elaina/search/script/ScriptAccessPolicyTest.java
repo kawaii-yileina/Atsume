@@ -1,4 +1,6 @@
 package com.elaina.search.script;
+import com.elaina.search.script.model.RegisteredScript;
+import com.elaina.search.script.model.ScriptAccessPolicy;
 
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;

@@ -1,8 +1,9 @@
 package com.elaina.search.script;
+import com.elaina.search.script.crypto.CredentialCipher;
 
 import java.util.Base64;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

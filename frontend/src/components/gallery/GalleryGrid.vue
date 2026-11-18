@@ -49,8 +49,8 @@ function openItem(item: GalleryCardItem) {
     >
       <div class="nx-gallery-cover">
         <img
-          v-if="item.thumbUrl"
-          :src="item.thumbUrl"
+          v-if="item.displayUrl || item.thumbUrl"
+          :src="item.displayUrl || item.thumbUrl"
           :alt="item.title"
           loading="lazy"
           referrerpolicy="no-referrer"
@@ -61,7 +61,7 @@ function openItem(item: GalleryCardItem) {
           :source="item.sourceName || 'gallery'"
           :content-key="item.sourceUrl || item.url"
           :title="item.title"
-          :cover-url="item.thumbUrl"
+          :cover-url="item.displayUrl || item.thumbUrl"
           :detail-url="item.url"
           :tags="item.tags"
           class="nx-gallery-fav"

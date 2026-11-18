@@ -1,14 +1,20 @@
 <script setup lang="ts">
 // 个人中心：我的帖子 / 我的收藏 / 跨源收藏夹（创新特性①）/ 订阅更新流（创新特性②）四 Tab
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { BellOutlined, DeleteOutlined, SyncOutlined } from '@ant-design/icons-vue'
 import PostResultCard from '../components/search/PostResultCard.vue'
 import ListState from '../components/search/ListState.vue'
+import FollowList from '../components/follow/FollowList.vue'
 import { useAuthStore } from '../stores/auth'
 import { listMyPosts, listMyFavour, type PostVO } from '../api/post'
 import { listMyFavorites, removeFavorite, type FavoriteItemVO } from '../api/agent'
+import {
+  deleteWorkProgress,
+  listWorkProgress,
+  type WatchProgress,
+} from '../api/work'
 import {
   addSubscription,
   checkSubscription,
@@ -21,8 +27,16 @@ import { clearMyTasteProfile, getMyTasteProfile, type TasteProfile } from '../ap
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 
-const activeTab = ref<'posts' | 'favour' | 'library' | 'subs' | 'taste'>('posts')
+const activeTab = ref<'posts' | 'favour' | 'library' | 'history' | 'subs' | 'taste' | 'social'>('posts')
+const TAB_KEYS = ['posts', 'favour', 'library', 'history', 'subs', 'taste', 'social']
+const initialTab = String(route.query.tab || '')
+if (TAB_KEYS.includes(initialTab)) {
+  activeTab.value = initialTab as typeof activeTab.value
+}
+const socialMode = ref<'following' | 'followers'>('following')
+const socialPage = ref(1)
 const posts = ref<PostVO[]>([])
 const loading = ref(false)
 const error = ref(false)
@@ -31,6 +45,10 @@ const error = ref(false)
 const favorites = ref<FavoriteItemVO[]>([])
 const favType = ref('')
 const favTotal = ref(0)
+
+// ---- 观看历史 ----
+const history = ref<WatchProgress[]>([])
+const historyTotal = ref(0)
 
 // ---- 订阅更新流（A2.4） ----
 const subs = ref<SubscriptionVO[]>([])
@@ -56,10 +74,15 @@ const TYPE_LABELS: Record<string, string> = {
   picture: '图片',
   album: '图集',
   illustration: '插画',
+  novel: '小说',
+  comic: '漫画',
+  anime: '番剧',
+  drama: '连续剧',
 }
 
 const empty = computed(() => !loading.value && !error.value && posts.value.length === 0)
 const favEmpty = computed(() => !loading.value && !error.value && favorites.value.length === 0)
+const historyEmpty = computed(() => !loading.value && !error.value && history.value.length === 0)
 const subEmpty = computed(() => !subLoading.value && subs.value.length === 0)
 /** 订阅 Tab 红点：未读总数 */
 const subsUnread = computed(() => subs.value.reduce((sum, item) => sum + (item.newCount || 0), 0))
@@ -75,6 +98,10 @@ async function load() {
       const result = await listMyFavorites(1, 20, favType.value)
       favorites.value = result.records
       favTotal.value = Number(result.total)
+    } else if (activeTab.value === 'history') {
+      const result = await listWorkProgress(1, 20)
+      history.value = result.records
+      historyTotal.value = Number(result.total)
     } else if (activeTab.value === 'posts') {
       const result = await listMyPosts(1, 10)
       posts.value = result.records
@@ -102,6 +129,78 @@ async function onDeleteFavorite(item: FavoriteItemVO) {
   await removeFavorite(item.id)
   message.success('已取消收藏')
   await load()
+}
+
+// ---- 观看历史 ----
+function formatPosition(seconds?: number): string {
+  const total = Math.max(0, Math.floor(seconds || 0))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
+}
+
+function historyMeta(item: WatchProgress): string {
+  const unit = item.unitTitle || (item.unitIndex ? `第 ${item.unitIndex} 集/章` : '')
+  if (!unit) return '尚未记录具体集数'
+  const seconds = item.positionSeconds || 0
+  const reading = item.contentType === 'novel' || item.contentType === 'comic'
+  return reading ? `看到 ${unit}` : `看到 ${unit} · ${formatPosition(seconds)}`
+}
+
+function openHistory(item: WatchProgress) {
+  router.push({
+    path: '/work',
+    query: {
+      url: item.detailUrl || item.contentKey,
+      title: item.title,
+      type: item.contentType,
+    },
+  })
+}
+
+async function onDeleteHistory(item: WatchProgress) {
+  await deleteWorkProgress(item.id)
+  message.success('已删除该记录')
+  await load()
+}
+
+/** 站内跳转：图集进浏览页、作品进详情页、帖子/用户进站内主页、网页才开外链 */
+const GALLERY_TYPES = ['album', 'illustration', 'picture']
+const WORK_TYPES = ['novel', 'comic', 'anime', 'drama']
+
+function openFavorite(item: FavoriteItemVO) {
+  const detail = item.detailUrl || ''
+  if (item.contentType === 'post' && item.contentKey) {
+    router.push(`/post/${item.contentKey}`)
+    return
+  }
+  if (item.contentType === 'user' && item.contentKey) {
+    router.push(`/user/${item.contentKey}`)
+    return
+  }
+  if (GALLERY_TYPES.includes(item.contentType) && detail) {
+    router.push({ path: '/gallery', query: { url: detail } })
+    return
+  }
+  if (WORK_TYPES.includes(item.contentType) && detail) {
+    router.push({ path: '/work', query: { url: detail, title: item.title, type: item.contentType } })
+    return
+  }
+  if (detail.startsWith('http')) {
+    window.open(detail, '_blank', 'noopener,noreferrer')
+  }
+}
+
+function canOpenFavorite(item: FavoriteItemVO) {
+  if (item.contentType === 'post' || item.contentType === 'user') {
+    return Boolean(item.contentKey)
+  }
+  if (GALLERY_TYPES.includes(item.contentType) || WORK_TYPES.includes(item.contentType)) {
+    return Boolean(item.detailUrl)
+  }
+  return Boolean(item.detailUrl?.startsWith('http'))
 }
 
 // ---- 订阅操作 ----
@@ -167,6 +266,7 @@ onMounted(load)
       <a-tab-pane key="posts" tab="我的帖子" />
       <a-tab-pane key="favour" tab="我的收藏" />
       <a-tab-pane key="library" tab="跨源收藏夹" />
+      <a-tab-pane key="history" tab="观看历史" />
       <a-tab-pane key="subs">
         <template #tab>
           <a-badge :count="subsUnread" :offset="[10, -2]" size="small">
@@ -175,7 +275,30 @@ onMounted(load)
         </template>
       </a-tab-pane>
       <a-tab-pane key="taste" tab="我的画像" />
+      <a-tab-pane key="social" tab="关注与粉丝" />
     </a-tabs>
+
+    <template v-if="activeTab === 'social'">
+      <div class="nx-social-switch">
+        <a-radio-group
+          v-model:value="socialMode"
+          button-style="solid"
+          size="small"
+          @change="socialPage = 1"
+        >
+          <a-radio-button value="following">我的关注</a-radio-button>
+          <a-radio-button value="followers">我的粉丝</a-radio-button>
+        </a-radio-group>
+      </div>
+      <FollowList
+        v-if="auth.loginUser"
+        :key="socialMode"
+        :user-id="auth.loginUser.id"
+        :mode="socialMode"
+        :page="socialPage"
+        @update:page="(page: number) => (socialPage = page)"
+      />
+    </template>
 
     <!-- 订阅更新流（A2.4）：关键词红点 + 立即检查 + 点击直达 -->
     <template v-if="activeTab === 'subs'">
@@ -261,15 +384,58 @@ onMounted(load)
     </template>
 
     <!-- 我的帖子 / 我的收藏（原逻辑） -->
-    <template v-else-if="activeTab !== 'library'">
+    <template v-else-if="activeTab !== 'library' && activeTab !== 'history' && activeTab !== 'social'">
       <ListState :loading="loading" :error="error" :empty="empty" @retry="load" />
       <div v-if="posts.length" class="nx-my-list">
         <post-result-card v-for="post in posts" :key="post.id" :post="post" />
       </div>
     </template>
 
+    <!-- 观看历史：番剧/连续剧记集数与秒数，小说/漫画记章节 -->
+    <template v-else-if="activeTab === 'history'">
+      <div class="nx-lib-filter">
+        <span class="nx-lib-tag">共 {{ historyTotal }} 条记录，点卡片继续上次进度</span>
+      </div>
+      <ListState
+        :loading="loading"
+        :error="error"
+        :empty="historyEmpty"
+        empty-text="看过的番剧、连续剧、小说、漫画会记录在这里"
+        @retry="load"
+      />
+      <div v-if="history.length" class="nx-lib-list">
+        <div
+          v-for="item in history"
+          :key="item.id"
+          class="nx-lib-item nx-fade-up nx-history-item"
+          @click="openHistory(item)"
+        >
+          <img
+            v-if="item.coverUrl"
+            :src="item.coverUrl"
+            class="nx-lib-cover"
+            loading="lazy"
+            referrerpolicy="no-referrer"
+          >
+          <div class="nx-lib-info">
+            <p class="nx-lib-title">{{ item.title }}</p>
+            <p class="nx-lib-meta">
+              <a-tag color="blue">{{ TYPE_LABELS[item.contentType] || item.contentType }}</a-tag>
+              <span class="nx-lib-tag">{{ historyMeta(item) }}</span>
+            </p>
+          </div>
+          <div class="nx-lib-actions" @click.stop>
+            <a-button type="link" size="small" @click="openHistory(item)">继续观看</a-button>
+            <a-button type="link" size="small" @click="onDeleteHistory(item)">
+              <delete-outlined />
+            </a-button>
+          </div>
+        </div>
+      </div>
+    </template>
+
     <!-- 跨源收藏夹 -->
-    <template v-else>
+    <template v-else-if="activeTab === 'library'">
       <div class="nx-lib-filter">
         <a-radio-group v-model:value="favType" button-style="solid" size="small" @change="load">
           <a-radio-button value="">全部</a-radio-button>
@@ -277,6 +443,12 @@ onMounted(load)
           <a-radio-button value="user">用户</a-radio-button>
           <a-radio-button value="web">网页</a-radio-button>
           <a-radio-button value="picture">图片</a-radio-button>
+          <a-radio-button value="album">图集</a-radio-button>
+          <a-radio-button value="illustration">插画</a-radio-button>
+          <a-radio-button value="novel">小说</a-radio-button>
+          <a-radio-button value="comic">漫画</a-radio-button>
+          <a-radio-button value="anime">番剧</a-radio-button>
+          <a-radio-button value="drama">连续剧</a-radio-button>
         </a-radio-group>
       </div>
       <ListState :loading="loading" :error="error" :empty="favEmpty" empty-text="去搜索页点亮星标，把喜欢的内容都收进来" @retry="load" />
@@ -291,12 +463,7 @@ onMounted(load)
             </p>
           </div>
           <div class="nx-lib-actions">
-            <a
-              v-if="item.detailUrl?.startsWith('http')"
-              :href="item.detailUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-            >查看</a>
+            <a-button type="link" size="small" :disabled="!canOpenFavorite(item)" @click="openFavorite(item)">查看</a-button>
             <a-button type="link" size="small" @click="onDeleteFavorite(item)">
               <delete-outlined />
             </a-button>
@@ -342,6 +509,12 @@ onMounted(load)
 }
 .nx-sub-item {
   cursor: pointer;
+}
+.nx-history-item {
+  cursor: pointer;
+}
+.nx-history-item:hover {
+  box-shadow: var(--nx-shadow-hover);
 }
 .nx-sub-item:hover {
   box-shadow: var(--nx-shadow-hover);
@@ -411,5 +584,8 @@ onMounted(load)
 }
 .nx-taste-chip {
   font-size: 13px;
+}
+.nx-social-switch {
+  margin-bottom: 16px;
 }
 </style>

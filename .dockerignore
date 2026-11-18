@@ -5,7 +5,12 @@ frontend/
 doc/
 data/
 logs/
+uploads/
 *.env
 .env
 sql/
 # 注意：target/ 不再忽略——Dockerfile 直接 COPY 预打包产物 target/nexus-search.jar
+ai-py/.venv/
+ai-py/__pycache__/
+ai-py/.pytest_cache/
+ai-py/config.local.yaml

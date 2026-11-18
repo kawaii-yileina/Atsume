@@ -1,4 +1,5 @@
 package com.elaina.search.ai;
+import com.elaina.search.ai.tools.ToolGuards;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;

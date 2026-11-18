@@ -26,6 +26,7 @@
         <commons-collections4.version>4.4</commons-collections4.version>
         <jsoup.version>1.17.2</jsoup.version>
         <guava.version>33.1.0-jre</guava.version>
+        <okhttp.version>4.12.0</okhttp.version>
         <archunit.version>1.2.1</archunit.version>
         <graalvm.version>24.2.1</graalvm.version>
     </properties>
@@ -70,6 +71,21 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
+        <!-- Redis：分布式限流、登录失败计数与共享缓存 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.session</groupId>
+            <artifactId>spring-session-data-redis</artifactId>
+        </dependency>
 
         <!-- Database -->
         <dependency>
@@ -113,6 +129,11 @@
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
             <version>${guava.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp</artifactId>
+            <version>${okhttp.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>

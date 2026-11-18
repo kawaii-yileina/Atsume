@@ -1,9 +1,13 @@
 package com.elaina.search.script.image;
+import java.util.List;
+
+import com.elaina.search.common.ErrorCode;
+import com.elaina.search.exception.BusinessException;
 
 /**
  * 图片代理 SPI（A4.1 §9.8 / §9.1）
- * <p>用于解决 i.pximg.net 等校验 Referer/Cookie 的图片源在前端 &lt;img&gt; 下裂图的问题：
- * 由服务端按"看图人自己"的凭据代理拉取。新增代理实现 = 新增实现类。</p>
+ * 用于解决 i.pximg.net 等校验 Referer/Cookie 的图片源在前端 &lt;img&gt; 下裂图的问题：
+ * 由服务端按"看图人自己"的凭据代理拉取。新增代理实现 = 新增实现类。
  *
  * @author elaina
  */
@@ -26,6 +30,34 @@ public interface ImageProxy {
      * @param viewerUserId 看图人用户 id（可为 null，匿名不带凭据）
      */
     ImageProxyResult fetch(String sourceUrl, Long viewerUserId);
+
+    /**
+     * 按脚本声明的图片代理主机判断是否需要代理
+     */
+    default boolean supports(String sourceUrl, List<String> imageProxyHosts) {
+        return supports(sourceUrl);
+    }
+
+    /**
+     * 按脚本声明的图片代理主机生成展示地址
+     */
+    default String toDisplayUrl(String sourceUrl, List<String> imageProxyHosts) {
+        return toDisplayUrl(sourceUrl);
+    }
+
+    /**
+     * 指定 Referer/Cookie 注入主机的展示地址（脚本级 imageProxy 开关用）
+     */
+    default String toDisplayUrl(String sourceUrl, String credentialHost) {
+        return toDisplayUrl(sourceUrl);
+    }
+
+    /**
+     * 带 Referer/Cookie 站点主机的代理拉取
+     */
+    default ImageProxyResult fetch(String sourceUrl, Long viewerUserId, String credentialHost) {
+        return fetch(sourceUrl, viewerUserId);
+    }
 
     /**
      * 空实现（未启用代理时的默认值，便于构造器注入与单测）

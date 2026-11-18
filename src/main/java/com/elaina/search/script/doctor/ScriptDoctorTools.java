@@ -3,24 +3,24 @@ package com.elaina.search.script.doctor;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.model.entity.ScriptRevision;
-import com.elaina.search.model.entity.ScriptSource;
-import com.elaina.search.script.RegisteredScript;
-import com.elaina.search.script.ScriptDefinition;
-import com.elaina.search.script.ScriptMeta;
-import com.elaina.search.script.ScriptMetaParser;
-import com.elaina.search.script.ScriptRegistry;
-import com.elaina.search.script.ScriptTestRunner;
-import com.elaina.search.script.TestExecution;
+import com.elaina.search.model.entity.script.ScriptRevision;
+import com.elaina.search.model.entity.script.ScriptSource;
+import com.elaina.search.script.model.RegisteredScript;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.model.ScriptMeta;
+import com.elaina.search.script.model.ScriptMetaParser;
+import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.script.test.ScriptTestRunner;
+import com.elaina.search.script.test.TestExecution;
 import com.elaina.search.script.fetch.FetchResult;
 import com.elaina.search.script.fetch.FetchStrategy;
 import com.elaina.search.script.skill.Skill;
 import com.elaina.search.script.skill.SkillProvider;
-import com.elaina.search.service.ScriptRevisionService;
-import com.elaina.search.service.ScriptSourceService;
-import com.elaina.search.utils.HtmlTextExtractor;
-import com.elaina.search.utils.JsonUtils;
-import com.elaina.search.utils.PromptSafety;
+import com.elaina.search.service.script.ScriptRevisionService;
+import com.elaina.search.service.script.ScriptSourceService;
+import com.elaina.search.utils.text.HtmlTextExtractor;
+import com.elaina.search.utils.text.JsonUtils;
+import com.elaina.search.utils.text.PromptSafety;
 
 import cn.hutool.core.util.StrUtil;
 import dev.langchain4j.agent.tool.P;
@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 脚本医生工具集（A4.1 §9.6）：给生成 Agent 提供"眼睛"与自测能力
- * <p>全部出网走 {@link FetchStrategy}（L2 白名单 + SSRF）；抓取内容一律标注为不可信外部输入（L6）。</p>
+ * 全部出网走 {@link FetchStrategy}（L2 白名单 + SSRF）；抓取内容一律标注为不可信外部输入（L6）。
  *
  * @author elaina
  */

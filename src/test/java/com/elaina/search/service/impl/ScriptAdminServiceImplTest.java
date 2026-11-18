@@ -1,17 +1,18 @@
 package com.elaina.search.service.impl;
+import com.elaina.search.service.impl.script.ScriptAdminServiceImpl;
 
 import java.util.List;
 
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.model.entity.ScriptRevision;
-import com.elaina.search.model.entity.ScriptSource;
+import com.elaina.search.model.entity.script.ScriptRevision;
+import com.elaina.search.model.entity.script.ScriptSource;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
-import com.elaina.search.script.ScriptRegistry;
-import com.elaina.search.script.doctor.ReviewVerdict;
-import com.elaina.search.script.doctor.ScriptReviewer;
-import com.elaina.search.service.ScriptRevisionService;
-import com.elaina.search.service.ScriptSourceService;
+import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.script.doctor.review.ReviewVerdict;
+import com.elaina.search.script.doctor.review.ScriptReviewer;
+import com.elaina.search.service.script.ScriptRevisionService;
+import com.elaina.search.service.script.ScriptSourceService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

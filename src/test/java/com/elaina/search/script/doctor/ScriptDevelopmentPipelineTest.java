@@ -1,24 +1,30 @@
 package com.elaina.search.script.doctor;
+import com.elaina.search.script.doctor.generate.GeneratedScript;
+import com.elaina.search.script.doctor.generate.ScriptGenerator;
+import com.elaina.search.script.doctor.pipeline.PipelineResult;
+import com.elaina.search.script.doctor.pipeline.ScriptDevelopmentPipeline;
+import com.elaina.search.script.doctor.review.ReviewVerdict;
+import com.elaina.search.script.doctor.review.ScriptReviewer;
 
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.ScriptProperties;
-import com.elaina.search.model.entity.ScriptDevTask;
-import com.elaina.search.model.entity.ScriptRevision;
+import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.model.entity.script.ScriptDevTask;
+import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
-import com.elaina.search.script.ScriptStaticAnalyzer;
-import com.elaina.search.script.ScriptTestRunner;
-import com.elaina.search.script.ScriptTestValidator;
-import com.elaina.search.script.StaticAnalysisResult;
-import com.elaina.search.script.TestExecution;
-import com.elaina.search.script.TestReport;
+import com.elaina.search.script.analyze.ScriptStaticAnalyzer;
+import com.elaina.search.script.test.ScriptTestRunner;
+import com.elaina.search.script.test.ScriptTestValidator;
+import com.elaina.search.script.analyze.StaticAnalysisResult;
+import com.elaina.search.script.test.TestExecution;
+import com.elaina.search.script.test.TestReport;
 import com.elaina.search.script.quality.QualityEvaluator;
 import com.elaina.search.script.quality.QualityReport;
-import com.elaina.search.service.ScriptDevTaskService;
-import com.elaina.search.service.ScriptRevisionService;
-import com.elaina.search.service.ScriptSourceService;
+import com.elaina.search.service.script.ScriptDevTaskService;
+import com.elaina.search.service.script.ScriptRevisionService;
+import com.elaina.search.service.script.ScriptSourceService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

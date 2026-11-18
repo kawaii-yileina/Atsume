@@ -1,4 +1,5 @@
 package com.elaina.search.utils;
+import com.elaina.search.utils.text.UrlNormalizer;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

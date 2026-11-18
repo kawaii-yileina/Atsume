@@ -3,7 +3,7 @@ package com.elaina.search.script.quality;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -5,10 +5,10 @@ import java.util.List;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.mapper.ChatMessageMapper;
-import com.elaina.search.mapper.ChatSessionMapper;
-import com.elaina.search.model.entity.ChatMessageEntity;
-import com.elaina.search.model.entity.ChatSession;
+import com.elaina.search.mapper.ai.ChatMessageMapper;
+import com.elaina.search.mapper.ai.ChatSessionMapper;
+import com.elaina.search.model.entity.ai.ChatMessageEntity;
+import com.elaina.search.model.entity.ai.ChatSession;
 
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -22,8 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 数据库会话记忆存储（LangChain4j ChatMemoryStore 实现）
- * <p>双写设计：Agent 记忆本体整存整取于 chat_session.memory_state（LangChain4j 序列化格式）；
- * 展示消息逐条追加于 chat_message（UI 渲染 + 审计）。</p>
+ * 双写设计：Agent 记忆本体整存整取于 chat_session.memory_state（LangChain4j 序列化格式）；
+ * 展示消息逐条追加于 chat_message（UI 渲染 + 审计）。
  *
  * @author elaina
  */

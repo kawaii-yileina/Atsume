@@ -43,14 +43,22 @@ src/main/resources/application-local.yml
 .env
 data/
 logs/
-### 前端产物 ###
+uploads/
+### 前锟剿诧拷锟斤拷 ###
 frontend/node_modules/
 frontend/dist/
 
-### 本地临时文件 ###
+### 锟斤拷锟斤拷锟斤拷时锟侥硷拷 ###
 bom.xml
 cp.txt
 cp2.txt
 web.json
 nexus-search.jar
 *.local.log
+
+ai-py/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+ai-py/config.local.yaml
+ai-py/core-run.*

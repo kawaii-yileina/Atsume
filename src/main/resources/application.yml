@@ -7,20 +7,38 @@ spring:
     multipart:
       max-file-size: 10MB
   session:
-    timeout: 7d
+    store-type: redis
+    timeout: 30d
+    redis:
+      namespace: nexus:session
+      flush-mode: on_save
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
     default-property-inclusion: non_null
 
+nexus:
+  email:
+    from: ${MAIL_FROM:}
+
 server:
-  port: 8101
+  port: 8080
   servlet:
     context-path: /api
     session:
+      timeout: 30d
       cookie:
         http-only: true
         same-site: lax
+        max-age: 365d
 
 mybatis-plus:
   configuration:

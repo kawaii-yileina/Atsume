@@ -1,10 +1,11 @@
 package com.elaina.search.model.enums;
+import com.elaina.search.datasource.media.VideoDataSource;
 
 import java.util.Arrays;
 
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.utils.JsonUtils;
+import com.elaina.search.utils.text.JsonUtils;
 
 import lombok.Getter;
 
@@ -29,9 +30,13 @@ public enum SearchTypeEnum {
      */
     ILLUSTRATION("illustration", "插画"),
     /**
-     * 图集源（A2 脚本化：cosplaytele.js，Telegraph 相册）
+     * 图集源（A2 脚本来源：cosplaytele.js，Telegraph 图集）
      */
-    ALBUM("album", "图集");
+    ALBUM("album", "图集"),
+    NOVEL("novel", "小说"),
+    COMIC("comic", "漫画"),
+    ANIME("anime", "番剧"),
+    DRAMA("drama", "连续剧");
 
     private final String value;
 

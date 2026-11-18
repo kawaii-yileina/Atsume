@@ -1,4 +1,5 @@
 package com.elaina.search.service.gallery;
+import com.elaina.search.model.entity.user.User;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -11,16 +12,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.utils.NetUtils;
+import com.elaina.search.utils.http.NetUtils;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * 图集详情出站请求器（A2.3）：只负责"发请求"，不解析内容
- * <p>与脚本沙箱共用同一出站代理配置（被墙站点一致）；不跟随重定向。</p>
+ * 与脚本沙箱共用同一出站代理配置（被墙站点一致）；不跟随重定向。
  *
  * @author elaina
  */

@@ -1,9 +1,10 @@
 package com.elaina.search.manager;
+import com.elaina.search.quality.SearchResultSanitizerRegistry;
+import com.elaina.search.quality.sanitize.SearchResultSanitizer;
 
 import java.util.List;
 
-import com.elaina.search.quality.QualityStats;
-import com.elaina.search.quality.SearchResultSanitizerRegistry;
+import com.elaina.search.quality.health.QualityStats;
 
 import org.springframework.stereotype.Component;
 

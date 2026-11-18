@@ -13,11 +13,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * 数据源注册器（注册器模式）
- * <p><b>OCP 自证要求（编码要求 §1.2）：</b>通过 Spring 容器注入 {@code List<TypedDataSource>}
- * 自动发现全部数据源并注册，新增数据源时本类与门面<b>零修改</b>。</p>
+ * OCP 自证要求（编码要求 §1.2）：通过 Spring 容器注入 {@code List<TypedDataSource>}
+ * 自动发现全部数据源并注册，新增数据源时本类与门面零修改。
  *
- * <p>禁止的写法：在 doInit 中逐个手写 map.put("post", postDataSource)——
- * 那会导致每新增数据源都要改注册器，违反开闭原则。</p>
+ * 禁止的写法：在 doInit 中逐个手写 map.put("post", postDataSource)——
+ * 那会导致每新增数据源都要改注册器，违反开闭原则。
  *
  * @author elaina
  */

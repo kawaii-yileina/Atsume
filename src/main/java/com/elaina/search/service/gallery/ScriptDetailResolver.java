@@ -7,12 +7,13 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.elaina.search.model.context.SearchContext;
-import com.elaina.search.model.vo.GalleryDetailVO;
-import com.elaina.search.script.ScriptDefinition;
-import com.elaina.search.script.ScriptExecutionException;
-import com.elaina.search.script.ScriptNoDetailException;
-import com.elaina.search.script.ScriptRegistry;
-import com.elaina.search.utils.NetUtils;
+import com.elaina.search.model.vo.content.GalleryDetailVO;
+import com.elaina.search.script.image.ImageProxy;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.error.ScriptExecutionException;
+import com.elaina.search.script.error.ScriptNoDetailException;
+import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.utils.http.NetUtils;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 脚本 detail(url) 策略（优先级最高）：由脚本自行解析站点内页结构
- * <p>用户新增/非 WordPress 站点的正解；未实现 detail 的脚本自动跳过。</p>
+ * 用户新增/非 WordPress 站点的正解；未实现 detail 的脚本自动跳过。
  *
  * @author elaina
  */
@@ -32,6 +33,8 @@ import org.springframework.stereotype.Component;
 public class ScriptDetailResolver implements GalleryDetailResolver {
 
     private final ScriptRegistry scriptRegistry;
+
+    private final ImageProxy imageProxy;
 
     @Override
     @SuppressWarnings("unchecked")
@@ -87,9 +90,14 @@ public class ScriptDetailResolver implements GalleryDetailResolver {
             if (url == null || !url.startsWith("http")) {
                 continue;
             }
+            String safeUrl = url.replace("http://", "https://");
+            String normalizedType = "video".equalsIgnoreCase(type) ? "video" : "image";
+            String displayUrl = "image".equals(normalizedType) && imageProxy.supports(safeUrl)
+                    ? imageProxy.toDisplayUrl(safeUrl) : null;
             items.add(GalleryDetailVO.MediaItem.builder()
-                    .type("video".equalsIgnoreCase(type) ? "video" : "image")
-                    .url(url.replace("http://", "https://"))
+                    .type(normalizedType)
+                    .url(safeUrl)
+                    .displayUrl(displayUrl)
                     .build());
         }
         if (items.isEmpty()) {
@@ -100,8 +108,32 @@ public class ScriptDetailResolver implements GalleryDetailResolver {
                 .title(title == null || title.isBlank() ? GalleryHtmlParser.fallbackTitle(uri) : title)
                 .cover(asString(result.get("cover")))
                 .total(items.size())
+                .bookmarkCount(asLong(result.get("bookmarkCount")))
+                .viewCount(asLong(result.get("viewCount")))
+                .sourceUrl(asHttpUrl(result.get("sourceUrl")))
                 .items(items)
                 .build();
+    }
+
+    private Long asLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        String s = asString(value);
+        if (s == null || s.isBlank()) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(s.trim());
+            return parsed < 0 ? null : parsed;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private String asHttpUrl(Object value) {
+        String s = asString(value);
+        return s != null && s.startsWith("http") ? s : null;
     }
 
     private String asString(Object value) {

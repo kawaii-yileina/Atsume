@@ -8,29 +8,29 @@ import java.util.concurrent.TimeUnit;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.SearchProperties;
+import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.datasource.SourceOption;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.WebSearchDataSource;
-import com.elaina.search.datasource.PostDataSource;
-import com.elaina.search.datasource.UserDataSource;
+import com.elaina.search.datasource.community.PostDataSource;
+import com.elaina.search.datasource.community.UserDataSource;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.model.dto.post.PostQueryRequest;
 import com.elaina.search.model.dto.search.SearchRequest;
 import com.elaina.search.model.dto.user.UserQueryRequest;
-import com.elaina.search.model.entity.Picture;
+import com.elaina.search.model.entity.content.Picture;
 import com.elaina.search.model.enums.SearchTypeEnum;
-import com.elaina.search.model.vo.PostVO;
-import com.elaina.search.model.vo.SearchQualityVO;
-import com.elaina.search.model.vo.SearchVO;
-import com.elaina.search.model.vo.SourceHealthVO;
-import com.elaina.search.model.vo.UserVO;
-import com.elaina.search.quality.SourceHealthService;
-import com.elaina.search.service.PostService;
-import com.elaina.search.service.UserService;
+import com.elaina.search.model.vo.content.PostVO;
+import com.elaina.search.model.vo.search.SearchQualityVO;
+import com.elaina.search.model.vo.search.SearchVO;
+import com.elaina.search.model.vo.search.SourceHealthVO;
+import com.elaina.search.model.vo.user.UserVO;
+import com.elaina.search.quality.health.SourceHealthService;
+import com.elaina.search.service.content.PostService;
+import com.elaina.search.service.user.UserService;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -38,14 +38,14 @@ import org.springframework.stereotype.Component;
 
 /**
  * 搜索门面（门面模式）：前端唯一搜索入口
- * <p>职责边界（SRP）：只做"并发编排 + 异常降级 + 结果聚合"，不包含任何数据源查询细节。</p>
+ * 职责边界（SRP）：只做"并发编排 + 异常降级 + 结果聚合"，不包含任何数据源查询细节。
  *
- * <p>性能设计（编码要求 §3）：四类数据源 CompletableFuture 并发查询，聚合 RT ≈ 最慢单源；
+ * 性能设计（编码要求 §3）：四类数据源 CompletableFuture 并发查询，聚合 RT ≈ 最慢单源；
  * 查询任务跑 searchQueryExecutor，爬虫类数据源内部自带 crawlExecutor 隔离，双池互不拖垮。
- * 单源超时/异常 → 该源降级为空集合，其余源结果正常返回（高可用 §2.1 失败隔离）。</p>
+ * 单源超时/异常 → 该源降级为空集合，其余源结果正常返回（高可用 §2.1 失败隔离）。
  *
- * <p>质量处理（A4.2）：聚合完成后统一交给 SearchResultProcessor 做去重与死链过滤，
- * 并把过滤数量与降级来源放进 SearchQualityVO 返回给前端。</p>
+ * 质量处理（A4.2）：聚合完成后统一交给 SearchResultProcessor 做去重与死链过滤，
+ * 并把过滤数量与降级来源放进 SearchQualityVO 返回给前端。
  *
  * @author elaina
  */
@@ -120,7 +120,8 @@ public class SearchFacade {
         // ---- 任务一：网页结果（多引擎，内部分散在 crawl 池）----
         CompletableFuture<IPage<WebResult>> webTask =
                 CompletableFuture.supplyAsync(
-                        () -> webSearchDataSource.doSearch(searchText, 1, searchProperties.getWebResultSize()),
+                        () -> webSearchDataSource.doSearch(searchText, 1,
+                                searchProperties.getWebResultSize(), context),
                         searchQueryExecutor);
 
         // ---- 任务二：帖子（走 ES，查询池）----
@@ -180,7 +181,7 @@ public class SearchFacade {
 
     /**
      * 分类搜索：注册器按类型分发（无 if-else/instanceof，OCP 关键路径）
-     * <p>新增数据源后本方法与 searchAll 无需任何修改即可支持新类型。</p>
+ * 新增数据源后本方法与 searchAll 无需任何修改即可支持新类型。
      */
     public SearchVO searchByType(SearchRequest searchRequest) {
         return searchByType(searchRequest, SearchContext.anonymous());
@@ -200,7 +201,7 @@ public class SearchFacade {
         IPage<?> page;
         try {
             page = dataSource.doSearch(searchText, searchRequest.getCurrent(), pageSize, context,
-                    searchRequest.getSources());
+                    searchRequest.getSources(), searchRequest.getFilters());
         } catch (RuntimeException e) {
             // 单源异常只让本页为空，不让整个分类页 500
             log.warn("type search source failed, type={}, reason={}", type, e.getClass().getSimpleName());
@@ -242,7 +243,7 @@ public class SearchFacade {
 
     /**
      * 等待单源结果：超时/异常一律降级为空页并告警，绝不向外抛出
-     * <p>超时后 cancel 未完成任务，防止线程池任务泄漏。</p>
+ * 超时后 cancel 未完成任务，防止线程池任务泄漏。
      */
     private <T> IPage<T> waitWithFallback(CompletableFuture<? extends IPage<T>> task,
                                           String source, long timeoutMillis) {

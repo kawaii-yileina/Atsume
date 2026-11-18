@@ -14,9 +14,9 @@ import org.springframework.data.elasticsearch.core.mapping.SimpleElasticsearchMa
 
 /**
  * BUG-01 回归：LocalDateTime 必须用无偏移量 pattern 序列化。
- * <p>原实现使用 {@code DateFormat.date_time}（要求 OffsetSeconds），写入 ES 时抛
+ * 原实现使用 {@code DateFormat.date_time}（要求 OffsetSeconds），写入 ES 时抛
  * UnsupportedTemporalTypeException 并被吞掉，导致索引恒为空。同时锁定索引 mapping
- * 与 DTO 注解一致（BUG-12）。</p>
+ * 与 DTO 注解一致（BUG-12）。
  *
  * @author elaina
  */

@@ -1,4 +1,6 @@
 package com.elaina.search.ai;
+import com.elaina.search.ai.agent.AgentResultCache;
+import com.elaina.search.ai.tools.SearchTools;
 
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -7,12 +9,12 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.model.dto.post.PostQueryRequest;
-import com.elaina.search.model.entity.Post;
-import com.elaina.search.model.vo.PostVO;
-import com.elaina.search.script.ScriptRegistry;
-import com.elaina.search.service.PostService;
-import com.elaina.search.service.TasteProfileService;
-import com.elaina.search.service.UserService;
+import com.elaina.search.model.entity.content.Post;
+import com.elaina.search.model.vo.content.PostVO;
+import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.service.content.PostService;
+import com.elaina.search.service.personal.TasteProfileService;
+import com.elaina.search.service.user.UserService;
 
 
 import org.junit.jupiter.api.AfterEach;

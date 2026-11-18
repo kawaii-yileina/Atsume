@@ -1,0 +1,130 @@
+package com.elaina.search.service.impl.personal;
+
+import java.util.Objects;
+import java.util.Set;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.elaina.search.common.ErrorCode;
+import com.elaina.search.exception.ThrowUtils;
+import com.elaina.search.mapper.personal.WatchProgressMapper;
+import com.elaina.search.model.dto.personal.WatchProgressSaveRequest;
+import com.elaina.search.model.entity.personal.WatchProgress;
+import com.elaina.search.model.vo.work.WatchProgressVO;
+import com.elaina.search.service.personal.WatchProgressService;
+
+import cn.hutool.core.util.StrUtil;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 观看进度实现：按 (用户, 类型, 作品) 幂等覆盖，章节类只记录单元
+ *
+ * @author elaina
+ */
+@Service
+@Slf4j
+@RequiredArgsConstructor
+public class WatchProgressServiceImpl implements WatchProgressService {
+
+    /**
+     * 允许记录进度的连续内容类型
+     */
+    private static final Set<String> ALLOWED_TYPES = Set.of("novel", "comic", "anime", "drama");
+
+    private static final int MAX_TITLE = 255;
+
+    private static final int MAX_URL = 1024;
+
+    private final WatchProgressMapper watchProgressMapper;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void save(long userId, WatchProgressSaveRequest request) {
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        String type = StrUtil.trimToEmpty(request.getContentType());
+        String key = StrUtil.trimToEmpty(request.getContentKey());
+        ThrowUtils.throwIf(!ALLOWED_TYPES.contains(type), ErrorCode.PARAMS_ERROR, "不支持记录该类型进度");
+        ThrowUtils.throwIf(key.isEmpty() || key.length() > MAX_URL, ErrorCode.PARAMS_ERROR, "作品标识不合法");
+        ThrowUtils.throwIf(StrUtil.isBlank(request.getTitle()), ErrorCode.PARAMS_ERROR, "作品标题不能为空");
+
+        WatchProgress row = watchProgressMapper.selectOneByKey(userId, type, key);
+        boolean creating = row == null;
+        if (creating) {
+            row = new WatchProgress();
+            row.setUserId(userId);
+            row.setContentType(type);
+            row.setContentKey(key);
+        }
+        row.setTitle(StrUtil.maxLength(request.getTitle().trim(), MAX_TITLE));
+        row.setCoverUrl(StrUtil.maxLength(StrUtil.trimToEmpty(request.getCoverUrl()), MAX_URL));
+        row.setDetailUrl(StrUtil.maxLength(StrUtil.trimToEmpty(request.getDetailUrl()), MAX_URL));
+        row.setSourceName(StrUtil.maxLength(StrUtil.trimToEmpty(request.getSourceName()), 64));
+        if (request.getUnitIndex() != null) {
+            row.setUnitIndex(Math.max(request.getUnitIndex(), 0));
+        }
+        row.setUnitTitle(StrUtil.maxLength(StrUtil.trimToEmpty(request.getUnitTitle()), MAX_TITLE));
+        row.setUnitUrl(StrUtil.maxLength(StrUtil.trimToEmpty(request.getUnitUrl()), MAX_URL));
+        int position = Math.max(request.getPositionSeconds() == null ? 0 : request.getPositionSeconds(), 0);
+        int duration = Math.max(request.getDurationSeconds() == null ? 0 : request.getDurationSeconds(), 0);
+        row.setPositionSeconds(position);
+        row.setDurationSeconds(duration);
+        if (creating) {
+            watchProgressMapper.insert(row);
+        } else {
+            watchProgressMapper.updateById(row);
+        }
+    }
+
+    @Override
+    public WatchProgressVO get(long userId, String contentType, String contentKey) {
+        if (StrUtil.isBlank(contentType) || StrUtil.isBlank(contentKey)) {
+            return null;
+        }
+        return toVo(watchProgressMapper.selectOneByKey(userId, contentType.trim(), contentKey.trim()));
+    }
+
+    @Override
+    public IPage<WatchProgressVO> page(long userId, long current, long pageSize) {
+        IPage<WatchProgress> page = watchProgressMapper.selectPage(
+                new Page<>(Math.max(current, 1), Math.min(pageSize, 50)),
+                new LambdaQueryWrapper<WatchProgress>()
+                        .eq(WatchProgress::getUserId, userId)
+                        .orderByDesc(WatchProgress::getUpdateTime)
+                        .orderByDesc(WatchProgress::getId));
+        return page.convert(this::toVo);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean delete(long id, long userId) {
+        WatchProgress row = watchProgressMapper.selectById(id);
+        ThrowUtils.throwIf(row == null || !Objects.equals(row.getUserId(), userId),
+                ErrorCode.NO_AUTH_ERROR, "只能删除自己的观看记录");
+        return watchProgressMapper.deleteById(id) > 0;
+    }
+
+    private WatchProgressVO toVo(WatchProgress row) {
+        if (row == null) {
+            return null;
+        }
+        return WatchProgressVO.builder()
+                .id(row.getId())
+                .contentType(row.getContentType())
+                .contentKey(row.getContentKey())
+                .title(row.getTitle())
+                .coverUrl(row.getCoverUrl())
+                .detailUrl(row.getDetailUrl())
+                .sourceName(row.getSourceName())
+                .unitIndex(row.getUnitIndex())
+                .unitTitle(row.getUnitTitle())
+                .unitUrl(row.getUnitUrl())
+                .positionSeconds(row.getPositionSeconds())
+                .durationSeconds(row.getDurationSeconds())
+                .updateTime(row.getUpdateTime())
+                .build();
+    }
+}

@@ -1,13 +1,14 @@
 package com.elaina.search.quality;
+import com.elaina.search.quality.health.SourceHealthService;
 
 import java.util.List;
 
-import com.elaina.search.config.SearchProperties;
+import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.model.context.SearchContext;
-import com.elaina.search.model.vo.SourceHealthVO;
-import com.elaina.search.script.ScriptDefinition;
-import com.elaina.search.script.ScriptMeta;
-import com.elaina.search.script.ScriptRegistry;
+import com.elaina.search.model.vo.search.SourceHealthVO;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.model.ScriptMeta;
+import com.elaina.search.script.model.ScriptRegistry;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

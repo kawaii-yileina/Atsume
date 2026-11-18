@@ -3,9 +3,9 @@ package com.elaina.search.github;
 import java.time.Duration;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.GithubProperties;
+import com.elaina.search.config.app.GithubProperties;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.model.vo.GitHubUserInfo;
+import com.elaina.search.model.vo.user.GitHubUserInfo;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.extern.slf4j.Slf4j;

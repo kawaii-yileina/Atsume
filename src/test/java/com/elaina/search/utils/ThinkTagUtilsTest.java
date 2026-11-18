@@ -1,4 +1,5 @@
 package com.elaina.search.utils;
+import com.elaina.search.utils.security.ThinkTagUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

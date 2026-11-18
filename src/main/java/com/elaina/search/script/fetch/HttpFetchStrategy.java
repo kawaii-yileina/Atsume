@@ -1,4 +1,5 @@
 package com.elaina.search.script.fetch;
+import com.elaina.search.model.entity.user.User;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -15,20 +16,22 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.FetchProperties;
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.search.FetchProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
-import com.elaina.search.utils.SsrfUtils;
+import com.elaina.search.service.egress.EgressAllowlistService;
+import com.elaina.search.utils.http.SsrfUtils;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * HTTP 抓取策略（A4.1 §9.1 / §9.3 L2）
- * <p>安全：默认仅允许脚本白名单域名；allow-any-domain 时允许任意公网站点，但 SSRF 始终拦截内网；
- * 不跟随重定向；体积/超时限制；Content-Type 白名单（拒绝二进制）。</p>
+ * 安全：默认仅允许脚本白名单域名；allow-any-domain 时允许任意公网站点，但 SSRF 始终拦截内网；
+ * 不跟随重定向；体积/超时限制；Content-Type 白名单（拒绝二进制）。
  *
  * @author elaina
  */
@@ -54,9 +57,18 @@ public class HttpFetchStrategy implements FetchStrategy {
 
     private final Set<String> allowedHosts;
 
+    private final EgressAllowlistService egressAllowlist;
+
     public HttpFetchStrategy(ScriptProperties scriptProperties, FetchProperties fetchProperties) {
+        this(scriptProperties, fetchProperties, null);
+    }
+
+    @Autowired
+    public HttpFetchStrategy(ScriptProperties scriptProperties, FetchProperties fetchProperties,
+                             EgressAllowlistService egressAllowlist) {
         this.scriptProperties = scriptProperties;
         this.fetchProperties = fetchProperties;
+        this.egressAllowlist = egressAllowlist;
         this.allowedHosts = scriptProperties.getAllowedHosts().stream()
                 .map(host -> host.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
@@ -100,7 +112,10 @@ public class HttpFetchStrategy implements FetchStrategy {
         ThrowUtils.throwIf(host == null, ErrorCode.PARAMS_ERROR, "URL 缺少主机");
         // 域名管控：默认白名单，开启全域抓取后允许任意公网
         if (!fetchProperties.isAllowAnyDomain()) {
-            ThrowUtils.throwIf(!allowedHosts.contains(host.toLowerCase(Locale.ROOT)),
+            String normalizedHost = host.toLowerCase(Locale.ROOT);
+            boolean allowed = allowedHosts.contains(normalizedHost)
+                    || (egressAllowlist != null && egressAllowlist.isAllowed(normalizedHost));
+            ThrowUtils.throwIf(!allowed,
                     ErrorCode.FORBIDDEN_ERROR, "域名不在抓取白名单: " + host);
         }
         // SSRF 防护：解析后必须为公网

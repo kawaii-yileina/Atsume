@@ -1,4 +1,6 @@
 package com.elaina.search.script.doctor;
+import com.elaina.search.script.doctor.review.ReviewVerdict;
+import com.elaina.search.script.doctor.review.ReviewVerdictParser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

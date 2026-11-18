@@ -1,10 +1,13 @@
 package com.elaina.search.quality;
+import com.elaina.search.quality.health.DeadLinkChecker;
+import com.elaina.search.quality.health.QualityStats;
+import com.elaina.search.quality.sanitize.SearchResultSanitizer;
 
 import java.util.List;
 import java.util.concurrent.Executors;
 
-import com.elaina.search.config.CrawlerProperties;
-import com.elaina.search.config.QualityProperties;
+import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.config.search.QualityProperties;
 import com.elaina.search.manager.SearchResultProcessor;
 
 import org.junit.jupiter.api.DisplayName;

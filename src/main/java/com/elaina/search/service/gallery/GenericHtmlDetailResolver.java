@@ -4,7 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import com.elaina.search.model.context.SearchContext;
-import com.elaina.search.model.vo.GalleryDetailVO;
+import com.elaina.search.model.vo.content.GalleryDetailVO;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.Order;

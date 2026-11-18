@@ -1,17 +1,32 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 // 全局报头（PLATE）：纸面吸顶 + 底部重线，宋体字标，等宽导航
 // 搜索态内嵌一条"划线式"检索框（非胶囊），与图录气质一致
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { GithubOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons-vue'
+import {
+  ApiOutlined,
+  AuditOutlined,
+  CodeOutlined,
+  CompassOutlined,
+  DashboardOutlined,
+  EditOutlined,
+  GithubOutlined,
+  RobotOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  UserOutlined,
+} from '@ant-design/icons-vue'
 import { useAuthStore } from '../stores/auth'
-import { pushSearchState } from '../composables/useSearchState'
+import { useAuthDialogStore } from '../stores/authDialog'
+import { parseSearchState, pushSearchState } from '../composables/useSearchState'
 import { getUnreadCount } from '../api/subscription'
+import MessageBell from '../components/message/MessageBell.vue'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const authDialog = useAuthDialogStore()
 
 /** 订阅未读数（个人中心菜单红点，A2.4） */
 const subUnread = ref(0)
@@ -62,7 +77,15 @@ onUnmounted(() => {
 function onNavSearch() {
   const keyword = navKeywordInput.value.trim()
   if (!keyword) return
-  pushSearchState((path) => router.replace(path), { keyword, type: '', page: 1, sources: [], title: '' })
+  const current = isResultPage.value ? parseSearchState(route.query) : null
+  pushSearchState((path) => router.replace(path), {
+    keyword,
+    type: current?.type ?? '',
+    page: 1,
+    sources: current?.sources ?? [],
+    title: current?.title ?? '',
+    filters: current?.filters ?? {},
+  })
 }
 
 async function onLogout() {
@@ -76,7 +99,7 @@ async function onLogout() {
   <header class="nx-masthead">
     <div class="nx-masthead-inner">
       <router-link to="/" class="nx-brand">
-        <span class="nx-brand-mark">N</span>
+        <img class="nx-brand-mark" src="/logo.svg" width="36" height="36" alt="" />
         <span class="nx-brand-text">NexusSearch</span>
         <span class="nx-brand-tag nx-num">CATALOG</span>
       </router-link>
@@ -96,17 +119,42 @@ async function onLogout() {
 
       <nav class="nx-masthead-nav">
         <template v-if="auth.loginUser">
-          <router-link :to="`/agent`" class="nx-nav-link">AI 助手</router-link>
-          <router-link :to="`/discover`" class="nx-nav-link">发掘</router-link>
-          <router-link :to="`/studio`" class="nx-nav-link">脚本工坊</router-link>
-          <router-link :to="`/post/write`" class="nx-nav-link">发帖</router-link>
-          <router-link v-if="auth.isAdmin()" to="/admin/script" class="nx-nav-link">脚本审核</router-link>
-          <router-link v-if="auth.isAdmin()" to="/admin/llm" class="nx-nav-link">模型配置</router-link>
-          <router-link v-if="auth.isAdmin()" to="/admin/audit" class="nx-nav-link">审核台</router-link>
-          <router-link v-if="auth.isAdmin()" to="/admin/post" class="nx-nav-link">后台</router-link>
+          <router-link :to="`/agent`" class="nx-nav-link">
+            <span class="nx-nav-glyph"><robot-outlined /></span>
+            <span class="nx-nav-label">AI 助手</span>
+          </router-link>
+          <router-link :to="`/discover`" class="nx-nav-link">
+            <span class="nx-nav-glyph"><compass-outlined /></span>
+            <span class="nx-nav-label">发掘</span>
+          </router-link>
+          <router-link :to="`/studio`" class="nx-nav-link">
+            <span class="nx-nav-glyph"><code-outlined /></span>
+            <span class="nx-nav-label">脚本工坊</span>
+          </router-link>
+          <router-link :to="`/post/write`" class="nx-nav-link">
+            <span class="nx-nav-glyph"><edit-outlined /></span>
+            <span class="nx-nav-label">发帖</span>
+          </router-link>
+          <router-link v-if="auth.isAdmin()" to="/admin/script" class="nx-nav-link">
+            <span class="nx-nav-glyph"><safety-certificate-outlined /></span>
+            <span class="nx-nav-label">脚本审核</span>
+          </router-link>
+          <router-link v-if="auth.isAdmin()" to="/admin/llm" class="nx-nav-link">
+            <span class="nx-nav-glyph"><api-outlined /></span>
+            <span class="nx-nav-label">模型配置</span>
+          </router-link>
+          <router-link v-if="auth.isAdmin()" to="/admin/audit" class="nx-nav-link">
+            <span class="nx-nav-glyph"><audit-outlined /></span>
+            <span class="nx-nav-label">审核台</span>
+          </router-link>
+          <router-link v-if="auth.isAdmin()" to="/admin/post" class="nx-nav-link">
+            <span class="nx-nav-glyph"><dashboard-outlined /></span>
+            <span class="nx-nav-label">后台</span>
+          </router-link>
+          <message-bell />
           <a-dropdown>
             <span class="nx-user-chip">
-              <a-avatar :size="24" shape="square" :src="auth.loginUser.userAvatar">
+              <a-avatar :size="36" shape="circle" :src="auth.loginUser.userAvatar">
                 <template #icon><user-outlined /></template>
               </a-avatar>
               {{ auth.loginUser.userName || auth.loginUser.userAccount }}
@@ -115,6 +163,9 @@ async function onLogout() {
               <a-menu>
                 <a-menu-item key="agent">
                   <router-link to="/agent">AI 助手</router-link>
+                </a-menu-item>
+                <a-menu-item key="profile">
+                  <router-link :to="`/user/${auth.loginUser.id}`">个人主页</router-link>
                 </a-menu-item>
                 <a-menu-item key="my">
                   <router-link to="/my" class="nx-my-link">
@@ -128,10 +179,10 @@ async function onLogout() {
           </a-dropdown>
         </template>
         <template v-else>
-          <router-link to="/login" class="nx-nav-link">
+          <button type="button" class="nx-nav-link nx-auth-trigger" @click="authDialog.showLogin()">
             <github-outlined /> 登录
-          </router-link>
-          <router-link to="/register" class="nx-register-btn">注册</router-link>
+          </button>
+          <button type="button" class="nx-register-btn" @click="authDialog.showRegister()">注册</button>
         </template>
       </nav>
     </div>
@@ -163,17 +214,12 @@ async function onLogout() {
   flex-shrink: 0;
 }
 .nx-brand-mark {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  background: var(--nx-seal);
-  color: var(--nx-text-inverse);
-  font-family: var(--nx-font-display);
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 1;
-  border-radius: var(--nx-radius-xs);
+  display: block;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  object-fit: contain;
 }
 .nx-brand-text {
   font-family: var(--nx-font-display);
@@ -228,33 +274,55 @@ async function onLogout() {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 4px;
 }
 .nx-nav-link {
-  position: relative;
-  font-size: 13px;
-  color: var(--nx-ink-2);
+  display: flex;
+  width: 56px;
+  height: 54px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #61666d;
   text-decoration: none;
-  letter-spacing: 0.02em;
-  transition: color 120ms ease;
+  transition: color 160ms ease;
 }
-.nx-nav-link::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -5px;
-  height: 1px;
-  background: var(--nx-seal);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 220ms var(--nx-ease);
+.nx-nav-glyph {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+  line-height: 1;
+  transition: color 160ms ease;
 }
-.nx-nav-link:hover {
-  color: var(--nx-seal);
+.nx-nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.nx-nav-link:hover::after {
-  transform: scaleX(1);
+.nx-nav-link:hover,
+.nx-nav-link.router-link-active {
+  color: #00aeec;
+}
+.nx-nav-link:hover .nx-nav-glyph {
+  animation: nx-nav-jump 420ms var(--nx-ease);
+}
+@keyframes nx-nav-jump {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  38% {
+    transform: translateY(-4px);
+  }
+  68% {
+    transform: translateY(1px);
+  }
 }
 .nx-user-chip {
   display: flex;
@@ -264,13 +332,22 @@ async function onLogout() {
   font-size: 13px;
   cursor: pointer;
 }
+.nx-nav-link.nx-auth-trigger {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--nx-font);
+}
 .nx-register-btn {
+  padding: 6px 16px;
+  border: 0;
+  border-radius: var(--nx-radius-sm);
   background: var(--nx-seal);
   color: var(--nx-text-inverse);
-  padding: 6px 16px;
+  cursor: pointer;
+  font-family: var(--nx-font);
   font-size: 13px;
   text-decoration: none;
-  border-radius: var(--nx-radius-sm);
   transition: background 120ms ease, transform 160ms var(--nx-ease), box-shadow 160ms var(--nx-ease);
 }
 .nx-register-btn:hover {
@@ -288,3 +365,4 @@ async function onLogout() {
   }
 }
 </style>
+

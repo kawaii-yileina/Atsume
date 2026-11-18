@@ -1,6 +1,7 @@
 package com.elaina.search.script;
+import com.elaina.search.script.engine.ScriptEgressGuard;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

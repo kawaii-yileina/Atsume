@@ -1,4 +1,7 @@
 package com.elaina.search.quality;
+import com.elaina.search.quality.health.DeadLinkChecker;
+import com.elaina.search.quality.health.QualityStats;
+import com.elaina.search.quality.sanitize.WebResultSanitizer;
 
 import java.util.List;
 import java.util.Set;

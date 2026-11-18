@@ -39,7 +39,7 @@ docker compose up -d --build
 前置：JDK 17、Maven 3.9、Node 20、MySQL 8、Elasticsearch 8.11（需安装 [ik 分词器](https://github.com/infinilabs/analysis-ik/releases) 8.11.4）。
 
 ```bash
-# 1. 初始化数据库与索引（全新库执行全部脚本；已有库按 a1→a5 顺序补增量）
+# 1. 初始化数据库与索引（全新库执行全部脚本；已有库按 a1→a9 顺序补增量）
 mysql -uroot -p < sql/create_table.sql
 mysql -uroot -p nexus_search < sql/a1_agent_favorite.sql
 mysql -uroot -p nexus_search < sql/a2_subscription.sql
@@ -48,6 +48,10 @@ mysql -uroot -p nexus_search < sql/a3_taste_profile.sql
 mysql -uroot -p nexus_search < sql/a4_llm_config.sql
 mysql -uroot -p nexus_search < sql/a4_script_studio.sql
 mysql -uroot -p nexus_search < sql/a5_search_history.sql
+mysql -uroot -p nexus_search < sql/a6_cloud_schema_parity.sql
+mysql -uroot -p nexus_search < sql/a7_post_rich_text.sql
+mysql -uroot -p nexus_search < sql/a8_cloud_column_parity.sql
+mysql -uroot -p nexus_search < sql/a9_llm_reranker.sql
 # 在 ES 中执行 sql/post_index.es 里的语句（或用 Kibana Dev Tools 粘贴执行）
 
 # 2. 启动后端（默认 active=local，读取环境变量或编辑 application-local.yml）

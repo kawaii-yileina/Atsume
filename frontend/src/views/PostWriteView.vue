@@ -4,7 +4,9 @@ import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { addPost, getPostById, updatePost } from '../api/post'
+import RichTextEditor from '../components/editor/RichTextEditor.vue'
 import { useAuthStore } from '../stores/auth'
+import { sanitizePostHtml } from '../utils/postContent'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,9 +26,15 @@ if (Number.isFinite(editId) && editId > 0) {
   getPostById(editId).then((post) => {
     form.id = post.id
     form.title = post.title
-    form.content = post.content
+    form.content = sanitizePostHtml(post.content)
     form.tags = post.tags?.join(', ') ?? ''
   })
+}
+
+function hasContent(html: string) {
+  const container = document.createElement('div')
+  container.innerHTML = html
+  return Boolean(container.textContent?.trim() || container.querySelector('img, video, audio'))
 }
 
 async function onSubmit() {
@@ -35,7 +43,7 @@ async function onSubmit() {
     router.push('/login')
     return
   }
-  if (!form.title.trim() || !form.content.trim()) {
+  if (!form.title.trim() || !hasContent(form.content)) {
     message.warning('标题和内容不能为空')
     return
   }
@@ -71,13 +79,8 @@ async function onSubmit() {
             show-count
           />
         </a-form-item>
-        <a-form-item label="内容（支持 Markdown）">
-          <a-textarea
-            v-model:value="form.content"
-            placeholder="正文，最长 8192 字"
-            :rows="14"
-            :maxlength="8192"
-          />
+        <a-form-item label="正文">
+          <RichTextEditor v-model="form.content" />
         </a-form-item>
         <a-form-item label="标签（逗号分隔，最多 5 个）">
           <a-input v-model:value="form.tags" placeholder="如：Spring Boot, Elasticsearch" />

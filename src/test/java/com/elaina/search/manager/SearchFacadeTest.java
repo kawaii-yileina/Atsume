@@ -1,19 +1,25 @@
 package com.elaina.search.manager;
+import com.elaina.search.datasource.TypedDataSource;
+import com.elaina.search.datasource.web.WebResult;
+import com.elaina.search.exception.BusinessException;
+import com.elaina.search.quality.SearchResultSanitizerRegistry;
+import com.elaina.search.service.content.PostService;
+import com.elaina.search.service.user.UserService;
 
 import java.util.List;
 import java.util.concurrent.Executors;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.elaina.search.config.SearchProperties;
+import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
-import com.elaina.search.datasource.PostDataSource;
-import com.elaina.search.datasource.UserDataSource;
+import com.elaina.search.datasource.community.PostDataSource;
+import com.elaina.search.datasource.community.UserDataSource;
 import com.elaina.search.datasource.web.WebSearchDataSource;
 import com.elaina.search.model.dto.search.SearchRequest;
-import com.elaina.search.model.vo.SearchVO;
+import com.elaina.search.model.vo.search.SearchVO;
 import com.elaina.search.quality.SearchResultSanitizerRegistry;
-import com.elaina.search.quality.SourceHealthService;
-import com.elaina.search.script.ScriptRegistry;
+import com.elaina.search.quality.health.SourceHealthService;
+import com.elaina.search.script.model.ScriptRegistry;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,9 +50,9 @@ class SearchFacadeTest {
 
     private WebSearchDataSource webSearchDataSource;
 
-    private com.elaina.search.service.PostService postService;
+    private com.elaina.search.service.content.PostService postService;
 
-    private com.elaina.search.service.UserService userService;
+    private com.elaina.search.service.user.UserService userService;
 
     private SearchFacade searchFacade;
 
@@ -56,8 +62,8 @@ class SearchFacadeTest {
         postDataSource = mock(PostDataSource.class);
         userDataSource = mock(UserDataSource.class);
         webSearchDataSource = mock(WebSearchDataSource.class);
-        postService = mock(com.elaina.search.service.PostService.class);
-        userService = mock(com.elaina.search.service.UserService.class);
+        postService = mock(com.elaina.search.service.content.PostService.class);
+        userService = mock(com.elaina.search.service.user.UserService.class);
 
         SearchProperties searchProperties = new SearchProperties();
         // 清洗器注册表为空 = 不做任何过滤，测试聚焦聚合与降级逻辑

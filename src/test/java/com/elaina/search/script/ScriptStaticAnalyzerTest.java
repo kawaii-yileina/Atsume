@@ -1,8 +1,9 @@
 package com.elaina.search.script;
+import com.elaina.search.script.analyze.AstStaticAnalyzer;
 
 import java.util.List;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

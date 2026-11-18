@@ -6,7 +6,7 @@ import lombok.Getter;
 
 /**
  * 脚本修订版本状态（对应 §9.5 状态机）
- * <p>中间失败态保留该轮报告，便于 AI 下一轮修订引用具体错误；终态 APPLIED/REJECTED 由人工动作触发。</p>
+ * 中间失败态保留该轮报告，便于 AI 下一轮修订引用具体错误；终态 APPLIED/REJECTED 由人工动作触发。
  *
  * @author elaina
  */

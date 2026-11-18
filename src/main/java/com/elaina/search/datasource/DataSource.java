@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.model.context.SearchContext;
+import com.elaina.search.model.dto.search.SearchFilters;
 
 /**
  * 数据源统一接口（适配器模式的目标接口）
@@ -30,8 +31,8 @@ public interface DataSource<T> {
 
     /**
      * 执行搜索（带用户上下文，A4.1 §9.9）
-     * <p>默认实现忽略上下文并委托三参方法；需要按用户可见性过滤的数据源（脚本源）覆写本方法。
-     * 上下文显式传递，便于并发任务间安全流转。</p>
+ * 默认实现忽略上下文并委托三参方法；需要按用户可见性过滤的数据源（脚本源）覆写本方法。
+ * 上下文显式传递，便于并发任务间安全流转。
      *
      * @param context 当前用户上下文（匿名/登录/管理员）
      */
@@ -41,13 +42,21 @@ public interface DataSource<T> {
 
     /**
      * 执行搜索（带用户上下文 + 数据源筛选）
-     * <p>默认实现忽略来源筛选并委托四参方法；仅脚本源按脚本名筛选（源很多时按源收敛结果）。</p>
+ * 默认实现忽略来源筛选并委托四参方法；仅脚本源按脚本名筛选（源很多时按源收敛结果）。
      *
      * @param sources 选中的来源标识（脚本名）；null/空表示不筛选
      */
     default IPage<T> doSearch(String searchText, long pageNum, long pageSize, SearchContext context,
                               List<String> sources) {
         return doSearch(searchText, pageNum, pageSize, context);
+    }
+
+    /**
+     * 执行搜索，并携带脚本源统一筛选条件。
+     */
+    default IPage<T> doSearch(String searchText, long pageNum, long pageSize, SearchContext context,
+                              List<String> sources, SearchFilters filters) {
+        return doSearch(searchText, pageNum, pageSize, context, sources);
     }
 
     /**

@@ -1,4 +1,5 @@
 package com.elaina.search.datasource.web;
+import com.elaina.search.datasource.DataSourceRegistry;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 搜索引擎注册器（注册器模式）
- * <p>与 DataSourceRegistry 同思路：注入 List&lt;WebEngineStrategy&gt; 自动发现全部引擎策略，
- * 新增引擎（如后续的官方 API 策略）零修改接入本类与 WebSearchDataSource。</p>
+ * 与 DataSourceRegistry 同思路：注入 List&lt;WebEngineStrategy&gt; 自动发现全部引擎策略，
+ * 新增引擎（如后续的官方 API 策略）零修改接入本类与 WebSearchDataSource。
  *
  * @author elaina
  */

@@ -1,4 +1,5 @@
 package com.elaina.search.script.image;
+import com.elaina.search.model.entity.user.User;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -10,14 +11,21 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
-import com.elaina.search.service.ScriptCredentialService;
-import com.elaina.search.utils.SsrfUtils;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.service.egress.EgressAllowlistService;
+import com.elaina.search.service.script.ScriptCredentialService;
+import com.elaina.search.utils.http.SsrfUtils;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -25,8 +33,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 凭据感知图片代理（A4.1 §9.8）：按"看图人"自己的凭据注入 Cookie/Referer
- * <p>安全：主机白名单（杜绝开放代理）+ SSRF 解析后私网拦截 + 不跟随重定向 + 体积上限；
- * 携带凭据的响应 Cache-Control: private。</p>
+ * 安全：主机白名单（杜绝开放代理）+ SSRF 解析后私网拦截 + 不跟随重定向 + 体积上限；
+ * 携带凭据的响应 Cache-Control: private。
  *
  * @author elaina
  */
@@ -44,11 +52,20 @@ public class CredentialAwareImageProxy implements ImageProxy {
 
     private final ScriptCredentialService credentialService;
 
+    private final ScriptRegistry scriptRegistry;
+
+    private final EgressAllowlistService egressAllowlist;
+
     private final HttpClient httpClient;
 
-    public CredentialAwareImageProxy(ScriptProperties properties, ScriptCredentialService credentialService) {
+    public CredentialAwareImageProxy(ScriptProperties properties,
+                                     ScriptCredentialService credentialService,
+                                     ScriptRegistry scriptRegistry,
+                                     EgressAllowlistService egressAllowlist) {
         this.properties = properties;
         this.credentialService = credentialService;
+        this.scriptRegistry = scriptRegistry;
+        this.egressAllowlist = egressAllowlist;
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
@@ -73,6 +90,19 @@ public class CredentialAwareImageProxy implements ImageProxy {
     }
 
     @Override
+    public boolean supports(String sourceUrl, List<String> imageProxyHosts) {
+        if (!properties.isImageProxyEnabled() || StrUtil.isBlank(sourceUrl)) {
+            return false;
+        }
+        try {
+            String host = URI.create(sourceUrl).getHost();
+            return host != null && parseImageProxyHosts(imageProxyHosts).containsKey(host.toLowerCase());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
     public String toDisplayUrl(String sourceUrl) {
         if (!supports(sourceUrl)) {
             return sourceUrl;
@@ -82,7 +112,46 @@ public class CredentialAwareImageProxy implements ImageProxy {
     }
 
     @Override
+    public String toDisplayUrl(String sourceUrl, List<String> imageProxyHosts) {
+        if (!supports(sourceUrl, imageProxyHosts)) {
+            return sourceUrl;
+        }
+        String host = URI.create(sourceUrl).getHost().toLowerCase();
+        String credentialHost = parseImageProxyHosts(imageProxyHosts).get(host);
+        String url = properties.getImageProxyUrlPrefix() + "/image/proxy?src="
+                + URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8);
+        if (StrUtil.isNotBlank(credentialHost) && !credentialHost.equals(host)) {
+            url += "&referer=" + URLEncoder.encode(credentialHost, StandardCharsets.UTF_8);
+        }
+        return url;
+    }
+
+    @Override
+    public String toDisplayUrl(String sourceUrl, String credentialHost) {
+        if (!properties.isImageProxyEnabled() || StrUtil.isBlank(sourceUrl)) {
+            return sourceUrl;
+        }
+        String url = properties.getImageProxyUrlPrefix() + "/image/proxy?src="
+                + URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8);
+        String imageHost;
+        try {
+            imageHost = URI.create(sourceUrl).getHost();
+        } catch (RuntimeException e) {
+            return sourceUrl;
+        }
+        if (StrUtil.isNotBlank(credentialHost) && !credentialHost.equalsIgnoreCase(imageHost)) {
+            url += "&referer=" + URLEncoder.encode(credentialHost, StandardCharsets.UTF_8);
+        }
+        return url;
+    }
+
+    @Override
     public ImageProxyResult fetch(String sourceUrl, Long viewerUserId) {
+        return fetch(sourceUrl, viewerUserId, null);
+    }
+
+    @Override
+    public ImageProxyResult fetch(String sourceUrl, Long viewerUserId, String requestedCredentialHost) {
         ThrowUtils.throwIf(!properties.isImageProxyEnabled(), ErrorCode.OPERATION_ERROR, "图片代理未启用");
         ThrowUtils.throwIf(StrUtil.isBlank(sourceUrl), ErrorCode.PARAMS_ERROR, "图片地址不能为空");
 
@@ -97,12 +166,16 @@ public class CredentialAwareImageProxy implements ImageProxy {
                 ErrorCode.PARAMS_ERROR, "仅支持 http/https 图片地址");
         String host = uri.getHost();
         ThrowUtils.throwIf(host == null, ErrorCode.PARAMS_ERROR, "图片地址缺少主机");
-        // SSRF 防护一：主机必须在脚本出网白名单内（杜绝开放代理）
-        ThrowUtils.throwIf(!properties.getAllowedHosts().contains(host), ErrorCode.FORBIDDEN_ERROR, "图片主机不在白名单");
+        // 出网范围：全局白名单、管理员实时白名单，或任一已装脚本声明的站点。
+        ThrowUtils.throwIf(!hostAllowed(host), ErrorCode.FORBIDDEN_ERROR, "图片主机不在白名单");
         // SSRF 防护二：解析后地址必须为公网
         ThrowUtils.throwIf(!SsrfUtils.isPublicAddress(host), ErrorCode.FORBIDDEN_ERROR, "图片主机地址非法");
 
-        String credentialHost = properties.getCredentialImageHosts().getOrDefault(host, host);
+        String credentialHost = StrUtil.isBlank(requestedCredentialHost)
+                ? properties.getCredentialImageHosts().getOrDefault(host, host)
+                : requestedCredentialHost.trim().toLowerCase(Locale.ROOT);
+        ThrowUtils.throwIf(!hostAllowed(credentialHost),
+                ErrorCode.FORBIDDEN_ERROR, "图片 Referer 主机不在白名单");
         String credential = viewerUserId == null ? null
                 : credentialService.getCredential(viewerUserId, credentialHost);
 
@@ -135,5 +208,57 @@ public class CredentialAwareImageProxy implements ImageProxy {
             Thread.currentThread().interrupt();
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "图片拉取被中断");
         }
+    }
+
+    private boolean hostAllowed(String host) {
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        String normalized = host.toLowerCase(Locale.ROOT);
+        if (properties.getAllowedHosts().stream()
+                .anyMatch(item -> normalized.equalsIgnoreCase(item))) {
+            return true;
+        }
+        if (egressAllowlist != null && egressAllowlist.isAllowed(normalized)) {
+            return true;
+        }
+        if (scriptRegistry == null) {
+            return false;
+        }
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
+            if (definition.meta() == null) {
+                continue;
+            }
+            List<String> hosts = definition.meta().getAllowedHosts();
+            if (hosts != null && hosts.stream().anyMatch(item -> normalized.equalsIgnoreCase(item))) {
+                return true;
+            }
+            if (parseImageProxyHosts(definition.meta().getImageProxyHosts()).containsKey(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<String, String> parseImageProxyHosts(List<String> entries) {
+        Map<String, String> hosts = new LinkedHashMap<>();
+        if (entries == null) {
+            return hosts;
+        }
+        for (String entry : entries) {
+            if (StrUtil.isBlank(entry)) {
+                continue;
+            }
+            String[] parts = entry.split("=", 2);
+            String imageHost = parts[0].trim().toLowerCase(Locale.ROOT);
+            if (imageHost.isEmpty()) {
+                continue;
+            }
+            String credentialHost = parts.length > 1 && StrUtil.isNotBlank(parts[1])
+                    ? parts[1].trim().toLowerCase(Locale.ROOT)
+                    : properties.getCredentialImageHosts().getOrDefault(imageHost, imageHost);
+            hosts.put(imageHost, credentialHost);
+        }
+        return hosts;
     }
 }

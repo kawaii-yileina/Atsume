@@ -1,18 +1,19 @@
 package com.elaina.search.service.impl;
+import com.elaina.search.service.impl.llm.LlmConfigServiceImpl;
 
 import java.math.BigDecimal;
 
 import com.elaina.search.ai.llm.LlmConfigChangedEvent;
 import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.ai.llm.ResolvedLlmConfig;
-import com.elaina.search.config.AiProperties;
-import com.elaina.search.config.LlmProperties;
-import com.elaina.search.config.LlmRoleConfig;
+import com.elaina.search.config.ai.AiProperties;
+import com.elaina.search.config.ai.LlmProperties;
+import com.elaina.search.config.ai.LlmRoleConfig;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.mapper.LlmConfigMapper;
+import com.elaina.search.mapper.ai.LlmConfigMapper;
 import com.elaina.search.model.dto.llm.LlmConfigUpdateRequest;
-import com.elaina.search.model.entity.LlmConfigEntity;
-import com.elaina.search.script.CredentialCipher;
+import com.elaina.search.model.entity.ai.LlmConfigEntity;
+import com.elaina.search.script.crypto.CredentialCipher;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

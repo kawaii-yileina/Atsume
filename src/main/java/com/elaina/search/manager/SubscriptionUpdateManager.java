@@ -7,15 +7,15 @@ import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.elaina.search.config.SubscriptionProperties;
+import com.elaina.search.config.app.SubscriptionProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.datasource.web.WebResult;
-import com.elaina.search.mapper.SubscriptionMapper;
+import com.elaina.search.mapper.personal.SubscriptionMapper;
 import com.elaina.search.model.GalleryItem;
-import com.elaina.search.model.entity.Picture;
-import com.elaina.search.model.entity.Subscription;
-import com.elaina.search.utils.JsonUtils;
+import com.elaina.search.model.entity.content.Picture;
+import com.elaina.search.model.entity.personal.Subscription;
+import com.elaina.search.utils.text.JsonUtils;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -27,10 +27,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * 订阅巡检管理器（创新特性②的引擎部分）
- * <p>diff 方案：只存"最近一页条目键"快照（无需全量历史），
- * 新增 = 当前页键 - 快照键；快照随每次巡检滚动为最新一页（容量 snapshotSize）。</p>
- * <p>分层说明：本类在 manager 层，被 service 调用；直接依赖 datasource 属合法依赖方向
- * （与 {@link SearchFacade} 同层同权）。</p>
+ * diff 方案：只存"最近一页条目键"快照（无需全量历史），
+ * 新增 = 当前页键 - 快照键；快照随每次巡检滚动为最新一页（容量 snapshotSize）。
+ * 分层说明：本类在 manager 层，被 service 调用；直接依赖 datasource 属合法依赖方向
+ * （与 {@link SearchFacade} 同层同权）。
  *
  * @author elaina
  */

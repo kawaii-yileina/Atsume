@@ -4,14 +4,16 @@
 // - 全部态：分区展示四源前 N 条；分类态：该源独立分页 + 结果筛选
 // - PLATE 布局：左"来源书脊" + 右目录条目，编号即来源
 // - 状态与数据加载抽到 useSearchResults，视图只做展示编排
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SourceTabs from '../components/search/SourceTabs.vue'
 import AggregateResults from '../components/search/AggregateResults.vue'
 import CategoryResults from '../components/search/CategoryResults.vue'
 import SearchAside from '../components/search/SearchAside.vue'
 import SearchQualityNotice from '../components/search/SearchQualityNotice.vue'
+import CaptchaChallengeModal from '../components/search/CaptchaChallengeModal.vue'
 import { useSearchResults } from '../composables/useSearchResults'
+import { pushSearchState } from '../composables/useSearchState'
 
 const router = useRouter()
 
@@ -28,8 +30,15 @@ const {
   typeLoading,
   typeError,
   typeQuality,
+  challenges,
+  rerankLoading,
+  rerankDegraded,
+  rerankApplied,
+  pendingRerankLevel,
+  runRerank,
   sourceOptions,
   scriptType,
+  imageFilterType,
   displayData,
   filterActive,
   switchTab,
@@ -37,17 +46,48 @@ const {
   retry,
   onFilterSources,
   onFilterTitle,
+  onFilterFilters,
   resetFilters,
 } = useSearchResults()
 
 /** 结果质量信息：全部态取聚合响应，分类态取分类响应 */
 const quality = computed(() => (aggregate.value ? aggregateVO.value?.quality : typeQuality.value))
+const captchaVisible = ref(false)
+const activeChallenge = computed(() => challenges.value[0] ?? null)
+
+watch(
+  () => challenges.value[0]?.id,
+  (id) => {
+    if (id) {
+      captchaVisible.value = true
+    }
+  },
+  { immediate: true },
+)
+
+function onCaptchaVerified() {
+  const level = pendingRerankLevel.value
+  if (level) {
+    runRerank(level)
+  } else {
+    retry()
+  }
+}
+
+function onCaptchaClose() {
+  pendingRerankLevel.value = null
+  captchaVisible.value = false
+}
 
 /** 右栏点击热词/历史/相关搜索：以新关键词发起检索 */
 function onAsideSearch(keyword: string) {
   const value = keyword.trim()
   if (!value) return
-  router.push({ path: '/search', query: { q: value } })
+  pushSearchState((path) => router.push(path), {
+    ...state.value,
+    keyword: value,
+    page: 1,
+  })
 }
 </script>
 
@@ -72,7 +112,7 @@ function onAsideSearch(keyword: string) {
         </div>
 
         <!-- 质量提示（A4.2）：去重/死链数量与降级来源 -->
-        <SearchQualityNotice :quality="quality" />
+        <SearchQualityNotice v-if="state.type !== 'anime'" :quality="quality" />
 
         <!-- 全部态：四源分区 -->
         <AggregateResults
@@ -97,13 +137,20 @@ function onAsideSearch(keyword: string) {
           :title="state.title"
           :sources="state.sources"
           :source-options="sourceOptions"
-          :show-sources="scriptType"
+          :filters="state.filters"
+          :show-sources="scriptType && state.type !== 'anime'"
+          :show-script-filters="imageFilterType"
           :filter-active="filterActive"
-          :per-page-only="!scriptType"
+          :per-page-only="!scriptType || Boolean(state.title)"
+          :rerank-loading="rerankLoading"
+          :rerank-applied="rerankApplied"
+          :rerank-degraded="rerankDegraded"
+          @rerank="runRerank"
           @retry="retry"
           @page-change="onPageChange"
           @update:title="onFilterTitle"
           @update:sources="onFilterSources"
+          @update:filters="onFilterFilters"
           @reset="resetFilters"
         />
       </main>
@@ -111,6 +158,13 @@ function onAsideSearch(keyword: string) {
       <!-- 右栏：相关搜索 / 最近搜索 / 热搜（需求 R10） -->
       <SearchAside :keyword="state.keyword" @search="onAsideSearch" />
     </div>
+
+    <CaptchaChallengeModal
+      :visible="captchaVisible"
+      :challenge="activeChallenge"
+      @close="onCaptchaClose"
+      @verified="onCaptchaVerified"
+    />
   </div>
 </template>
 

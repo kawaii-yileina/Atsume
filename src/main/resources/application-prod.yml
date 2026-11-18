@@ -9,6 +9,11 @@ spring:
     username: ${MYSQL_USERNAME}
     password: ${MYSQL_PASSWORD}
   # Spring Boot 3 的 ES 连接属性前缀是 spring.elasticsearch（不是 spring.data.elasticsearch）
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
   elasticsearch:
     uris: ${ES_URIS:http://localhost:9200}
     # ES 关闭安全模式（xpack.security.enabled=false）时凭据可为空，仅作占位兜底
@@ -20,6 +25,16 @@ spring:
         secure: true
 
 nexus:
+  upload:
+    dir: ${UPLOAD_DIR:./uploads}
+    public-prefix: ${UPLOAD_PUBLIC_PREFIX:/api/files}
+    max-file-size: ${UPLOAD_MAX_FILE_SIZE:209715200}
+    max-chunk-size: ${UPLOAD_MAX_CHUNK_SIZE:5242880}
+    max-chunks: ${UPLOAD_MAX_CHUNKS:10000}
+  ai-py:
+    base-url: ${AI_PY_BASE_URL:http://ai-py:8107}
+    internal-token: ${AI_PY_INTERNAL_TOKEN:}
+    timeout-seconds: ${AI_PY_TIMEOUT_SECONDS:150}
   ai:
     enabled: ${AI_ENABLED:false}
     base-url: ${AI_BASE_URL:}
@@ -41,6 +56,24 @@ nexus:
     user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36
     cache-ttl-minutes: 5
     max-redirects: 1
+    browser:
+      enabled: ${SEARCH_BROWSER_ENABLED:true}
+      chrome-path: ${SEARCH_CHROME_PATH:}
+      remote-debugging-url: ${SEARCH_CHROME_REMOTE_DEBUGGING_URL:}
+      proxy-server: ${SEARCH_CHROME_PROXY:}
+      proxies: []
+      proxy-bypass-list: ${SEARCH_CHROME_PROXY_BYPASS:agedm.io;*.agedm.io}
+      profile-dir: ${SEARCH_CHROME_PROFILE_DIR:}
+      persistent-profile: ${SEARCH_CHROME_PERSISTENT_PROFILE:true}
+      auto-detect: ${SEARCH_CHROME_AUTO_DETECT:true}
+      timeout-millis: ${SEARCH_CHROME_TIMEOUT:25000}
+      max-attempts: 2
+      virtual-time-budget-millis: ${SEARCH_CHROME_VIRTUAL_TIME:12000}
+      max-concurrent: ${SEARCH_BROWSER_MAX_CONCURRENT:1}
+      min-free-memory-mb: ${SEARCH_BROWSER_MIN_FREE_MEMORY_MB:256}
+      acquire-timeout-millis: ${SEARCH_BROWSER_ACQUIRE_TIMEOUT_MS:5000}
+      headless-flag: ${SEARCH_CHROME_HEADLESS_FLAG:--headless=new}
+      language: zh-CN
   search:
     aggregate-timeout-millis: 3000
     web-result-size: 10
@@ -51,6 +84,22 @@ nexus:
     history-max-per-user: 100
     failure-skip-threshold: 3
     failure-skip-cooldown-minutes: 10
+
+    anime:
+      metadata-enabled: ${ANIME_METADATA_ENABLED:true}
+      danmaku-enabled: ${ANIME_DANMAKU_ENABLED:true}
+      dandan-app-id: ${DANDAN_APP_ID:}
+      dandan-app-key: ${DANDAN_APP_KEY:}
+      metadata-timeout-millis: 10000
+      danmaku-timeout-millis: 6000
+      comment-limit: 20
+      cache-ttl-seconds: 86400
+      danmaku-cache-ttl-seconds: 600
+    work:
+      detail-cache-ttl-seconds: ${WORK_DETAIL_CACHE_TTL_SECONDS:86400}
+      group-cache-ttl-seconds: ${WORK_GROUP_CACHE_TTL_SECONDS:86400}
+      source-cache-ttl-seconds: ${WORK_SOURCE_CACHE_TTL_SECONDS:120}
+
     # 搜索质量基建（A4.2）：跨源去重 + 死链过滤（死链探测只丢弃 404/410，超时按未失效处理）
     quality:
       dead-link:
@@ -66,11 +115,16 @@ nexus:
     enabled: ${SCRIPT_ENABLED:true}
     external-dir: ${SCRIPT_EXTERNAL_DIR:}
     reap-stale-tasks-on-startup: ${SCRIPT_REAP_STALE:true}
-    timeout-millis: 10000
+    # 浏览器渲染型源（agedm 等）整脚本可能 >10s，给足余量
+    timeout-millis: ${NEXUS_SCRIPT_TIMEOUT_MILLIS:30000}
+    http-timeout-millis: ${NEXUS_SCRIPT_HTTP_TIMEOUT_MILLIS:20000}
     statement-limit: 2000000
     # 被墙源（yande.re/pixiv/telegraph）需要的出站代理，空 = 直连
     proxy-host: ${SCRIPT_PROXY_HOST:}
     proxy-port: ${SCRIPT_PROXY_PORT:0}
+    proxy-bypass-hosts:
+      - agedm.io
+      - www.agedm.io
   # 订阅更新流（A2.4）：单订阅 3 小时一查（用户决策）
   subscription:
     enabled: ${SUBSCRIPTION_ENABLED:true}

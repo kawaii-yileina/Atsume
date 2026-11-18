@@ -1,4 +1,5 @@
 package com.elaina.search.datasource;
+import com.elaina.search.datasource.script.ScriptDataSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -6,10 +7,10 @@ import java.nio.file.Path;
 import java.util.List;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.GalleryItem;
-import com.elaina.search.script.GalleryScriptEngine;
-import com.elaina.search.script.ScriptRegistry;
+import com.elaina.search.script.engine.GalleryScriptEngine;
+import com.elaina.search.script.model.ScriptRegistry;
 import com.elaina.search.script.image.ImageProxy;
 import com.elaina.search.script.store.FileScriptStore;
 

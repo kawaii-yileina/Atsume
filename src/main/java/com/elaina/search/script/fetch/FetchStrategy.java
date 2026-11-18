@@ -4,8 +4,8 @@ import java.util.Map;
 
 /**
  * 抓取策略 SPI（A4.1 §9.1）：主机级出网抓取
- * <p>内置 {@link HttpFetchStrategy}（JDK HttpClient）；可扩展浏览器渲染等实现。
- * 所有实现必须遵守出网白名单 + SSRF 防护 + 体积/超时限制。</p>
+ * 内置 {@link HttpFetchStrategy}（JDK HttpClient）；可扩展浏览器渲染等实现。
+ * 所有实现必须遵守出网白名单 + SSRF 防护 + 体积/超时限制。
  *
  * @author elaina
  */

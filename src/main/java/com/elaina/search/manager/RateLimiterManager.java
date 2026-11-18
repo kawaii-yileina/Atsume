@@ -1,60 +1,92 @@
 package com.elaina.search.manager;
 
-import java.time.Duration;
+import java.util.List;
 
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
 
-import com.google.common.cache.CacheBuilder;
-import com.google.common.cache.CacheLoader;
-import com.google.common.cache.LoadingCache;
-import com.google.common.util.concurrent.RateLimiter;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 /**
- * 用户级限流管理器
- * <p>Guava RateLimiter 按维度+速率懒创建；每请求消耗 1 个许可，
- * 非阻塞 tryAcquire，超限直接 42900（保证接口 RT 可控）。</p>
+ * 基于 Redis 的分布式限流器。
  *
- * 实现注意：RateLimiter 创建初期无存储许可，若一次 tryAcquire 多个许可会
- * 导致"首次请求必拒"，因此固定每次消耗 1 个许可，用速率控制强度。
+ * 令牌桶按用户/IP + 动作隔离，计数和令牌状态存 Redis，多实例共享。
  *
  * @author elaina
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class RateLimiterManager {
 
-    private final LoadingCache<String, RateLimiter> limiters = CacheBuilder.newBuilder()
-            .expireAfterAccess(Duration.ofMinutes(10))
-            .build(new CacheLoader<>() {
-                @Override
-                public RateLimiter load(String key) {
-                    // key 格式：dimension:rate
-                    double rate = Double.parseDouble(key.substring(key.lastIndexOf(':') + 1));
-                    return RateLimiter.create(rate);
-                }
-            });
+    private static final String KEY_PREFIX = "nexus:rate:";
+
+    private static final long KEY_TTL_MILLIS = 3_600_000L;
+
+    private static final DefaultRedisScript<Long> TOKEN_BUCKET_SCRIPT = new DefaultRedisScript<>(
+            """
+            local now = tonumber(ARGV[1])
+            local rate = tonumber(ARGV[2])
+            local burst = tonumber(ARGV[3])
+            local ttl = tonumber(ARGV[4])
+            local data = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+            local tokens = tonumber(data[1])
+            local ts = tonumber(data[2])
+            if tokens == nil then
+                tokens = burst
+                ts = now
+            end
+            local delta = math.max(0, now - ts)
+            tokens = math.min(burst, tokens + delta * rate / 1000.0)
+            local allowed = 0
+            if tokens >= 1 then
+                tokens = tokens - 1
+                allowed = 1
+            end
+            redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'ts', tostring(now))
+            redis.call('PEXPIRE', KEYS[1], ttl)
+            return allowed
+            """,
+            Long.class);
+
+    private final StringRedisTemplate redisTemplate;
 
     /**
-     * 尝试获取许可，超限抛 42900（不阻塞等待）
+     * 尝试获取许可，超过速率直接抛出 42900，不做阻塞等待。
      *
-     * @param dimension 限流维度（用户 id 或 IP）
-     * @param action    动作标识（日志用，如 agent-chat / web-search）
-     * @param perSecond 每秒允许次数
+     * @param dimension 用户 id 或 IP
+     * @param action    接口动作
+     * @param perSecond 每秒补充令牌数，小于 1 时仍至少保留 1 个桶容量
      */
     public void checkRate(String dimension, String action, double perSecond) {
-        // 限流键带上 action：不同接口使用独立令牌桶，避免相互抢占额度
-        RateLimiter limiter = limiters.getUnchecked(dimension + ":" + action + ":" + perSecond);
-        if (!limiter.tryAcquire()) {
-            log.warn("rate limited, action={}, dimension={}", action, dimension);
-            throw new BusinessException(ErrorCode.TOO_MANY_REQUEST_ERROR);
+        double rate = perSecond > 0 ? perSecond : 1.0;
+        String key = KEY_PREFIX + action + ':' + dimension;
+        List<String> keys = List.of(key);
+        try {
+            Long allowed = redisTemplate.execute(TOKEN_BUCKET_SCRIPT, keys,
+                    String.valueOf(System.currentTimeMillis()),
+                    String.valueOf(rate),
+                    String.valueOf(Math.max(1.0, rate)),
+                    String.valueOf(KEY_TTL_MILLIS));
+            if (allowed == null || allowed == 0L) {
+                log.warn("rate limited, action={}, dimension={}", action, dimension);
+                throw new BusinessException(ErrorCode.TOO_MANY_REQUEST_ERROR);
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (DataAccessException e) {
+            log.error("redis rate limiter unavailable, action={}, dimension={}", action, dimension, e);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "限流服务暂不可用，请稍后重试");
         }
     }
 
     /**
-     * 默认速率 1 QPS（爬虫类接口）
+     * 默认 1 QPS。
      */
     public void checkRate(String dimension, String action) {
         checkRate(dimension, action, 1.0);

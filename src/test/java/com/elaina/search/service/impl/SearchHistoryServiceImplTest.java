@@ -1,16 +1,18 @@
 package com.elaina.search.service.impl;
+import com.elaina.search.service.impl.personal.SearchHistoryServiceImpl;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.elaina.search.config.SearchProperties;
+import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.manager.SensitiveWordManager;
-import com.elaina.search.mapper.SearchHistoryMapper;
-import com.elaina.search.model.entity.SearchHistory;
-import com.elaina.search.model.vo.HotKeywordVO;
-import com.elaina.search.model.vo.SearchHistoryVO;
+import com.elaina.search.mapper.personal.SearchHistoryMapper;
+import com.elaina.search.model.entity.personal.SearchHistory;
+import com.elaina.search.model.vo.search.HotKeywordVO;
+import com.elaina.search.model.vo.search.SearchHistoryVO;
+import com.elaina.search.service.personal.TasteProfileService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,13 +41,17 @@ class SearchHistoryServiceImplTest {
 
     private SearchProperties properties;
 
+    private TasteProfileService tasteProfileService;
+
     private SearchHistoryServiceImpl service;
 
     @BeforeEach
     void setUp() {
         mapper = mock(SearchHistoryMapper.class);
         properties = new SearchProperties();
-        service = new SearchHistoryServiceImpl(mapper, new SensitiveWordManager(), properties);
+        tasteProfileService = mock(TasteProfileService.class);
+        service = new SearchHistoryServiceImpl(mapper, new SensitiveWordManager(),
+                properties, tasteProfileService);
     }
 
     @Test
@@ -62,6 +68,7 @@ class SearchHistoryServiceImplTest {
         String longKeyword = "a".repeat(150);
         service.record(1L, "  " + longKeyword + "  ");
         verify(mapper).upsert(eq(1L), eq("a".repeat(100)));
+        verify(tasteProfileService).recordSearchKeyword(1L, "a".repeat(100));
         verify(mapper).trim(1L, properties.getHistoryMaxPerUser());
     }
 

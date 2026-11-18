@@ -1,0 +1,528 @@
+package com.elaina.search.script.engine;
+import com.elaina.search.script.error.ScriptExecutionException;
+import com.elaina.search.script.error.ScriptNoDetailException;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.model.ScriptMeta;
+import com.elaina.search.script.model.ScriptMetaParser;
+
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
+import com.elaina.search.model.captcha.CaptchaChallengeCollector;
+import com.elaina.search.model.context.SearchContext;
+import com.elaina.search.service.egress.EgressAllowlistService;
+import com.elaina.search.service.script.ScriptCredentialService;
+import com.elaina.search.utils.text.JsonUtils;
+import com.elaina.search.utils.http.SafeHttpClientFactory;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.graalvm.polyglot.*;
+import org.graalvm.polyglot.io.IOAccess;
+import org.springframework.stereotype.Component;
+
+/**
+ * 脚本沙箱执行引擎（GraalJS）
+ * 沙箱策略（纵深防御）：
+ *  HostAccess.EXPLICIT：仅允许访问显式标注 {@code @HostAccess.Export} 的主机方法
+ *       （即 {@link ScriptHttpClient} 与 {@link ScriptConsole}），其余宿主一律不可见
+ *   allowHostClassLookup = false：JS 侧无法加载任何 Java 类（java/Packages 不可用）
+ *   IO/Native/Process/Polyglot 全关：无文件、无命令、无跨语言逃逸
+ *   ResourceLimits.statementLimit：语句数超限即抛 PolyglotException（防死循环）
+ *   独立线程池 + 超时 context.interrupt：语句计数管不住的原生阻塞也能掐断
+ *   每次执行独立 Context：脚本无跨请求状态，异常上下文随 Context 一并销毁
+ *
+ *
+ * @author elaina
+ */
+@Component
+@Slf4j
+public class GalleryScriptEngine {
+
+    /**
+     * 沙箱 polyfill：AI 生成的脚本习惯浏览器环境，沙箱没有 URL 构造器与 fetch。
+     * 1) URL：纯 JS 解析实现（hostname/origin/resolve/toString，支持 hostname 赋值）；
+     * 2) fetch：包装到 http.get（自动继承出网白名单、SSRF、重定向、频控等安全管控）。
+     */
+    private static final String SANDBOX_PRELUDE_JS = """
+            (function () {
+                if (typeof globalThis.URL !== 'function') {
+                    function nxParse(url) {
+                        var s = String(url);
+                        var hashIdx = s.indexOf('#');
+                        var hash = hashIdx >= 0 ? s.slice(hashIdx) : '';
+                        var noHash = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
+                        var qIdx = noHash.indexOf('?');
+                        var search = qIdx >= 0 ? noHash.slice(qIdx) : '';
+                        var pathAnd = qIdx >= 0 ? noHash.slice(0, qIdx) : noHash;
+                        var schemeEnd = pathAnd.indexOf('://');
+                        if (schemeEnd < 0) { throw new TypeError('Invalid URL: ' + url); }
+                        var scheme = pathAnd.slice(0, schemeEnd + 1).toLowerCase();
+                        var rest = pathAnd.slice(schemeEnd + 3);
+                        var slash = rest.indexOf('/');
+                        var authority = slash >= 0 ? rest.slice(0, slash) : rest;
+                        var path = slash >= 0 ? rest.slice(slash) : '/';
+                        var at = authority.lastIndexOf('@');
+                        var userinfo = at >= 0 ? authority.slice(0, at) : '';
+                        var hostport = at >= 0 ? authority.slice(at + 1) : authority;
+                        var host = hostport;
+                        var port = '';
+                        var colon = hostport.lastIndexOf(':');
+                        if (colon >= 0) {
+                            var portPart = hostport.slice(colon + 1);
+                            if (portPart !== '' && !isNaN(Number(portPart))) {
+                                host = hostport.slice(0, colon);
+                                port = portPart;
+                            }
+                        }
+                        host = host.toLowerCase();
+                        return {
+                            protocol: scheme, username: userinfo, hostname: host, port: port,
+                            host: port ? host + ':' + port : host,
+                            origin: scheme + '//' + (port ? host + ':' + port : host),
+                            authority: (userinfo ? userinfo + '@' : '') + (port ? host + ':' + port : host),
+                            pathname: path || '/', search: search, hash: hash
+                        };
+                    }
+                    function nxIsAbsolute(s) {
+                        var m = String(s).indexOf('://');
+                        return m > 0 && String(s).slice(0, m).indexOf('/') < 0;
+                    }
+                    function nxResolve(url, base) {
+                        var s = String(url);
+                        if (nxIsAbsolute(s)) { return s; }
+                        var b = (base !== undefined && base !== null)
+                                ? (typeof base === 'object' ? base : nxParse(String(base))) : null;
+                        if (b === null) { throw new TypeError('Invalid base URL for relative: ' + url); }
+                        if (s.charAt(0) === '/') { return b.origin + s; }
+                        if (s.charAt(0) === '?') { return b.origin + b.pathname + s; }
+                        if (s.charAt(0) === '#') { return b.origin + b.pathname + b.search + s; }
+                        var dir = b.pathname.slice(0, b.pathname.lastIndexOf('/') + 1) || '/';
+                        return b.origin + dir + s;
+                    }
+                    function NexusURL(url, base) {
+                        var p = nxParse(nxResolve(url, base));
+                        this._protocol = p.protocol;
+                        this._username = p.username;
+                        this._hostname = p.hostname;
+                        this._port = p.port;
+                        this._authority = p.authority;
+                        this._pathname = p.pathname;
+                        this._search = p.search;
+                        this._hash = p.hash;
+                        this.host = p.host;
+                        this.origin = p.origin;
+                        this.pathname = p.pathname;
+                        this.search = p.search;
+                        this.hash = p.hash;
+                        this._rebuild();
+                    }
+                    NexusURL.prototype._rebuild = function () {
+                        this.href = this._protocol + '//' + this._authority
+                            + this._pathname + this._search + this._hash;
+                    };
+                    Object.defineProperty(NexusURL.prototype, 'protocol', {
+                        get: function () { return this._protocol; }
+                    });
+                    Object.defineProperty(NexusURL.prototype, 'hostname', {
+                        get: function () { return this._hostname; },
+                        set: function (v) {
+                            this._hostname = String(v).toLowerCase();
+                            this._authority = (this._username ? this._username + '@' : '')
+                                + (this._port ? this._hostname + ':' + this._port : this._hostname);
+                            this.host = this._port ? this._hostname + ':' + this._port : this._hostname;
+                            this._rebuild();
+                        }
+                    });
+                    NexusURL.prototype.toString = function () { return this.href; };
+                    NexusURL.prototype.toJSON = function () { return this.href; };
+                    globalThis.URL = NexusURL;
+                }
+                if (typeof globalThis.fetch !== 'function') {
+                    globalThis.fetch = function (url, init) {
+                        init = init || {};
+                        var raw = http.get(url, init.headers || null);
+                        var parsed = JSON.parse(raw);
+                        return Promise.resolve({
+                            ok: parsed.status >= 200 && parsed.status < 300,
+                            status: parsed.status,
+                            headers: parsed.headers || {},
+                            text: function () { return Promise.resolve(parsed.body == null ? '' : parsed.body); },
+                            json: function () { return Promise.resolve(JSON.parse(parsed.body == null ? 'null' : parsed.body)); }
+                        });
+                    };
+                }
+            })();
+            """;
+
+    /**
+     * 共享 Engine：JS 优化编译结果跨 Context 复用，显著降低重复执行成本
+     */
+    private final Engine sharedEngine = Engine.newBuilder()
+            .option("engine.WarnInterpreterOnly", "false")
+            .build();
+
+    /**
+     * 沙箱执行专用线程池（与业务线程隔离；单线程内串行执行可安全 interrupt）
+     */
+    private final ExecutorService sandboxExecutor = Executors.newCachedThreadPool(r -> {
+        Thread thread = new Thread(r, "script-sandbox");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private final ScriptProperties properties;
+
+    /**
+     * 出网护栏（限速 + 缓存）：引擎级共享，对同一主机的所有脚本执行统一限速
+     */
+    private final ScriptEgressGuard egressGuard;
+
+    /**
+     * 共享 HTTP 客户端：HttpClient 每次构建都会启动 selector 线程且 Java 17 不可关闭，
+     * 必须全局复用；per-execution 的请求计数/限速仍在 {@link ScriptHttpClient} 实例内维护
+     */
+    private final HttpClient httpClient;
+
+    private final BrowserPageFetcher browserPageFetcher;
+
+    private final ScriptCookieStore cookieStore;
+
+    private final EgressAllowlistService egressAllowlist;
+
+    private final ScriptCredentialService credentialService;
+
+    public GalleryScriptEngine(ScriptProperties properties) {
+        this(properties, null, null, null);
+    }
+
+    @Autowired
+    public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                               ScriptCookieStore cookieStore,
+                               EgressAllowlistService egressAllowlist) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist, null);
+    }
+
+    public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                               ScriptCookieStore cookieStore,
+                               EgressAllowlistService egressAllowlist,
+                               ScriptCredentialService credentialService) {
+        this.properties = properties;
+        this.browserPageFetcher = browserPageFetcher;
+        this.cookieStore = cookieStore;
+        this.egressAllowlist = egressAllowlist;
+        this.credentialService = credentialService;
+        this.egressGuard = new ScriptEgressGuard(properties);
+        HttpClient.Builder builder = HttpClient.newBuilder()
+                // 重定向必须回白名单复核，因此一律不自动跟随
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
+        // 可选出站代理：被墙源（danbooru/pixiv/telegraph）经由代理访问
+        ProxySelector selector = SafeHttpClientFactory.createProxySelector(
+                properties.getProxyHost(), properties.getProxyPort(),
+                properties.getProxyBypassHosts());
+        if (selector != null) {
+            builder.proxy(selector);
+            log.info("script http outbound proxy enabled: {}:{}, bypass={}",
+                    properties.getProxyHost(), properties.getProxyPort(),
+                    properties.getProxyBypassHosts());
+        }
+        if (SafeHttpClientFactory.sslContext() != null) {
+            builder.sslContext(SafeHttpClientFactory.sslContext());
+        }
+        this.httpClient = builder.build();
+    }
+
+    /**
+     * 执行脚本的 search(keyword, page, opts) 函数，返回受控转换后的 Java 结果
+     *
+     * @param definition 脚本定义（编译缓存）
+     * @param keyword    搜索关键词
+     * @param page       页码（从 1 开始）
+     * @param opts       可选参数（如用户提供的登录凭据；可为 null）
+     * @return 脚本返回对象转成的 Map（约定含 items 数组）
+     */
+    public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
+                                            Map<String, Object> opts) {
+        return invokeSearch(definition, keyword, page, opts, SearchContext.anonymous());
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
+                                            Map<String, Object> opts, SearchContext searchContext) {
+        Object result = runInSandbox(definition, searchContext, context -> {
+            // 以 JSON 为桥接：Map → JSON → 原生 JS 对象，
+            // 避免 Map 宿主对象属性访问语义差异（opts.tag 在 Map 上取不到）
+            Value optsValue = toJsValue(context, opts);
+            return callJsFunctionAwaiting(context, "search", keyword, page, optsValue);
+        });
+        if (!(result instanceof Map)) {
+            throw new ScriptExecutionException("脚本 search 必须返回对象（含 items 数组）");
+        }
+        return (Map<String, Object>) result;
+    }
+
+    /**
+     * 调用沙箱内全局函数并等待其完成：
+     * AI 生成的脚本常返回 Promise（异步风格），Graal 值直接转 Java 只会得到空壳对象，
+     * 这里通过 JS 桥接代码注册 then 回调，eval 结束时微任务队列排空后从全局变量取结果。
+     */
+    private Object callJsFunctionAwaiting(Context context, String fnName, Object... args) {
+        Value bindings = context.getBindings("js");
+        Value fn = bindings.getMember(fnName);
+        if (fn == null || !fn.canExecute()) {
+            throw new ScriptExecutionException("脚本缺少可执行的 " + fnName + " 函数");
+        }
+        StringBuilder bridge = new StringBuilder(
+                "var __nexusResult = null, __nexusError = null; try { var __nexusRaw = ");
+        bridge.append(fnName).append("(");
+        for (int i = 0; i < args.length; i++) {
+            bindings.putMember("__nexusArg" + i, args[i]);
+            if (i > 0) {
+                bridge.append(", ");
+            }
+            bridge.append("__nexusArg").append(i);
+        }
+        bridge.append("); if (__nexusRaw && typeof __nexusRaw.then === 'function') {")
+                .append("__nexusRaw.then(function (v) { __nexusResult = v; }, ")
+                .append("function (e) { __nexusError = String(e && (e.message || e)); });")
+                .append("} else { __nexusResult = __nexusRaw; }")
+                .append("} catch (e) { __nexusError = String(e && (e.message || e)); }");
+        context.eval("js", bridge.toString());
+        Value errorValue = bindings.getMember("__nexusError");
+        if (errorValue != null && !errorValue.isNull()) {
+            throw new ScriptExecutionException(
+                    "脚本 " + fnName + " 执行失败: " + errorValue.as(String.class));
+        }
+        Value resultValue = bindings.getMember("__nexusResult");
+        if (resultValue == null || resultValue.isNull()) {
+            throw new ScriptExecutionException(
+                    "脚本 " + fnName + " 未返回结果（返回了未完成的 Promise？）");
+        }
+        return JsValues.toJava(resultValue);
+    }
+
+    /**
+     * 执行脚本可选的 detail(url) 函数（图集详情：由脚本自行解析站点内页结构）
+ * 脚本未实现时抛 {@link ScriptNoDetailException}，调用方据此回退通用解析。
+     * 带用户上下文：凭据 Cookie 注入沙箱，pixiv 等需登录源才能取详情。
+     *
+     * @param definition    脚本定义（编译缓存）
+     * @param url           图集/专栏页地址
+     * @param searchContext 用户上下文（可为 anonymous）
+     * @return 脚本返回对象（约定含 items 数组，可选 title/cover）
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> invokeDetail(ScriptDefinition definition, String url,
+                                            SearchContext searchContext) {
+        Object result = runInSandbox(definition, searchContext, context -> {
+            Value fn = context.getBindings("js").getMember("detail");
+            if (fn == null || !fn.canExecute()) {
+                throw new ScriptNoDetailException(definition.meta().getName());
+            }
+            return callJsFunctionAwaiting(context, "detail", url);
+        });
+        if (!(result instanceof Map)) {
+            throw new ScriptExecutionException("脚本 detail 必须返回对象（含 items 数组）");
+        }
+        return (Map<String, Object>) result;
+    }
+
+    private Value toJsValue(Context context, Map<String, Object> opts) {
+        if (opts == null || opts.isEmpty()) {
+            return null;
+        }
+        return context.eval("js", "JSON.parse").execute(JsonUtils.toJson(opts));
+    }
+
+    /**
+     * 沙箱内执行一次动作：每次独立 Context（脚本无跨请求状态），
+     * 统一超时中断 / 资源超限 / 异常分类包装
+     */
+    private Object runInSandbox(ScriptDefinition definition, SandboxTask task) {
+        return runInSandbox(definition, SearchContext.anonymous(), task);
+    }
+
+    private Object runInSandbox(ScriptDefinition definition, SearchContext searchContext,
+                                SandboxTask task) {
+        if (!properties.isEnabled()) {
+            throw new ScriptExecutionException("脚本功能已禁用");
+        }
+        AtomicReference<Context> contextRef = new AtomicReference<>();
+        Future<Object> future = sandboxExecutor.submit(() -> {
+            try (Context context = newSandboxContext(definition, searchContext)) {
+                contextRef.set(context);
+                // 编译缓存 Source 在独立 Context 中求值（无跨请求状态）
+                context.eval(definition.source());
+                return task.run(context);
+            }
+        });
+        try {
+            return future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // 超时兜底：中断沙箱线程上的脚本执行
+            Context running = contextRef.get();
+            if (running != null) {
+                try {
+                    running.interrupt(Duration.ZERO);
+                } catch (TimeoutException confirmTimeout) {
+                    // 取消确认超时：脚本线程可能卡在原生调用，由线程池复用策略兜底
+                    log.warn("脚本中断确认超时: {}", definition.meta().getName());
+                }
+            }
+            throw new ScriptExecutionException("脚本执行超时（"
+                    + properties.getTimeoutMillis() + "ms）: " + definition.meta().getName(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ScriptExecutionException("脚本执行被中断", e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof ScriptExecutionException scriptError) {
+                throw scriptError;
+            }
+            if (cause instanceof PolyglotException polyglotError) {
+                // 语句数限制触发时 PolyglotException 以 cancelled 形态出现，必须先判资源超限
+                if (polyglotError.isResourceExhausted()) {
+                    throw new ScriptExecutionException("脚本语句数超限（疑似死循环）: "
+                            + definition.meta().getName(), polyglotError);
+                }
+                if (polyglotError.isCancelled()) {
+                    throw new ScriptExecutionException("脚本执行超时被取消: " + definition.meta().getName(),
+                            polyglotError);
+                }
+                throw new ScriptExecutionException("脚本运行错误: " + polyglotError.getMessage(), polyglotError);
+            }
+            throw new ScriptExecutionException("脚本执行失败: " + cause.getMessage(), cause);
+        }
+    }
+
+    /**
+     * 沙箱内待执行动作（Context 已求值脚本原文）
+     */
+    @FunctionalInterface
+    private interface SandboxTask {
+        Object run(Context context);
+    }
+
+    /**
+     * 按脚本原文直接执行（A4.1 测试器用）：内容即时编译，不经过注册表
+     *
+     * @param scriptName 脚本名（仅用于错误信息与 Source 名）
+     * @param content    脚本全文
+     * @param keyword    搜索关键词
+     * @param page       页码
+     * @param opts       可选参数
+     * @return 脚本返回对象
+     */
+    public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
+                                            long page, Map<String, Object> opts) {
+        Source source;
+        try {
+            source = Source.newBuilder("js", content, scriptName + ".js")
+                    .cached(true)
+                    .buildLiteral();
+        } catch (RuntimeException e) {
+            throw new ScriptExecutionException("脚本编译失败: " + e.getMessage(), e);
+        }
+        ScriptMeta meta = ScriptMetaParser.parse(content);
+        if (meta == null) {
+            // 兜底：元数据缺失/非法时至少带名字，保证测试路径也能按 meta.allowedHosts 出网
+            meta = new ScriptMeta();
+        }
+        meta.setName(scriptName);
+        return invokeSearch(new ScriptDefinition(meta, source, "test:" + scriptName, content),
+                keyword, page, opts);
+    }
+
+    /**
+     * 构造一次性沙箱 Context（执行完毕随 try-with-resources 关闭释放），
+     * 注入受限主机对象 http/console，并施加语句数资源限制
+     */
+    private Context newSandboxContext(ScriptDefinition definition, SearchContext searchContext) {
+        Context.Builder builder = Context.newBuilder("js")
+                .engine(sharedEngine)
+                // 仅允许访问显式 @HostAccess.Export 的主机方法
+                .allowHostAccess(HostAccess.EXPLICIT)
+                // 禁止加载任何 Java 类（java/Packages 全部不可用）
+                .allowHostClassLookup(clazz -> false)
+                // 文件/进程/原生接口/跨语言逃逸全部关闭
+                .allowIO(IOAccess.NONE)
+                .allowCreateProcess(false)
+                .allowNativeAccess(false)
+                .allowPolyglotAccess(PolyglotAccess.NONE)
+                // 语句数限制：死循环/资源耗尽在引擎层被拦截
+                .resourceLimits(ResourceLimits.newBuilder()
+                        .statementLimit(properties.getStatementLimit(), null)
+                        .build());
+        Context context = builder.build();
+        Value bindings = context.getBindings("js");
+        // 出网白名单 = 全局默认合并脚本自身声明的 allowedHosts（新源脚本据此访问目标站点），SSRF 仍拦截内网
+        List<String> scriptAllowedHosts = definition == null || definition.meta() == null
+                ? List.of() : definition.meta().getAllowedHosts();
+        String sourceName = definition == null || definition.meta() == null
+                ? "script" : definition.meta().getName();
+        CaptchaChallengeCollector challengeCollector = searchContext == null
+                ? null : searchContext.challenges();
+        Long userId = searchContext == null ? null : searchContext.userId();
+        // 用户凭据注入：按脚本声明的 allowedHosts 逐个查凭据（如 pixiv Cookie），
+        // 命中的凭据作为该脚本本次执行的 Cookie 注入 http.get（图片代理同源同凭据）
+        String credentialCookie = resolveCredentialCookie(definition, userId);
+        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard, httpClient,
+                scriptAllowedHosts, browserPageFetcher, sourceName, challengeCollector,
+                cookieStore, userId, egressAllowlist, credentialCookie));
+        bindings.putMember("console", new ScriptConsole());
+        // 沙箱 polyfill：URL 构造器 + fetch（AI 生成脚本按浏览器习惯编写）
+        context.eval("js", SANDBOX_PRELUDE_JS);
+        return context;
+    }
+
+    /**
+     * 按脚本 allowedHosts 顺序查当前用户的已存凭据（AES 加密存储，按需解密）
+     */
+    private String resolveCredentialCookie(ScriptDefinition definition, Long userId) {
+        if (credentialService == null || userId == null
+                || definition == null || definition.meta() == null) {
+            return "";
+        }
+        List<String> hosts = definition.meta().getAllowedHosts();
+        if (hosts == null) {
+            return "";
+        }
+        for (String host : hosts) {
+            if (host == null || host.isBlank()) {
+                continue;
+            }
+            try {
+                String credential = credentialService.getCredential(userId, host.trim());
+                if (credential != null && !credential.isBlank()) {
+                    return credential;
+                }
+            } catch (RuntimeException e) {
+                log.warn("读取用户凭据失败, userId={}, host={}, reason={}",
+                        userId, host, e.getMessage());
+            }
+        }
+        return "";
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        sandboxExecutor.shutdownNow();
+        sharedEngine.close();
+    }
+}

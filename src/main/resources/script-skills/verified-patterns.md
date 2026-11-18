@@ -19,9 +19,16 @@
 - 详情：正文 `content.rendered` 内按顺序取 `<img>`；视频（iframe）在图片之前。
 - 预览降级：字段解析包 `try/catch`。
 
+## 范式四：番剧视频站（详情页 → 播放页 → iframe → m3u8）
+- 详情页只提供标题、封面和剧集列表，剧集链接通常是 `/play/...` 页面。
+- 先抓播放页，再找页面里的播放器 iframe。
+- 抓 iframe 页面，从播放器配置或脚本变量里提取真实视频地址。
+- 最终 `units[].url` 放直链视频，不要放详情页、播放页或 iframe 地址。
+- 详情页、播放页和 iframe 域名都要写进 `allowedHosts`。
+
 ## 共同要点
 1. `JSON.parse(http.get(url))` 拿到 `{status, body}`；body 可能仍需再解析。
 2. `encodeURIComponent` 关键词与分页参数。
-3. 域名全部列入 `allowedHosts`（含图片 CDN）。
+3. 域名全部列入 `allowedHosts`（含图片 CDN 和视频解析中间页）。
 4. 字段缺省容错，空结果返回 `{items: []}`。
 5. 不要硬编码任何 Cookie/Token。

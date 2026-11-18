@@ -3,7 +3,7 @@ package com.elaina.search.service.gallery;
 import java.net.URI;
 
 import com.elaina.search.model.context.SearchContext;
-import com.elaina.search.model.vo.GalleryDetailVO;
+import com.elaina.search.model.vo.content.GalleryDetailVO;
 
 /**
  * 图集详情解析策略从专用到通用依次尝试

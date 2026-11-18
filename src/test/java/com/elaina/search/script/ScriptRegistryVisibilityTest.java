@@ -1,9 +1,13 @@
 package com.elaina.search.script;
+import com.elaina.search.script.engine.GalleryScriptEngine;
+import com.elaina.search.script.error.ScriptExecutionException;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.model.ScriptRegistry;
 
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.script.store.ScriptStore;

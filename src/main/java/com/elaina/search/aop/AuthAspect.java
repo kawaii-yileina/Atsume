@@ -6,8 +6,8 @@ import com.elaina.search.annotation.AuthCheck;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.enums.UserRoleEnum;
-import com.elaina.search.model.vo.LoginUserVO;
-import com.elaina.search.service.UserService;
+import com.elaina.search.model.vo.user.LoginUserVO;
+import com.elaina.search.service.user.UserService;
 
 import lombok.RequiredArgsConstructor;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -23,8 +23,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 权限校验切面
- * <p>拦截规则：方法级 @AuthCheck 优先；方法未标注时回退读取控制器类级 @AuthCheck。
- * 未登录抛 40100，角色不匹配抛 40300。</p>
+ * 拦截规则：方法级 @AuthCheck 优先；方法未标注时回退读取控制器类级 @AuthCheck。
+ * 未登录抛 40100，角色不匹配抛 40300。
  *
  * @author elaina
  */

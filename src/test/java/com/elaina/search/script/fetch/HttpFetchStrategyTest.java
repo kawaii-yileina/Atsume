@@ -2,8 +2,8 @@ package com.elaina.search.script.fetch;
 
 import java.util.List;
 
-import com.elaina.search.config.FetchProperties;
-import com.elaina.search.config.ScriptProperties;
+import com.elaina.search.config.search.FetchProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 
 import org.junit.jupiter.api.DisplayName;

@@ -3,7 +3,7 @@ package com.elaina.search.ai;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import com.elaina.search.ai.llm.ChatModelFactory;
-import com.elaina.search.config.AiProperties;
+import com.elaina.search.config.ai.AiProperties;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,8 +12,8 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * LangChain4j 模型装配：OpenAI 兼容协议（base-url 可切智谱/DeepSeek/Ollama，代码零绑定）
- * <p>不引入社区 starter，手动装配 Bean 保持与项目配置体系一致（设计文档 v1.3 §2.1）。
- * 统一走 {@link ChatModelFactory}，开启推理模型兼容（thinking 解析/回传）。</p>
+ * 不引入社区 starter，手动装配 Bean 保持与项目配置体系一致（设计文档 v1.3 §2.1）。
+ * 统一走 {@link ChatModelFactory}，开启推理模型兼容（thinking 解析/回传）。
  *
  * @author elaina
  */

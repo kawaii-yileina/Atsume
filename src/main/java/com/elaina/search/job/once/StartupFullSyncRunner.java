@@ -1,9 +1,9 @@
 package com.elaina.search.job.once;
 
-import com.elaina.search.config.SyncProperties;
+import com.elaina.search.config.app.SyncProperties;
 import com.elaina.search.esdao.PostEsDao;
 import com.elaina.search.model.dto.post.PostEsDTO;
-import com.elaina.search.service.PostEsService;
+import com.elaina.search.service.content.PostEsService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 启动引导全量同步：ES 索引为空时自动从 MySQL 重建，修复历史帖子搜不到的问题。
- * <p>仅索引为空时执行，避免每次重启重复全量；强制重建走管理员接口 POST /sync/full。
- * 由 nexus.sync.full-sync-on-startup 控制开关。</p>
+ * 仅索引为空时执行，避免每次重启重复全量；强制重建走管理员接口 POST /sync/full。
+ * 由 nexus.sync.full-sync-on-startup 控制开关。
  *
  * @author elaina
  */

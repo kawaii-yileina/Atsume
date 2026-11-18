@@ -24,7 +24,7 @@ public class PostUpdateRequest implements Serializable {
     private String title;
 
     @NotBlank(message = "内容不能为空")
-    @Size(max = 8192, message = "内容最长 8192 字")
+    @Size(max = 100_000, message = "内容过长")
     private String content;
 
     @Size(max = 5, message = "标签最多 5 个")

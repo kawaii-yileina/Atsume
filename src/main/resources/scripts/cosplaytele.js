@@ -4,7 +4,9 @@
   "searchType": "album",
   "displayName": "Cosplay 图集",
   "description": "Cosplay 专栏聚合站（WordPress 官方接口）：搜索返回封面+标题卡片，点开详情页按上传顺序浏览整组图片/视频（视频通常在顶部）",
-  "requiresAuth": false
+  "requiresAuth": false,
+  "allowedHosts": ["cosplaytele.com"],
+  "filters": ["dateFrom", "dateTo", "sort"]
 }
 */
 var SITE = 'https://cosplaytele.com';
@@ -43,9 +45,17 @@ function search(keyword, page, opts) {
     var n = parseInt(opts.filters.pageSize, 10);
     if (n > 0 && n <= 50) perPage = n;
   }
+  var f = (opts && opts.filters) || {};
+  var order = f.sort === 'oldest' ? 'asc' : 'desc';
   // WordPress 官方 REST API + _embed：一并返回特色图片（封面），结构稳定无反爬
   var url = API + '?search=' + encodeURIComponent(keyword) + '&page=' + page
-    + '&per_page=' + perPage + '&_embed=1';
+    + '&per_page=' + perPage + '&_embed=1&orderby=date&order=' + order;
+  if (f.dateFrom) {
+    url += '&after=' + encodeURIComponent(f.dateFrom + 'T00:00:00');
+  }
+  if (f.dateTo) {
+    url += '&before=' + encodeURIComponent(f.dateTo + 'T23:59:59');
+  }
   var resp = JSON.parse(http.get(url));
   if (resp.status !== 200) {
     throw new Error('cosplaytele HTTP ' + resp.status);

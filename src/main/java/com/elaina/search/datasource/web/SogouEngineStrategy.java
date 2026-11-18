@@ -3,15 +3,17 @@ package com.elaina.search.datasource.web;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.CrawlerProperties;
+import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * 搜狗网页搜索策略
- * <p>页面结构：结果容器 div.vrwrap / div.rb，标题在 h3 > a，摘要在 .str-text-info 等节点。</p>
+ * 页面结构：结果容器 div.vrwrap / div.rb，标题在 h3 > a，摘要在 .str-text-info 等节点。
  *
  * @author elaina
  */
@@ -21,7 +23,13 @@ public class SogouEngineStrategy extends AbstractWebEngineStrategy {
     private static final String SEARCH_URL = "https://www.sogou.com/web?query=";
 
     public SogouEngineStrategy(CrawlerProperties crawlerProperties) {
-        super(crawlerProperties);
+        this(crawlerProperties, null);
+    }
+
+    @Autowired
+    public SogouEngineStrategy(CrawlerProperties crawlerProperties,
+                               BrowserPageFetcher browserPageFetcher) {
+        super(crawlerProperties, browserPageFetcher);
     }
 
     @Override

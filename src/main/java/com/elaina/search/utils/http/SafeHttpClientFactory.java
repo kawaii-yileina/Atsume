@@ -1,0 +1,241 @@
+package com.elaina.search.utils.http;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
+import java.security.KeyStore;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
+
+import cn.hutool.core.util.StrUtil;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+
+/**
+ * 统一构造 HTTP 客户端。
+ *
+ * 固定并校验 DNS、统一超时、按域名决定是否走代理，并合并 Windows 根证书，
+ * 兼容系统代理与需要绕过代理的站点。
+ *
+ * @author elaina
+ */
+public final class SafeHttpClientFactory {
+
+    private static final Object SSL_LOCK = new Object();
+
+    private static volatile SSLSocketFactory sslSocketFactory;
+
+    private static volatile X509TrustManager trustManager;
+
+    private static volatile SSLContext sslContext;
+
+    private SafeHttpClientFactory() {
+    }
+
+    public static OkHttpClient create(long timeoutMillis, String proxyHost, int proxyPort) {
+        return create(timeoutMillis, proxyHost, proxyPort, List.of());
+    }
+
+    public static OkHttpClient create(long timeoutMillis, String proxyHost, int proxyPort,
+                                      Collection<String> proxyBypassHosts) {
+        long timeout = Math.max(50L, timeoutMillis);
+        OkHttpClient.Builder builder = new OkHttpClient.Builder()
+                .dns(new PinnedDns())
+                .protocols(List.of(Protocol.HTTP_1_1))
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(true)
+                .connectTimeout(Duration.ofMillis(timeout))
+                .readTimeout(Duration.ofMillis(timeout))
+                .writeTimeout(Duration.ofMillis(timeout))
+                .callTimeout(Duration.ofMillis(timeout));
+        if (StrUtil.isNotBlank(proxyHost) && proxyPort > 0) {
+            builder.proxySelector(new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts));
+        }
+        configureSsl(builder);
+        return builder.build();
+    }
+
+    public static ProxySelector createProxySelector(String proxyHost, int proxyPort,
+                                                    Collection<String> proxyBypassHosts) {
+        if (StrUtil.isBlank(proxyHost) || proxyPort <= 0) {
+            return null;
+        }
+        return new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts);
+    }
+
+    public static SSLContext sslContext() {
+        ensureSsl();
+        return sslContext;
+    }
+
+    private static void configureSsl(OkHttpClient.Builder builder) {
+        ensureSsl();
+        if (sslSocketFactory != null && trustManager != null) {
+            builder.sslSocketFactory(sslSocketFactory, trustManager);
+        }
+    }
+
+    private static void ensureSsl() {
+        if (sslSocketFactory == null || trustManager == null) {
+            synchronized (SSL_LOCK) {
+                if (sslSocketFactory == null || trustManager == null) {
+                    try {
+                        X509TrustManager merged = mergedTrustManager();
+                        SSLContext context = SSLContext.getInstance("TLS");
+                        context.init(null, new TrustManager[]{merged}, null);
+                        trustManager = merged;
+                        sslContext = context;
+                        sslSocketFactory = context.getSocketFactory();
+                    } catch (Exception ignored) {
+                        // 自定义根证书不可用时回退到 JDK 默认信任链
+                    }
+                }
+            }
+        }
+    }
+
+    private static X509TrustManager mergedTrustManager() throws Exception {
+        List<X509TrustManager> managers = new ArrayList<>();
+        managers.add(defaultTrustManager());
+        try {
+            KeyStore windowsRoot = KeyStore.getInstance("Windows-ROOT");
+            windowsRoot.load(null, null);
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(
+                    TrustManagerFactory.getDefaultAlgorithm());
+            factory.init(windowsRoot);
+            addTrustManager(factory, managers);
+        } catch (Exception ignored) {
+            // 非 Windows 或系统证书不可用时只使用 JDK 默认信任链
+        }
+        return new CompositeTrustManager(managers);
+    }
+
+    private static X509TrustManager defaultTrustManager() throws Exception {
+        TrustManagerFactory factory = TrustManagerFactory.getInstance(
+                TrustManagerFactory.getDefaultAlgorithm());
+        factory.init((KeyStore) null);
+        List<X509TrustManager> managers = new ArrayList<>();
+        addTrustManager(factory, managers);
+        if (managers.isEmpty()) {
+            throw new IllegalStateException("default trust manager unavailable");
+        }
+        return managers.get(0);
+    }
+
+    private static void addTrustManager(TrustManagerFactory factory,
+                                        List<X509TrustManager> managers) {
+        for (TrustManager manager : factory.getTrustManagers()) {
+            if (manager instanceof X509TrustManager x509) {
+                managers.add(x509);
+            }
+        }
+    }
+
+    private static final class CompositeTrustManager implements X509TrustManager {
+
+        private final List<X509TrustManager> managers;
+
+        private CompositeTrustManager(List<X509TrustManager> managers) {
+            this.managers = List.copyOf(managers);
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType)
+                throws CertificateException {
+            check(chain, authType, true);
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType)
+                throws CertificateException {
+            check(chain, authType, false);
+        }
+
+        private void check(X509Certificate[] chain, String authType, boolean client)
+                throws CertificateException {
+            CertificateException failure = null;
+            for (X509TrustManager manager : managers) {
+                try {
+                    if (client) {
+                        manager.checkClientTrusted(chain, authType);
+                    } else {
+                        manager.checkServerTrusted(chain, authType);
+                    }
+                    return;
+                } catch (CertificateException e) {
+                    failure = e;
+                }
+            }
+            throw failure == null ? new CertificateException("certificate rejected") : failure;
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            List<X509Certificate> certificates = new ArrayList<>();
+            for (X509TrustManager manager : managers) {
+                certificates.addAll(List.of(manager.getAcceptedIssuers()));
+            }
+            return certificates.toArray(new X509Certificate[0]);
+        }
+    }
+
+    private static final class HostProxySelector extends ProxySelector {
+
+        private final Proxy proxy;
+
+        private final List<String> bypassHosts;
+
+        private HostProxySelector(String proxyHost, int proxyPort,
+                                  Collection<String> proxyBypassHosts) {
+            this.proxy = new Proxy(Proxy.Type.HTTP,
+                    new InetSocketAddress(proxyHost, proxyPort));
+            this.bypassHosts = proxyBypassHosts == null ? List.of()
+                    : proxyBypassHosts.stream()
+                            .filter(StrUtil::isNotBlank)
+                            .map(host -> host.trim().toLowerCase(Locale.ROOT))
+                            .toList();
+        }
+
+        @Override
+        public List<Proxy> select(URI uri) {
+            String host = uri == null || uri.getHost() == null
+                    ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            if (bypass(host)) {
+                return List.of(Proxy.NO_PROXY);
+            }
+            return List.of(proxy);
+        }
+
+        @Override
+        public void connectFailed(URI uri, SocketAddress address, IOException failure) {
+            // 连接失败由调用方重试或降级处理
+        }
+
+        private boolean bypass(String host) {
+            for (String pattern : bypassHosts) {
+                String normalized = pattern.startsWith("*.") ? pattern.substring(1) : pattern;
+                if (host.equals(normalized)
+                        || (pattern.startsWith("*.") && host.endsWith(normalized))
+                        || host.endsWith('.' + normalized)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+}

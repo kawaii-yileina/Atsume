@@ -2,8 +2,8 @@ package com.elaina.search.job.cycle;
 
 import java.time.LocalDateTime;
 
-import com.elaina.search.config.SyncProperties;
-import com.elaina.search.service.PostEsService;
+import com.elaina.search.config.app.SyncProperties;
+import com.elaina.search.service.content.PostEsService;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * 定时增量同步：MySQL → ES（兜底补偿双写丢失）
- * <p>方案要点：查询窗口（5 分钟）大于任务间隔（1 分钟），窗口重叠保证不漏数据；
- * 依赖 update_time 索引；写入按 id upsert 幂等，可安全重复执行。</p>
+ * 方案要点：查询窗口（5 分钟）大于任务间隔（1 分钟），窗口重叠保证不漏数据；
+ * 依赖 update_time 索引；写入按 id upsert 幂等，可安全重复执行。
  *
  * @author elaina
  */

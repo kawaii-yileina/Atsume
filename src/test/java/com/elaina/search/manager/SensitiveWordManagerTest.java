@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 敏感词 DFA 管理器单元测试（纯逻辑，无网络无容器）
- * <p>词库来自 main/resources/sensitive_words.txt（测试 classpath 可见）。</p>
+ * 词库来自 main/resources/sensitive_words.txt（测试 classpath 可见）。
  *
  * @author elaina
  */

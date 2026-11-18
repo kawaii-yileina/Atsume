@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.elaina.search.mapper.ScriptSourceMapper;
-import com.elaina.search.model.entity.ScriptSource;
+import com.elaina.search.mapper.script.ScriptSourceMapper;
+import com.elaina.search.model.entity.script.ScriptSource;
 import com.elaina.search.model.enums.ScriptSourceStatusEnum;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 数据库脚本存储（A4.1 §9.9）：从 script_source 装载 ACTIVE 源
- * <p>归属与可见性来自表；可见性非法时按最保守的私有处理。</p>
+ * 归属与可见性来自表；可见性非法时按最保守的私有处理。
  *
  * @author elaina
  */

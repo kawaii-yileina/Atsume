@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS `user`
 (
     `id`            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `user_account`  VARCHAR(64)  NOT NULL COMMENT '账号',
+    `email`         VARCHAR(128) NULL COMMENT '邮箱',
     `user_password` VARCHAR(512) NOT NULL COMMENT '密码（BCrypt）',
     `user_name`     VARCHAR(64)  NULL COMMENT '昵称',
     `user_avatar`   VARCHAR(1024) NULL COMMENT '头像',
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS `user`
     `is_delete`     TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_user_account` (`user_account`),
+    UNIQUE KEY `uk_user_email` (`email`),
     KEY `idx_unionid` (`unionid`)
 ) ENGINE = InnoDB COMMENT '用户表';
 
@@ -30,7 +32,7 @@ CREATE TABLE IF NOT EXISTS `post`
 (
     `id`           BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
     `title`        VARCHAR(128)  NOT NULL COMMENT '标题',
-    `content`      TEXT          NOT NULL COMMENT '内容',
+    `content`      MEDIUMTEXT    NOT NULL COMMENT '富文本内容',
     `tags`         VARCHAR(512)  NULL COMMENT '标签（json 数组字符串）',
     `user_id`      BIGINT        NOT NULL COMMENT '作者 id',
     `thumb_count`  BIGINT        NOT NULL DEFAULT 0 COMMENT '点赞数',
@@ -76,10 +78,11 @@ CREATE TABLE IF NOT EXISTS `search_history`
     `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `user_id`     BIGINT       NOT NULL COMMENT '用户 id（历史仅本人可见）',
     `keyword`     VARCHAR(100) NOT NULL COMMENT '搜索词（去空白后落库，最长 100 字）',
+    `hour_bucket` DATETIME     NOT NULL DEFAULT (DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')) COMMENT '按小时去重的时间桶',
     `create_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '首次搜索时间',
     `update_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最近搜索时间',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_user_keyword` (`user_id`, `keyword`),
+    UNIQUE KEY `uk_search_history` (`user_id`, `keyword`, `hour_bucket`),
     KEY `idx_update_time` (`update_time`)
 ) ENGINE = InnoDB COMMENT '用户搜索历史表';
 

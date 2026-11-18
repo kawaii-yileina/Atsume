@@ -15,8 +15,27 @@ import {
   type ScriptRevisionVO,
   type ScriptSourceVO,
 } from '../../api/script'
+import { getEgressAllowlist, saveEgressAllowlist } from '../../api/egress'
 
 const activeTab = ref('pending')
+
+/** 后端 LocalDateTime 形如 2026-11-17T10:20:30，这里只展示到分钟 */
+function formatTime(value?: string) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function hostOf(url?: string) {
+  if (!url) return '—'
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
 
 // ---------- 修订 ----------
 const revisions = ref<ScriptRevisionVO[]>([])
@@ -92,6 +111,41 @@ async function onToggleSource(source: ScriptSourceVO) {
   await loadSources()
 }
 
+// ---------- 出网白名单 ----------
+const egressHosts = ref<string[]>([])
+const egressInput = ref('')
+const egressSaving = ref(false)
+
+async function loadEgress() {
+  egressHosts.value = await getEgressAllowlist()
+}
+
+async function saveEgress(next: string[]) {
+  if (egressSaving.value) return
+  egressSaving.value = true
+  try {
+    egressHosts.value = await saveEgressAllowlist(next)
+    message.success('出网白名单已更新')
+  } finally {
+    egressSaving.value = false
+  }
+}
+
+async function addEgressHost() {
+  const host = egressInput.value.trim().toLowerCase()
+  if (!host) return
+  if (egressHosts.value.includes(host)) {
+    message.warning('该域名已在白名单中')
+    return
+  }
+  await saveEgress([...egressHosts.value, host])
+  egressInput.value = ''
+}
+
+async function removeEgressHost(host: string) {
+  await saveEgress(egressHosts.value.filter((item) => item !== host))
+}
+
 function statusColor(status: string) {
   if (['APPLIED', 'ACTIVE', 'SAFE', 'PASS', 'READY_TO_APPLY'].includes(status)) return 'green'
   if (['REJECTED', 'FAILED', 'STATIC_FAILED', 'AI_REJECTED', 'TEST_FAILED', 'QUALITY_FAILED', 'DISABLED', 'UNSAFE'].includes(status)) return 'red'
@@ -100,7 +154,7 @@ function statusColor(status: string) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadRevisions(), loadSources()])
+  await Promise.all([loadRevisions(), loadSources(), loadEgress()])
 })
 </script>
 
@@ -127,8 +181,22 @@ onMounted(async () => {
             :pagination="{ current: revisionPage, total: revisionTotal, pageSize: 10 }"
             @change="(p: { current: number }) => { revisionPage = p.current; loadRevisions() }"
           >
-            <a-table-column title="脚本名" data-index="scriptName" key="scriptName" />
+            <a-table-column title="脚本" key="scriptName">
+              <template #default="{ record }">
+                <div class="nx-cell-main">{{ record.displayName || record.scriptName }}</div>
+                <div class="nx-cell-sub">{{ record.scriptName }}</div>
+              </template>
+            </a-table-column>
+            <a-table-column title="所属任务" key="task">
+              <template #default="{ record }">
+                <div class="nx-cell-main" :title="record.targetUrl">{{ hostOf(record.targetUrl) }}</div>
+                <div class="nx-cell-sub" :title="record.taskNo">{{ record.taskNo || '—' }}</div>
+              </template>
+            </a-table-column>
             <a-table-column title="轮次" data-index="roundNo" key="roundNo" />
+            <a-table-column title="创建时间" key="time" width="140">
+              <template #default="{ record }">{{ formatTime(record.createTime) }}</template>
+            </a-table-column>
             <a-table-column title="状态" key="status">
               <template #default="{ record }">
                 <a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag>
@@ -192,6 +260,36 @@ onMounted(async () => {
             </a-table-column>
           </a-table>
         </a-tab-pane>
+
+        <a-tab-pane key="egress" tab="出网白名单">
+          <div class="nx-bar">
+            <span class="nx-eyebrow">管理员修改后立即生效</span>
+            <a-button size="small" :loading="egressSaving" @click="loadEgress">刷新</a-button>
+          </div>
+          <div class="nx-egress-add">
+            <a-input
+              v-model:value="egressInput"
+              placeholder="域名，如 example.com"
+              :disabled="egressSaving"
+              @press-enter="addEgressHost"
+            />
+            <a-button type="primary" :loading="egressSaving" @click="addEgressHost">添加</a-button>
+          </div>
+          <div class="nx-egress-tags">
+            <a-tag
+              v-for="host in egressHosts"
+              :key="host"
+              closable
+              @close="removeEgressHost(host)"
+            >
+              {{ host }}
+            </a-tag>
+            <span v-if="!egressHosts.length" class="nx-eyebrow">暂无自定义域名</span>
+          </div>
+          <p class="nx-egress-hint">
+            已启用脚本自己声明的 allowedHosts 会自动放行，无需重复添加。
+          </p>
+        </a-tab-pane>
       </a-tabs>
     </div>
 
@@ -233,6 +331,20 @@ onMounted(async () => {
   justify-content: space-between;
   margin-bottom: 12px;
 }
+.nx-cell-main {
+  color: var(--nx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-cell-sub {
+  color: var(--nx-ink-3);
+  font-family: var(--nx-font-mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nx-code {
   background: var(--nx-surface);
   border: 1px solid var(--nx-rule);
@@ -248,5 +360,26 @@ onMounted(async () => {
 .nx-event-summary {
   color: var(--nx-ink-2);
   font-size: 13px;
+}
+.nx-egress-add {
+  display: flex;
+  gap: 8px;
+  max-width: 560px;
+  margin-bottom: 16px;
+}
+.nx-egress-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 32px;
+  padding: 12px;
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-radius-sm);
+  background: var(--nx-surface);
+}
+.nx-egress-hint {
+  margin: 10px 0 0;
+  color: var(--nx-ink-3);
+  font-size: 12px;
 }
 </style>

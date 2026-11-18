@@ -1,4 +1,5 @@
 package com.elaina.search.ai;
+import com.elaina.search.ai.tools.SubAgentTools;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -12,11 +13,11 @@ import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.ai.subagent.ScriptReviewSubAgent;
 import com.elaina.search.ai.subagent.SourceDiagnoseSubAgent;
 import com.elaina.search.ai.subagent.SubAgentRunner;
-import com.elaina.search.script.ScriptDefinition;
-import com.elaina.search.script.ScriptMeta;
-import com.elaina.search.script.ScriptRegistry;
-import com.elaina.search.service.ScriptRevisionService;
-import com.elaina.search.service.ScriptSourceService;
+import com.elaina.search.script.model.ScriptDefinition;
+import com.elaina.search.script.model.ScriptMeta;
+import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.service.script.ScriptRevisionService;
+import com.elaina.search.service.script.ScriptSourceService;
 
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.service.Result;

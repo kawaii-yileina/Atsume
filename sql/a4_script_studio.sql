@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS script_source (
     status             VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/DISABLED',
     active_revision_id BIGINT       NULL COMMENT '当前生效的修订版本',
     content            LONGTEXT     NOT NULL COMMENT '脚本全文（注册表装载源）',
+    checksum           VARCHAR(64)  NULL COMMENT 'SHA-256 checksum',
     requires_auth      TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否需要用户凭据',
     allowed_hosts      TEXT         NULL COMMENT '出网域名白名单 JSON 数组',
     filters            TEXT         NULL COMMENT '统一筛选声明 JSON',

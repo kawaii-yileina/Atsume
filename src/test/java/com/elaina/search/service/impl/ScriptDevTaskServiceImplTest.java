@@ -1,4 +1,5 @@
 package com.elaina.search.service.impl;
+import com.elaina.search.service.impl.script.ScriptDevTaskServiceImpl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -6,9 +7,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.elaina.search.config.ScriptProperties;
-import com.elaina.search.mapper.ScriptDevTaskMapper;
-import com.elaina.search.model.entity.ScriptDevTask;
+import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.mapper.script.ScriptDevTaskMapper;
+import com.elaina.search.model.entity.script.ScriptDevTask;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

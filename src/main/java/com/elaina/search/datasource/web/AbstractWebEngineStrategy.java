@@ -1,5 +1,7 @@
 package com.elaina.search.datasource.web;
 
+import com.elaina.search.datasource.web.engine.WebEngineRequest;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -7,13 +9,16 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.CrawlerProperties;
+import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.datasource.web.browser.BrowserChallengeDetector;
+import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.utils.NetUtils;
+import com.elaina.search.model.vo.captcha.CaptchaChallengeVO;
+import com.elaina.search.utils.http.NetUtils;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
@@ -21,107 +26,180 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 /**
- * 搜索引擎策略基类（模板方法模式）
- * <p>模板固化"构建 URL → 带安全防护抓取 → 解析"的骨架，子类只实现差异步骤
- * （buildSearchUrl / parse），超时、UA、SSRF 白名单、重定向控制统一在本类处理。</p>
- *
- * <p><b>SSRF 防护（编码要求 §6.2 红线）：</b></p>
- * <ul>
- *   <li>用户输入只能作为 query 参数（强制 URL 编码），不允许拼成完整 URL；</li>
- *   <li>访问域名限定白名单，禁用自动重定向，手动校验每一跳的目标域名；</li>
- *   <li>超时熔断 + 响应体限长，防慢速与超大响应拖垮线程池。</li>
- * </ul>
+ * 搜索引擎抓取模板，统一处理 URL 校验、超时、重定向、Cookie 和验证码挑战。
  *
  * @author elaina
  */
 @Slf4j
-@RequiredArgsConstructor
 public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
 
-    /**
-     * 允许访问的引擎域名白名单（新增引擎时在此登记，属显式安全变更）
-     */
     private static final Set<String> ALLOWED_HOSTS = Set.of(
             "cn.bing.com", "www.bing.com",
             "www.baidu.com",
-            "www.sogou.com"
+            "www.sogou.com",
+            "www.google.com", "google.com", "www.google.com.hk", "consent.google.com"
     );
 
     protected final CrawlerProperties crawlerProperties;
 
-    /**
-     * 模板方法：final 防止子类绕过安全骨架
-     */
-    @Override
-    public final List<WebResult> search(String keyword, int limit) {
-        String url = buildSearchUrl(keyword);
-        Document document = fetchWithProtection(url, crawlerProperties.getMaxRedirects());
-        return parse(document, limit);
+    protected final BrowserPageFetcher browserPageFetcher;
+
+    protected AbstractWebEngineStrategy(CrawlerProperties crawlerProperties) {
+        this(crawlerProperties, null);
     }
 
-    /**
-     * 构建搜索 URL（子类只允许使用 encode 辅助方法拼接 query）
-     */
+    protected AbstractWebEngineStrategy(CrawlerProperties crawlerProperties,
+                                        BrowserPageFetcher browserPageFetcher) {
+        this.crawlerProperties = crawlerProperties;
+        this.browserPageFetcher = browserPageFetcher;
+    }
+
+    @Override
+    public final List<WebResult> search(String keyword, int limit) {
+        return search(keyword, limit, WebEngineRequest.anonymous());
+    }
+
+    @Override
+    public final List<WebResult> search(String keyword, int limit, WebEngineRequest request) {
+        WebEngineRequest safeRequest = request == null ? WebEngineRequest.anonymous() : request;
+        String url = buildSearchUrl(keyword);
+        boolean browserAttempted = false;
+        if (browserFirst() && browserPageFetcher != null && browserPageFetcher.available()) {
+            browserAttempted = true;
+            try {
+                Document rendered = fetchWithBrowser(url, safeRequest);
+                if (rendered != null) {
+                    List<WebResult> renderedResults = parse(rendered, limit);
+                    if (!renderedResults.isEmpty()) {
+                        return renderedResults;
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.warn("browser first failed, engine={}, url={}",
+                        engine(), NetUtils.maskUrl(url));
+            }
+        }
+        Document document = fetchWithProtection(url, crawlerProperties.getMaxRedirects(), safeRequest);
+        List<WebResult> results = parse(document, limit);
+        if (results.isEmpty() && !browserAttempted
+                && browserPageFetcher != null && browserPageFetcher.available()) {
+            try {
+                Document rendered = fetchWithBrowser(url, safeRequest);
+                if (rendered != null) {
+                    results = parse(rendered, limit);
+                }
+            } catch (RuntimeException e) {
+                log.warn("browser fallback failed, engine={}, url={}",
+                        engine(), NetUtils.maskUrl(url));
+            }
+        }
+        return results;
+    }
+
+    protected boolean browserFirst() {
+        return false;
+    }
+
     protected abstract String buildSearchUrl(String keyword);
 
-    /**
-     * 解析结果页文档为统一 WebResult
-     */
     protected abstract List<WebResult> parse(Document document, int limit);
 
-    /**
-     * query 参数编码：用户输入进入 URL 的唯一合法通道
-     */
     protected final String encode(String keyword) {
         return URLEncoder.encode(keyword == null ? "" : keyword, StandardCharsets.UTF_8);
     }
 
-    /**
-     * 带防护的抓取：白名单校验 + 手动重定向（每跳重新校验）
-     */
-    private Document fetchWithProtection(String url, int remainingRedirects) {
+    private Document fetchWithProtection(String url, int remainingRedirects,
+                                         WebEngineRequest request) {
         validateUrl(url);
+        Connection connection = Jsoup.connect(url)
+                .timeout(crawlerProperties.getTimeoutMillis())
+                .maxBodySize(crawlerProperties.getMaxBodySize())
+                .userAgent(userAgent(request))
+                .followRedirects(false)
+                .ignoreHttpErrors(true);
+        if (request.hasSession() && isSafeHeaderValue(request.cookieHeader())) {
+            connection.header("Cookie", request.cookieHeader());
+        }
         Connection.Response response;
         try {
-            response = Jsoup.connect(url)
-                    .timeout(crawlerProperties.getTimeoutMillis())
-                    .maxBodySize(crawlerProperties.getMaxBodySize())
-                    .userAgent(crawlerProperties.getUserAgent())
-                    .followRedirects(false)
-                    .ignoreHttpErrors(true)
-                    .execute();
+            response = connection.execute();
         } catch (IOException e) {
             log.warn("engine {} fetch failed, url={}", engine(), NetUtils.maskUrl(url), e);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎数据获取异常");
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "搜索引擎数据获取异常");
         }
 
-        // 手动重定向：每一跳的目标域名都必须再次通过白名单校验；
-        // 白名单内站点的 http 跳转（如搜狗 302 到 http）强制升级为 https 后跟随
         int status = response.statusCode();
         if (status >= 300 && status < 400) {
             String location = response.header("Location");
             if (location != null && remainingRedirects > 0) {
                 String nextUrl = URI.create(url).resolve(location).toString();
                 nextUrl = upgradeToHttpsIfWhitelisted(nextUrl);
-                return fetchWithProtection(nextUrl, remainingRedirects - 1);
+                return fetchWithProtection(nextUrl, remainingRedirects - 1, request);
             }
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎重定向超限");
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "搜索引擎重定向异常");
+        }
+        if (status == 401 || status == 403 || status == 429 || status == 503) {
+            recordChallenge(url, request);
+            log.warn("engine {} respond http {}, challenge recorded", engine(), status);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "搜索引擎需要人工验证");
         }
         if (status != 200) {
             log.warn("engine {} respond http {}", engine(), status);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎响应异常");
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "搜索引擎响应异常");
         }
         try {
-            return response.parse();
+            Document document = response.parse();
+            if (BrowserChallengeDetector.isChallenge(document)) {
+                recordChallenge(url, request);
+                log.warn("engine challenge page detected, engine={}, url={}",
+                        engine(), NetUtils.maskUrl(url));
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "搜索引擎需要人工验证");
+            }
+            return document;
         } catch (IOException e) {
-            log.warn("engine {} parse failed", engine(), e);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎数据解析异常");
+            log.warn("engine {} parse failed", engine());
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "搜索引擎数据解析异常");
         }
     }
 
-    /**
-     * 白名单内站点的 http 地址升级为 https（跟随重定向时使用，仍走白名单校验）
-     */
+    protected Document fetchWithBrowser(String url, WebEngineRequest request) {
+        Document rendered = browserPageFetcher.fetch(url);
+        if (rendered == null) {
+            if (browserPageFetcher.wasLastChallenge()) {
+                recordChallenge(url, request);
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "搜索引擎需要人工验证");
+            }
+            return null;
+        }
+        if (BrowserChallengeDetector.isChallenge(rendered)) {
+            recordChallenge(url, request);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "搜索引擎需要人工验证");
+        }
+        return rendered;
+    }
+
+    private String userAgent(WebEngineRequest request) {
+        if (request.userAgent() != null && !request.userAgent().isBlank()
+                && isSafeHeaderValue(request.userAgent())) {
+            return request.userAgent();
+        }
+        return crawlerProperties.getUserAgent();
+    }
+
+    private boolean isSafeHeaderValue(String value) {
+        return value != null && value.indexOf('\r') < 0 && value.indexOf('\n') < 0;
+    }
+
+    private void recordChallenge(String url, WebEngineRequest request) {
+        if (request == null || !request.canPromptCaptcha()) {
+            log.info("engine challenge requires login for manual captcha, engine={}, url={}",
+                    engine(), NetUtils.maskUrl(url));
+            return;
+        }
+        request.challenges().add(new CaptchaChallengeVO(UUID.randomUUID().toString(), engine(),
+                url, null, "PENDING"));
+    }
+
     private String upgradeToHttpsIfWhitelisted(String url) {
         URI uri = URI.create(url);
         String scheme = uri.getScheme() == null ? "" : uri.getScheme();
@@ -133,35 +211,25 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
         return url;
     }
 
-    /**
-     * URL 白名单校验：scheme 必须是 https，host 必须在白名单内
-     */
     private void validateUrl(String url) {
         URI uri;
         try {
             uri = URI.create(url);
         } catch (IllegalArgumentException e) {
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "非法引擎地址");
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "非法请求地址");
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme();
         String host = uri.getHost() == null ? "" : uri.getHost();
         if (!"https".equals(scheme) || !ALLOWED_HOSTS.contains(host)) {
-            // 出现该告警说明代码试图访问白名单外域名，属严重安全问题需立即排查
             log.error("engine url blocked by whitelist, engine={}, host={}", engine(), host);
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "引擎地址不在白名单内");
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "请求地址不在白名单内");
         }
     }
 
-    /**
-     * 提取元素文本的安全方法（null 与缺失选择器统一返回空串）
-     */
     protected final String text(Element element) {
         return element == null ? "" : element.text();
     }
 
-    /**
-     * 摘要截断（两行展示上限）
-     */
     protected final String truncate(String text, int maxLength) {
         if (text == null || text.length() <= maxLength) {
             return text == null ? "" : text;
@@ -169,16 +237,10 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
         return text.substring(0, maxLength) + "...";
     }
 
-    /**
-     * 便捷构造统一结果
-     */
     protected final WebResult build(String title, String snippet, String url, int snippetLimit) {
         return new WebResult(truncate(title, 120), truncate(snippet, snippetLimit), url, engine());
     }
 
-    /**
-     * 解析结果数量守卫（循环跳出用）
-     */
     protected final List<WebResult> limit(List<WebResult> results, int limit) {
         List<WebResult> safe = new ArrayList<>();
         for (WebResult result : results) {

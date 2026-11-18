@@ -3,12 +3,12 @@ package com.elaina.search.ai.subagent;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.elaina.search.ai.AgentTraceListeners;
-import com.elaina.search.ai.ToolGuards;
+import com.elaina.search.ai.agent.AgentTraceListeners;
+import com.elaina.search.ai.tools.ToolGuards;
 import com.elaina.search.ai.llm.LlmProviderRegistry;
 import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.AiProperties;
+import com.elaina.search.config.ai.AiProperties;
 import com.elaina.search.exception.ThrowUtils;
 
 import dev.langchain4j.data.message.ToolExecutionResultMessage;

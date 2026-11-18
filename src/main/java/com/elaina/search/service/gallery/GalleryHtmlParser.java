@@ -11,13 +11,13 @@ import java.util.regex.Pattern;
 
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.model.vo.GalleryDetailVO;
+import com.elaina.search.model.vo.content.GalleryDetailVO;
 
 import org.jsoup.Jsoup;
 
 /**
  * 图集详情 HTML/JSON 解析器（A2.3）：只负责"解析"，不发请求
- * <p>两种解析规则：WordPress 官方接口（uploads 目录 + iframe）与通用 HTML（懒加载属性 + 噪声过滤）。</p>
+ * 两种解析规则：WordPress 官方接口（uploads 目录 + iframe）与通用 HTML（懒加载属性 + 噪声过滤）。
  *
  * @author elaina
  */

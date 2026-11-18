@@ -3,18 +3,61 @@
 // 全站背景弹簧粒子网络（App.vue 挂载）+ 主题陈述 + 划线式检索框
 // + 来源书脊（编号 01–04）+ 目录条目
 // 结构即信息：编号对应真实存在的四个来源，不是装饰
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SearchBox from '../components/search/SearchBox.vue'
 import { getHotKeywords } from '../api/search'
+import { listWorkProgress, type WatchProgress } from '../api/work'
+import { useAuthStore } from '../stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
 
-/** 热词兜底：接口不可用时保证首页不空（真实热词由搜索历史聚合，需求 R10） */
+/** 热词兜底：接口不可用时保证首页不空（真实热词由搜索历史聚合，需登录） */
 const DEFAULT_HOT_WORDS = ['Spring Boot', 'Elasticsearch', 'Vue 3', '设计模式', '爬虫']
 const hotWords = ref<string[]>([...DEFAULT_HOT_WORDS])
 
+// ---- 继续观看（主页右侧） ----
+const continueItems = ref<WatchProgress[]>([])
+
+async function loadContinue() {
+  if (!auth.loginUser) {
+    continueItems.value = []
+    return
+  }
+  try {
+    const result = await listWorkProgress(1, 4)
+    continueItems.value = result.records ?? []
+  } catch {
+    continueItems.value = []
+  }
+}
+
+function continueText(item: WatchProgress): string {
+  const unit = item.unitTitle || (item.unitIndex ? `第 ${item.unitIndex} 集/章` : '')
+  const reading = item.contentType === 'novel' || item.contentType === 'comic'
+  if (!unit) return '继续上次进度'
+  if (reading) return `看到 ${unit}`
+  const total = Math.max(0, Math.floor(item.positionSeconds || 0))
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `看到 ${unit} · ${m}:${String(s).padStart(2, '0')}`
+}
+
+function openContinue(item: WatchProgress) {
+  router.push({
+    path: '/work',
+    query: {
+      url: item.detailUrl || item.contentKey,
+      title: item.title,
+      type: item.contentType,
+    },
+  })
+}
+
 onMounted(async () => {
+  await auth.ensureLoaded()
+  void loadContinue()
   try {
     const list = await getHotKeywords(8)
     const words = list.map((item) => item.keyword).filter(Boolean)
@@ -26,19 +69,14 @@ onMounted(async () => {
   }
 })
 
+watch(() => auth.loginUser, loadContinue)
+
 /** 四个来源：编号与搜索页书脊一致 */
 const SOURCES = [
   { no: '01', label: '网页', note: 'Bing · Baidu · Sogou', color: 'var(--nx-src-web)' },
   { no: '02', label: '帖子', note: '社区长文与讨论', color: 'var(--nx-src-post)' },
   { no: '03', label: '用户', note: '创作者与同好', color: 'var(--nx-src-user)' },
   { no: '04', label: '图片', note: '插画 · 图集 · 影像', color: 'var(--nx-src-picture)' },
-]
-
-/** 能力目录：以 § 编号呈现，如画集前的目次 */
-const ENTRIES = [
-  { no: '§01', title: '聚合搜索', desc: '网页、帖子、用户、图片四类来源并发检索，单源故障自动降级，结果始终可用。' },
-  { no: '§02', title: '搜索中台', desc: '新数据源只需一个适配器即可接入搜索，业务系统无需重复开发搜索能力。' },
-  { no: '§03', title: '极速体验', desc: 'Elasticsearch 全文检索与并发查询编排，搜索响应以最慢来源为上限。' },
 ]
 
 function onSearch(keyword: string) {
@@ -54,7 +92,7 @@ function onSearch(keyword: string) {
         <p class="nx-eyebrow nx-fade-up">聚合目录 · Index of Sources</p>
         <h1 class="nx-home-title nx-fade-up" style="animation-delay: 60ms">
           把散落各处的<br />
-          图集与信息，编成一部<span class="nx-home-title-em">目录</span>。
+          图集与信息，编成一册<span class="nx-home-title-em">目录</span>。
         </h1>
         <p class="nx-home-lede nx-fade-up" style="animation-delay: 120ms">
           一次输入，连接全部信息源。网页、帖子、用户、图片——在同一页上逐条检视，不再逐站翻找。
@@ -77,6 +115,33 @@ function onSearch(keyword: string) {
           </button>
         </div>
       </div>
+
+      <aside v-if="continueItems.length" class="nx-home-continue nx-fade-up">
+        <div class="nx-home-continue-head">
+          <span class="nx-eyebrow">继续观看</span>
+          <router-link to="/my?tab=history" class="nx-home-continue-all">全部</router-link>
+        </div>
+        <button
+          v-for="item in continueItems"
+          :key="item.id"
+          type="button"
+          class="nx-home-continue-item"
+          @click="openContinue(item)"
+        >
+          <img
+            v-if="item.coverUrl"
+            :src="item.coverUrl"
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+          >
+          <span v-else class="nx-home-continue-cover-fallback">{{ item.contentType }}</span>
+          <span class="nx-home-continue-body">
+            <span class="nx-home-continue-title">{{ item.title }}</span>
+            <span class="nx-home-continue-meta">{{ continueText(item) }}</span>
+          </span>
+        </button>
+      </aside>
     </section>
 
     <!-- 来源书脊：编号即来源 -->
@@ -95,22 +160,6 @@ function onSearch(keyword: string) {
       </div>
     </section>
 
-    <!-- 目录条目 -->
-    <section class="nx-home-entries">
-      <div class="nx-home-entries-inner">
-        <p class="nx-eyebrow">目录 · Contents</p>
-        <article
-          v-for="(entry, i) in ENTRIES"
-          :key="entry.no"
-          class="nx-home-entry nx-fade-up"
-          :style="{ animationDelay: `${480 + i * 70}ms` }"
-        >
-          <span class="nx-home-entry-no nx-num">{{ entry.no }}</span>
-          <h3 class="nx-home-entry-title">{{ entry.title }}</h3>
-          <p class="nx-home-entry-desc">{{ entry.desc }}</p>
-        </article>
-      </div>
-    </section>
   </div>
 </template>
 
@@ -131,6 +180,95 @@ function onSearch(keyword: string) {
   z-index: 1;
   max-width: 1000px;
   margin: 0 auto;
+}
+/* ---- 继续观看：窄屏在正文下方，宽屏贴到右侧留白 ---- */
+.nx-home-continue {
+  position: relative;
+  z-index: 1;
+  max-width: clamp(320px, 60vw, 640px);
+  margin: clamp(22px, 2vw, 32px) auto 0;
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-radius-card);
+  background: var(--nx-surface);
+  padding: clamp(16px, 1.1vw, 26px);
+  box-shadow: var(--nx-shadow-soft);
+}
+@media (min-width: 1800px) {
+  .nx-home-continue {
+    position: absolute;
+    top: clamp(84px, 5vw, 120px);
+    right: 28px;
+    width: clamp(340px, 20vw, 480px);
+    max-width: none;
+    margin: 0;
+  }
+}
+.nx-home-continue-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: clamp(8px, 0.6vw, 14px);
+}
+.nx-home-continue-head .nx-eyebrow {
+  font-size: clamp(11px, 0.7vw, 14px);
+}
+.nx-home-continue-all {
+  font-size: clamp(12px, 0.75vw, 15px);
+  color: var(--nx-ink-3);
+}
+.nx-home-continue-all:hover {
+  color: var(--nx-seal);
+}
+.nx-home-continue-item {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 0.8vw, 18px);
+  width: 100%;
+  padding: clamp(9px, 0.7vw, 16px) 0;
+  border: none;
+  border-top: 1px solid var(--nx-rule);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.nx-home-continue-item:hover .nx-home-continue-title {
+  color: var(--nx-seal);
+}
+.nx-home-continue-item img,
+.nx-home-continue-cover-fallback {
+  width: clamp(54px, 3.4vw, 76px);
+  height: clamp(74px, 4.6vw, 104px);
+  object-fit: cover;
+  border-radius: clamp(6px, 0.5vw, 10px);
+  background: var(--nx-surface-hover);
+  flex-shrink: 0;
+}
+.nx-home-continue-cover-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nx-ink-3);
+  font-size: clamp(11px, 0.65vw, 13px);
+}
+.nx-home-continue-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 0.35vw, 8px);
+}
+.nx-home-continue-title {
+  font-size: clamp(15px, 0.95vw, 19px);
+  color: var(--nx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-home-continue-meta {
+  font-size: clamp(13px, 0.8vw, 16px);
+  color: var(--nx-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nx-home-title {
   font-family: var(--nx-font-display);
@@ -179,7 +317,7 @@ function onSearch(keyword: string) {
 
 /* ---- 来源书脊（圆角卡） ---- */
 .nx-home-spine {
-  padding: 40px 20px 0;
+  padding: 40px 20px 80px;
 }
 .nx-home-spine-inner {
   max-width: 1000px;
@@ -232,48 +370,6 @@ function onSearch(keyword: string) {
   color: var(--nx-ink-3);
 }
 
-/* ---- 目录条目 ---- */
-.nx-home-entries {
-  padding: 48px 20px 80px;
-}
-.nx-home-entries-inner {
-  max-width: 1000px;
-  margin: 0 auto;
-}
-.nx-home-entry {
-  display: grid;
-  grid-template-columns: 84px 170px 1fr;
-  gap: 18px;
-  align-items: baseline;
-  padding: 22px 12px;
-  margin: 0 -12px;
-  border-top: 1px solid var(--nx-rule);
-  border-radius: var(--nx-radius-sm);
-  transition: background 200ms var(--nx-ease);
-}
-.nx-home-entry:hover {
-  background: var(--nx-surface);
-}
-.nx-home-entries-inner .nx-eyebrow {
-  margin-bottom: 10px;
-}
-.nx-home-entry-no {
-  font-size: 12px;
-  color: var(--nx-ink-3);
-}
-.nx-home-entry-title {
-  font-family: var(--nx-font-display);
-  font-size: 19px;
-  font-weight: 600;
-  margin: 0;
-  color: var(--nx-ink);
-}
-.nx-home-entry-desc {
-  margin: 0;
-  color: var(--nx-ink-2);
-  font-size: 14px;
-}
-
 @media (max-width: 768px) {
   .nx-home-hero {
     padding: 52px 20px 40px;
@@ -283,10 +379,6 @@ function onSearch(keyword: string) {
   }
   .nx-home-source:nth-child(3) {
     border-left: none;
-  }
-  .nx-home-entry {
-    grid-template-columns: 1fr;
-    gap: 4px;
   }
 }
 </style>

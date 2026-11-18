@@ -1,4 +1,5 @@
 package com.elaina.search.service.impl;
+import com.elaina.search.service.impl.personal.TasteProfileServiceImpl;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -6,11 +7,11 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.elaina.search.mapper.ChatSessionMapper;
-import com.elaina.search.mapper.TasteProfileMapper;
-import com.elaina.search.model.entity.ChatSession;
-import com.elaina.search.model.entity.TasteProfile;
-import com.elaina.search.model.vo.TasteProfileVO;
+import com.elaina.search.mapper.ai.ChatSessionMapper;
+import com.elaina.search.mapper.personal.TasteProfileMapper;
+import com.elaina.search.model.entity.ai.ChatSession;
+import com.elaina.search.model.entity.personal.TasteProfile;
+import com.elaina.search.model.vo.personal.TasteProfileVO;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

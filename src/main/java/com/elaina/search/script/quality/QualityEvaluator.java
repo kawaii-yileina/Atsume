@@ -2,11 +2,11 @@ package com.elaina.search.script.quality;
 
 import java.util.Map;
 
-import com.elaina.search.script.ScriptMeta;
+import com.elaina.search.script.model.ScriptMeta;
 
 /**
  * 质量评估 SPI（A4.1 §9.1）：判定脚本产出内容是否满足用户要求
- * <p>内置确定性规则实现 {@link RuleQualityEvaluator}；可扩展 LLM/视觉实现。</p>
+ * 内置确定性规则实现 {@link RuleQualityEvaluator}；可扩展 LLM/视觉实现。
  *
  * @author elaina
  */

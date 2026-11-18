@@ -1,4 +1,5 @@
 package com.elaina.search.service.impl;
+import com.elaina.search.service.impl.personal.DiscoveryServiceImpl;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -10,9 +11,9 @@ import java.util.List;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.mapper.DiscoveryItemMapper;
-import com.elaina.search.model.entity.DiscoveryItem;
-import com.elaina.search.service.TasteProfileService;
+import com.elaina.search.mapper.personal.DiscoveryItemMapper;
+import com.elaina.search.model.entity.personal.DiscoveryItem;
+import com.elaina.search.service.personal.TasteProfileService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

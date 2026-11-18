@@ -1,4 +1,5 @@
 package com.elaina.search.utils;
+import com.elaina.search.utils.text.PromptSafety;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
