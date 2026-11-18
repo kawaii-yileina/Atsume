@@ -10,6 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.mockito.ArgumentCaptor;
+
 import java.util.List;
 
 import com.elaina.search.exception.BusinessException;
@@ -17,6 +19,7 @@ import com.elaina.search.mapper.script.ScriptSourceMapper;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptSource;
+import com.elaina.search.model.enums.ScriptSourceStatusEnum;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.script.analyze.ScriptStaticAnalyzer;
 import com.elaina.search.script.analyze.StaticAnalysisResult;
@@ -177,5 +180,40 @@ class ScriptSourceServiceImplTest {
         when(scriptSourceMapper.updateById(any(ScriptSource.class))).thenReturn(1);
         assertTrue(service.updateImageProxyFlag(1L, 9L, false, true));
         assertEquals(Boolean.TRUE, ScriptMetaParser.parse(source.getContent()).getImageProxy());
+    }
+
+    @Test
+    @DisplayName("所有者可停用自己的源，状态写入 DISABLED")
+    void should_allow_owner_to_disable_source() {
+        when(scriptSourceMapper.selectById(1L)).thenReturn(existing(9L, "PRIVATE"));
+        when(scriptSourceMapper.updateById(any(ScriptSource.class))).thenReturn(1);
+        ArgumentCaptor<ScriptSource> captor = ArgumentCaptor.forClass(ScriptSource.class);
+
+        assertTrue(service.updateStatus(1L, 9L, false, ScriptSourceStatusEnum.DISABLED));
+
+        verify(scriptSourceMapper).updateById(captor.capture());
+        assertEquals("DISABLED", captor.getValue().getStatus());
+    }
+
+    @Test
+    @DisplayName("非所有者不能停用或删除别人的源")
+    void should_reject_status_and_delete_for_non_owner() {
+        when(scriptSourceMapper.selectById(1L)).thenReturn(existing(2L, "PRIVATE"));
+
+        assertThrows(BusinessException.class,
+                () -> service.updateStatus(1L, 9L, false, ScriptSourceStatusEnum.DISABLED));
+        assertThrows(BusinessException.class, () -> service.delete(1L, 9L, false));
+        verify(scriptSourceMapper, never()).deleteById(1L);
+    }
+
+    @Test
+    @DisplayName("所有者可删除自己的源")
+    void should_allow_owner_to_delete_source() {
+        when(scriptSourceMapper.selectById(1L)).thenReturn(existing(9L, "PRIVATE"));
+        when(scriptSourceMapper.deleteById(1L)).thenReturn(1);
+
+        assertTrue(service.delete(1L, 9L, false));
+
+        verify(scriptSourceMapper).deleteById(1L);
     }
 }

@@ -272,7 +272,8 @@ def delete_revision(revision_id: int, request: Request, _: None = Depends(requir
 
 @router.get("/api/ai-py/script/sources")
 def list_my_sources(request: Request, _: None = Depends(require_internal)):
-    return ok(studio(request).list_sources(user_id(request) or None))
+    # “我的源”只返回当前用户自己的源；公开源通过搜索来源列表发现，避免把别人的源混进来后误操作
+    return ok(studio(request).list_sources(require_user(request)))
 
 
 @router.get("/api/ai-py/admin/script/revisions")
@@ -351,14 +352,17 @@ def admin_list_sources(current: int = 1, pageSize: int = 10, visibility: str | N
 @router.post("/api/ai-py/admin/script/sources/{source_id}/disable")
 def admin_disable_source(source_id: int, request: Request, _: None = Depends(require_internal)):
     require_admin(request)
-    row = studio(request).set_source_status(source_id, SOURCE_DISABLED)
+    store = studio(request)
+    row = store.get_source_by_id(source_id)
     if row is None:
         fail(404, "脚本源不存在")
+    # 先让搜索侧真正停用并重载，失败就返回错误，不能只改数据库后假装成功
     try:
-        tools(request).call("disableScript", {"name": row.script_name},
-                            user_id(request))
-    except Exception:
-        logger.warning("disable script in search failed, name=%s", row.script_name)
+        tools(request).call("disableScript", {"name": row.script_name}, user_id(request))
+    except Exception as exc:
+        logger.warning("disable script in search failed, name=%s", row.script_name, exc_info=True)
+        fail(502, "停用源失败，请稍后重试")
+    store.set_source_status(source_id, SOURCE_DISABLED)
     return ok(True)
 
 
@@ -366,7 +370,7 @@ def admin_disable_source(source_id: int, request: Request, _: None = Depends(req
 def admin_enable_source(source_id: int, request: Request, _: None = Depends(require_internal)):
     require_admin(request)
     store = studio(request)
-    row = store.set_source_status(source_id, SOURCE_ACTIVE)
+    row = store.get_source_by_id(source_id)
     if row is None:
         fail(404, "脚本源不存在")
     try:
@@ -377,8 +381,10 @@ def admin_enable_source(source_id: int, request: Request, _: None = Depends(requ
             "revisionId": row.active_revision_id,
             "visibility": row.visibility,
         }, user_id(request))
-    except Exception:
-        logger.warning("enable script in search failed, name=%s", row.script_name)
+    except Exception as exc:
+        logger.warning("enable script in search failed, name=%s", row.script_name, exc_info=True)
+        fail(502, "启用源失败，请稍后重试")
+    store.set_source_status(source_id, SOURCE_ACTIVE)
     return ok(True)
 
 

@@ -1,6 +1,8 @@
+import ipaddress
 import json
 import logging
 import re
+import socket
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -187,24 +189,68 @@ def run_script_task(
                           error_message=f"{type(exc).__name__}: {exc}"[:1024])
 
 
+_RECON_MAX_BYTES = 64 * 1024
+
+
+def is_public_http_url(url: str) -> bool:
+    """校验侦察地址：只允许 http/https，且解析结果必须全部是公网地址。
+
+    目标站由用户提交，直接请求会形成 SSRF，因此这里在发请求前拦掉内网、
+    回环、链路本地（含云元数据 169.254.169.254）、保留地址和组播地址。
+    DNS 解析发生在校验时，真正连接仍由 httpx 再做一次解析，无法完全防御
+    DNS 重绑定；生产环境建议配合出网代理或固定解析结果。
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if (address.is_private or address.is_loopback or address.is_link_local
+                or address.is_reserved or address.is_multicast or address.is_unspecified):
+            return False
+    return True
+
+
 def _recon_site(target_url: str) -> str:
     """抓取目标站点响应供生成模型参考；失败返回空串（模型自行判断）"""
-    if not target_url or not target_url.startswith("http"):
+    if not target_url or not is_public_http_url(target_url):
+        if target_url:
+            logger.warning("site recon blocked by url policy, url=%s", target_url)
         return ""
     try:
-        response = httpx.get(
+        # 不跟随重定向：避免公网地址 302 到内网；响应按块读取并限制总大小
+        with httpx.stream(
+            "GET",
             target_url,
             timeout=_RECON_TIMEOUT,
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": "Mozilla/5.0 (NexusSearch script recon)"},
-        )
-        body = response.text or ""
-        if len(body) > 6000:
-            body = body[:6000] + f"\n...（截断，总长 {len(response.text)} 字符）"
-        return (
-            f"GET {response.request.url} -> HTTP {response.status_code} "
-            f"(content-type: {response.headers.get('content-type', '')})\n{body}"
-        )
+        ) as response:
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in response.iter_bytes():
+                total += len(chunk)
+                if total > _RECON_MAX_BYTES:
+                    break
+                chunks.append(chunk)
+            encoding = response.encoding or "utf-8"
+            body = b"".join(chunks).decode(encoding, errors="replace")
+            if total > _RECON_MAX_BYTES:
+                body += f"\n...（截断，超过 {_RECON_MAX_BYTES} 字节）"
+            return (
+                f"GET {response.request.url} -> HTTP {response.status_code} "
+                f"(content-type: {response.headers.get('content-type', '')})\n{body[:6000]}"
+            )
     except Exception as exc:
         logger.warning("site recon failed, url=%s: %s", target_url, type(exc).__name__)
         return ""

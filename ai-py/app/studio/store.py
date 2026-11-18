@@ -258,16 +258,12 @@ class StudioStore:
             ).scalars().all()
         return [event_vo(row) for row in rows]
 
-    def list_sources(self, owner_user_id: int | None) -> list[dict[str, Any]]:
+    def list_sources(self, owner_user_id: int) -> list[dict[str, Any]]:
+        """只列出该用户自己的脚本源（含已停用）；公开源不属于“我的源”。"""
         with Session(self.engine) as session:
-            query = select(ScriptSourceRow)
-            if owner_user_id is not None:
-                query = query.where(
-                    (ScriptSourceRow.owner_user_id == owner_user_id)
-                    | (ScriptSourceRow.visibility == "PUBLIC")
-                )
-            else:
-                query = query.where(ScriptSourceRow.visibility == "PUBLIC")
+            query = select(ScriptSourceRow).where(
+                ScriptSourceRow.owner_user_id == owner_user_id
+            )
             rows = session.execute(query.order_by(ScriptSourceRow.id.desc())).scalars().all()
         return [source_vo(row) for row in rows]
 
@@ -343,6 +339,10 @@ class StudioStore:
                 .values(status=status)
             )
             session.commit()
+            return session.get(ScriptSourceRow, source_id)
+
+    def get_source_by_id(self, source_id: int) -> ScriptSourceRow | None:
+        with Session(self.engine) as session:
             return session.get(ScriptSourceRow, source_id)
 
     def source_by_name(self, name: str) -> ScriptSourceRow | None:

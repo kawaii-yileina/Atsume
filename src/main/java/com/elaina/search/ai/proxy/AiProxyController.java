@@ -270,8 +270,8 @@ public class AiProxyController {
                                 Integer maxTokens, Integer timeoutSeconds, Boolean enabled) {
     }
 
-    public record ScriptTaskBody(String kind, String targetUrl, String requirement,
-                                 String visibility) {
+    public record ScriptTaskBody(String kind, String sourceScriptName, String targetUrl,
+                                 String requirement, String visibility) {
     }
 
     private String encode(String value) {

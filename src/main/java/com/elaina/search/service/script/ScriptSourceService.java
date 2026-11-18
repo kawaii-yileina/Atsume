@@ -5,6 +5,7 @@ import java.util.List;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptSource;
+import com.elaina.search.model.enums.ScriptSourceStatusEnum;
 import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.model.vo.script.ScriptSourceVO;
 
@@ -49,6 +50,25 @@ public interface ScriptSourceService {
     boolean disable(long id);
 
     boolean enable(long id);
+
+    /**
+     * 由源所有者或管理员切换启用/停用状态。
+     *
+     * @param id     源 id
+     * @param userId 当前用户
+     * @param admin  是否管理员
+     * @param status 目标状态
+     */
+    boolean updateStatus(long id, long userId, boolean admin, ScriptSourceStatusEnum status);
+
+    /**
+     * 删除脚本源，仅所有者或管理员可操作。
+     *
+     * @param id     源 id
+     * @param userId 当前用户
+     * @param admin  是否管理员
+     */
+    boolean delete(long id, long userId, boolean admin);
 
     /**
      * 更新脚本的图片代理主机声明（脚本元数据 imageProxyHosts）。

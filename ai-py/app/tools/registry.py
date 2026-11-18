@@ -116,6 +116,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "kind": {"type": "string", "default": "NEW"},
+                "sourceScriptName": {"type": "string", "description": "修复已有源时必填的脚本名"},
                 "targetUrl": {"type": "string"},
                 "requirement": {"type": "string"},
                 "visibility": {"type": "string", "default": "PRIVATE"},
@@ -192,6 +193,62 @@ class ToolRegistry:
             logger.warning("tool unavailable, name=%s reason=%s", name, exc)
             self._audit(name, arguments, {"error": str(exc)}, False)
             return f"该工具暂不可用：{exc}"
+
+    def _review(self, arguments: dict[str, Any]) -> str:
+        """脚本安全审查：同步调用审核模型，结果只读，不写脚本源。"""
+        content = str(arguments.get("scriptContent") or "").strip()
+        if not content:
+            return "审查失败：scriptContent 不能为空。"
+        if self.llm_registry is None:
+            return "审查暂不可用：未配置模型。"
+        try:
+            safe, reasons, model = review_script(self.llm_registry, content)
+            result = {"safe": safe, "reasons": reasons, "model": model}
+            self.last_tool = "reviewScript"
+            self.last_result = result
+            self._audit("reviewScript", arguments, result, True)
+            return _to_text(result)
+        except Exception as exc:
+            logger.exception("review script failed")
+            self._audit("reviewScript", arguments, {"error": str(exc)}, False)
+            return f"审查失败：{type(exc).__name__}"
+
+    def _create_task(self, arguments: dict[str, Any]) -> str:
+        """创建异步脚本任务：只做入参与并发校验，实际执行交给后台线程池。"""
+        if self.studio_store is None or self.executor is None:
+            return "脚本任务暂不可用：服务未初始化。"
+        if self.user_id <= 0:
+            return "创建任务失败：请先登录。"
+        target_url = str(arguments.get("targetUrl") or "").strip()
+        if not target_url:
+            return "创建任务失败：targetUrl 不能为空。"
+        kind = str(arguments.get("kind") or "NEW").upper()
+        if kind not in {"NEW", "FIX"}:
+            kind = "NEW"
+        source_script_name = str(arguments.get("sourceScriptName") or "").strip()
+        if kind == "FIX" and not source_script_name:
+            return "创建任务失败：修复任务必须指定 sourceScriptName。"
+        if self.studio_store.count_active_tasks(self.user_id) > 0:
+            return "创建任务失败：已有进行中的脚本任务，请稍后再试。"
+        visibility = str(arguments.get("visibility") or "PRIVATE").upper()
+        if visibility not in {"PRIVATE", "PUBLIC"}:
+            visibility = "PRIVATE"
+        task = self.studio_store.create_task(
+            self.user_id,
+            kind,
+            target_url,
+            str(arguments.get("requirement") or ""),
+            visibility,
+            source_script_name=source_script_name,
+        )
+        self.executor.submit(run_script_task, self.studio_store, self.llm_registry,
+                             self.client, task.id)
+        result = {"id": task.id, "taskNo": task.task_no, "kind": task.kind,
+                  "status": task.status}
+        self.last_tool = "createScriptTask"
+        self.last_result = result
+        self._audit("createScriptTask", arguments, result, True)
+        return _to_text(result)
 
     def _audit(self, name: str, arguments: dict[str, Any], result: Any, success: bool) -> None:
         if not isinstance(self.store, SqlStore):

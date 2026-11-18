@@ -161,6 +161,16 @@ export function updateSourceVisibility(id: number, visibility: string) {
   return request.put<never, boolean>(`/script/sources/${id}/visibility`, { visibility })
 }
 
+/** 启用/停用脚本源：停用后搜索不再加载，但保留内容可随时恢复 */
+export function updateSourceStatus(id: number, status: 'ACTIVE' | 'DISABLED') {
+  return request.put<never, boolean>(`/script/sources/${id}/status`, { status })
+}
+
+/** 删除脚本源：仅源所有者或管理员可用，删除后需重新开发才能恢复 */
+export function deleteScriptSource(id: number) {
+  return request.delete<never, boolean>(`/script/sources/${id}`)
+}
+
 export function updateSourceImageProxy(id: number, payload: { imageProxy?: boolean; imageProxyHosts?: string[] }) {
   return request.put<never, boolean>(`/script/sources/${id}/image-proxy`, payload)
 }

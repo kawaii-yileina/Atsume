@@ -182,6 +182,34 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public boolean updateStatus(long id, long userId, boolean admin, ScriptSourceStatusEnum status) {
+        ScriptSource source = requireEditable(id, userId, admin);
+        ThrowUtils.throwIf(status == null, ErrorCode.PARAMS_ERROR, "脚本源状态非法");
+        ScriptSource update = new ScriptSource();
+        update.setId(id);
+        update.setStatus(status.getValue());
+        boolean updated = scriptSourceMapper.updateById(update) > 0;
+        if (updated) {
+            log.info("script source status changed, name={}, status={}, userId={}, admin={}",
+                    source.getScriptName(), status.getValue(), userId, admin);
+        }
+        return updated;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean delete(long id, long userId, boolean admin) {
+        ScriptSource source = requireEditable(id, userId, admin);
+        boolean deleted = scriptSourceMapper.deleteById(id) > 0;
+        if (deleted) {
+            log.info("script source deleted, name={}, id={}, userId={}, admin={}",
+                    source.getScriptName(), id, userId, admin);
+        }
+        return deleted;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void markReloaded(String scriptName) {
         if (StrUtil.isBlank(scriptName)) {
             return;

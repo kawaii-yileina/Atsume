@@ -16,9 +16,11 @@ import {
   listScriptTasks,
   requestPublicRevision,
   retryScriptTask,
+  deleteScriptSource,
   saveCredential,
   updateSourceContent,
   updateSourceImageProxy,
+  updateSourceStatus,
   updateSourceVisibility,
   type ScriptDevTaskVO,
   type ScriptRevisionVO,
@@ -168,6 +170,26 @@ async function onToggleVisibility(source: ScriptSourceVO, checked: boolean) {
   } finally {
     await loadSources()
   }
+}
+
+/** 停用后搜索不再加载该源；启用后立即重新参与搜索，不需要重新开发 */
+async function onToggleSourceStatus(source: ScriptSourceVO) {
+  const next = source.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
+  try {
+    await updateSourceStatus(source.id, next)
+    message.success(next === 'DISABLED'
+      ? '已停用，搜索不再使用该源'
+      : '已启用，源将重新参与搜索')
+  } finally {
+    await loadSources()
+  }
+}
+
+/** 删除源是硬删除，只有确认后才调用；删除后需要重新开发才能恢复 */
+async function onDeleteSource(source: ScriptSourceVO) {
+  await deleteScriptSource(source.id)
+  message.success('源已删除')
+  await loadSources()
 }
 
 /** 图片代理开关：整个脚本返回的图片统一走服务端代理 */
@@ -536,7 +558,7 @@ onUnmounted(() => {
                 <a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag>
               </template>
             </a-table-column>
-            <a-table-column title="操作" key="actions" width="150">
+            <a-table-column title="操作" key="actions" width="280">
               <template #default="{ record }">
                 <a-button type="link" size="small" :disabled="!canEdit(record)" @click="openScriptEditor(record)">
                   查看脚本
@@ -544,6 +566,21 @@ onUnmounted(() => {
                 <a-button type="link" size="small" :disabled="!canEdit(record)" @click="openProxyEditor(record)">
                   高级
                 </a-button>
+                <a-button
+                  type="link"
+                  size="small"
+                  :disabled="!canEdit(record)"
+                  @click="onToggleSourceStatus(record)"
+                >
+                  {{ record.status === 'ACTIVE' ? '停用' : '启用' }}
+                </a-button>
+                <a-popconfirm
+                  v-if="canEdit(record)"
+                  title="删除后需要重新开发才能恢复，确认删除该源？"
+                  @confirm="onDeleteSource(record)"
+                >
+                  <a-button type="link" size="small" danger>删除</a-button>
+                </a-popconfirm>
               </template>
             </a-table-column>
           </a-table>

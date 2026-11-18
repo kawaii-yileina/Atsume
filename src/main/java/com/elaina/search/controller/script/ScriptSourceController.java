@@ -9,6 +9,7 @@ import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.entity.script.ScriptSource;
+import com.elaina.search.model.enums.ScriptSourceStatusEnum;
 import com.elaina.search.model.enums.UserRoleEnum;
 import com.elaina.search.model.vo.user.LoginUserVO;
 import com.elaina.search.script.model.ScriptRegistry;
@@ -17,6 +18,7 @@ import com.elaina.search.service.user.UserService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -67,6 +69,36 @@ public class ScriptSourceController {
             scriptRegistry.reload();
         }
         return ResultUtils.success(updated);
+    }
+
+    @PutMapping("/{id}/status")
+    public BaseResponse<Boolean> updateStatus(@PathVariable long id,
+                                              @RequestBody Map<String, Object> body,
+                                              HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUserMustLogin(request);
+        Object raw = body == null ? null : body.get("status");
+        ScriptSourceStatusEnum status = raw instanceof String text
+                ? ScriptSourceStatusEnum.getEnumByValue(text) : null;
+        if (status == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "status 只能为 ACTIVE 或 DISABLED");
+        }
+        boolean admin = UserRoleEnum.ADMIN.getValue().equals(loginUser.getUserRole());
+        boolean updated = scriptSourceService.updateStatus(id, loginUser.getId(), admin, status);
+        if (updated) {
+            scriptRegistry.reload();
+        }
+        return ResultUtils.success(updated);
+    }
+
+    @DeleteMapping("/{id}")
+    public BaseResponse<Boolean> delete(@PathVariable long id, HttpServletRequest request) {
+        LoginUserVO loginUser = userService.getLoginUserMustLogin(request);
+        boolean admin = UserRoleEnum.ADMIN.getValue().equals(loginUser.getUserRole());
+        boolean deleted = scriptSourceService.delete(id, loginUser.getId(), admin);
+        if (deleted) {
+            scriptRegistry.reload();
+        }
+        return ResultUtils.success(deleted);
     }
 
     @PutMapping("/{id}/visibility")
