@@ -1,4 +1,5 @@
 package com.elaina.search.datasource.community;
+import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.dto.user.UserQueryRequest;
 
@@ -32,13 +33,13 @@ public class UserDataSource implements TypedDataSource<UserVO> {
     }
 
     @Override
-    public IPage<UserVO> doSearch(String searchText, long pageNum, long pageSize) {
-        // 复用用户域的受控查询：queryRequest=null 的登录上下文，按普通访客权限约束查询条件
+    public IPage<UserVO> doSearch(SearchQuery query) {
+        // 默认用户表受控查询（queryRequest=null 的登录场景由通用库权限约束，查询不到）
         com.elaina.search.model.dto.user.UserQueryRequest queryRequest =
                 new com.elaina.search.model.dto.user.UserQueryRequest();
-        queryRequest.setUserName(searchText);
-        queryRequest.setCurrent(pageNum);
-        queryRequest.setPageSize(pageSize);
+        queryRequest.setUserName(query.searchText());
+        queryRequest.setCurrent(query.pageNum());
+        queryRequest.setPageSize(query.pageSize());
         IPage<User> userPage = userService.pageUsers(queryRequest, null);
         return userService.getUserVOPage(userPage);
     }

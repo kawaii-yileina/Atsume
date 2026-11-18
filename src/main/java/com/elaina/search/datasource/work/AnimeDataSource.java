@@ -8,6 +8,7 @@ import java.util.Map;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.model.enums.SearchTypeEnum;
+import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.SourceOption;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.context.SearchContext;
@@ -43,21 +44,11 @@ public class AnimeDataSource implements TypedDataSource<WorkItem> {
     }
 
     @Override
-    public IPage<WorkItem> doSearch(String searchText, long pageNum, long pageSize) {
-        return doSearch(searchText, pageNum, pageSize, SearchContext.anonymous());
-    }
-
-    @Override
-    public IPage<WorkItem> doSearch(String searchText, long pageNum, long pageSize,
-                                    SearchContext context) {
-        return doSearch(searchText, pageNum, pageSize, context, null);
-    }
-
-    @Override
-    public IPage<WorkItem> doSearch(String searchText, long pageNum, long pageSize,
-                                    SearchContext context, List<String> sources) {
+    public IPage<WorkItem> doSearch(SearchQuery query) {
+        long pageNum = query.pageNum();
+        long pageSize = query.pageSize();
         AnimeMetadataService.SearchPage bangumi = metadataService.search(
-                searchText, pageNum, pageSize);
+                query.searchText(), pageNum, pageSize);
         List<WorkItem> records = new ArrayList<>();
         for (AnimeMetaVO meta : bangumi.items()) {
             records.add(toWorkItem(meta));
@@ -72,7 +63,7 @@ public class AnimeDataSource implements TypedDataSource<WorkItem> {
      */
     public IPage<WorkItem> searchSourcePage(String title, long pageNum, long pageSize,
                                             SearchContext context) {
-        return sourceDataSource.doSearch(title, pageNum, pageSize, context, null);
+        return sourceDataSource.doSearch(new SearchQuery(title, pageNum, pageSize, context, null, null));
     }
 
     @Override

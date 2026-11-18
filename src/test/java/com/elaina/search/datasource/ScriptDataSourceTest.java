@@ -89,7 +89,7 @@ class ScriptDataSourceTest {
     @Test
     @DisplayName("多脚本合并：故障脚本被隔离，正常脚本结果归一化返回")
     void should_merge_and_isolate() throws Exception {
-        ScriptDataSource dataSource = new ScriptDataSource("illustration", registryWithScripts());
+        ScriptDataSource dataSource = new ScriptDataSource("illustration", registryWithScripts(), ImageProxy.IDENTITY, 3, 10);
         assertEquals("illustration", dataSource.getType());
 
         IPage<GalleryItem> page = dataSource.doSearch("伊蕾娜", 1, 10);
@@ -109,7 +109,7 @@ class ScriptDataSourceTest {
     @Test
     @DisplayName("album 类型：图集条目 kind=gallery 且带 galleryUrl")
     void should_normalize_gallery_items() throws Exception {
-        ScriptDataSource dataSource = new ScriptDataSource("album", registryWithScripts());
+        ScriptDataSource dataSource = new ScriptDataSource("album", registryWithScripts(), ImageProxy.IDENTITY, 3, 10);
         IPage<GalleryItem> page = dataSource.doSearch("蕾姆", 1, 10);
         assertEquals(1, page.getRecords().size());
         assertEquals("gallery", page.getRecords().get(0).getKind());
@@ -119,7 +119,7 @@ class ScriptDataSourceTest {
     @Test
     @DisplayName("脚本输出的非法协议地址（javascript:/data:）被丢弃，不进入前端")
     void should_drop_non_http_urls_from_script_output() throws Exception {
-        ScriptDataSource dataSource = new ScriptDataSource("illustration", registryWithScripts());
+        ScriptDataSource dataSource = new ScriptDataSource("illustration", registryWithScripts(), ImageProxy.IDENTITY, 3, 10);
         IPage<GalleryItem> page = dataSource.doSearch("x", 1, 10);
         assertTrue(page.getRecords().stream().noneMatch(item -> "bad".equals(item.getTitle())));
         assertTrue(page.getRecords().stream()
@@ -130,7 +130,7 @@ class ScriptDataSourceTest {
     @DisplayName("源健康分降级：连续失败达阈值的脚本被跳过，不再重复触发失败")
     void should_skip_script_after_repeated_failures() throws Exception {
         ScriptRegistry newRegistry = registryWithScripts();
-        ScriptDataSource dataSource = new ScriptDataSource("illustration", newRegistry, ImageProxy.IDENTITY, 3);
+        ScriptDataSource dataSource = new ScriptDataSource("illustration", newRegistry, ImageProxy.IDENTITY, 3, 10);
 
         for (int i = 0; i < 4; i++) {
             IPage<GalleryItem> page = dataSource.doSearch("伊蕾娜", 1, 10);
@@ -143,7 +143,7 @@ class ScriptDataSourceTest {
     @Test
     @DisplayName("空脚本集：返回空页不抛错")
     void should_return_empty_for_missing_type() throws Exception {
-        ScriptDataSource dataSource = new ScriptDataSource("video", registryWithScripts());
+        ScriptDataSource dataSource = new ScriptDataSource("video", registryWithScripts(), ImageProxy.IDENTITY, 3, 10);
         IPage<GalleryItem> page = dataSource.doSearch("x", 1, 10);
         assertTrue(page.getRecords().isEmpty());
     }
@@ -183,7 +183,7 @@ class ScriptDataSourceTest {
                 """, StandardCharsets.UTF_8);
         registry.load();
 
-        ScriptDataSource dataSource = new ScriptDataSource("album", registry);
+        ScriptDataSource dataSource = new ScriptDataSource("album", registry, ImageProxy.IDENTITY, 3, 10);
         IPage<GalleryItem> page = dataSource.doSearch("x", 1, 10);
         // 每脚本预算 = 10/2 = 5，轮转合并后本页 10 条，两个源各占 5 条（不再被先注册脚本吃满）
         assertEquals(10, page.getRecords().size());

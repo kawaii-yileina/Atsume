@@ -1,5 +1,6 @@
 package com.elaina.search.datasource.community;
 import com.elaina.search.datasource.DataSource;
+import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.enums.SearchTypeEnum;
 
@@ -36,11 +37,11 @@ public class PostDataSource implements TypedDataSource<PostVO> {
     }
 
     @Override
-    public IPage<PostVO> doSearch(String searchText, long pageNum, long pageSize) {
+    public IPage<PostVO> doSearch(SearchQuery query) {
         PostQueryRequest queryRequest = new PostQueryRequest();
-        queryRequest.setSearchText(searchText);
-        queryRequest.setCurrent(pageNum);
-        queryRequest.setPageSize(pageSize);
+        queryRequest.setSearchText(query.searchText());
+        queryRequest.setCurrent(query.pageNum());
+        queryRequest.setPageSize(query.pageSize());
         // 走 ES 全文检索（M3 已实现），数据源只做签名适配
         IPage<Post> postPage = postService.searchFromEs(queryRequest);
         return postService.getPostVOPage(postPage);

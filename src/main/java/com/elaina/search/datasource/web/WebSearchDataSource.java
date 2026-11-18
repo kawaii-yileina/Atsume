@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.script.engine.ScriptCookieStore;
@@ -66,14 +67,10 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
     }
 
     @Override
-    public IPage<WebResult> doSearch(String searchText, long pageNum, long pageSize) {
-        return doSearch(searchText, pageNum, pageSize, SearchContext.anonymous());
-    }
-
-    @Override
-    public IPage<WebResult> doSearch(String searchText, long pageNum, long pageSize,
-                                     SearchContext context) {
-        int limit = (int) Math.min(pageSize, 20);
+    public IPage<WebResult> doSearch(SearchQuery query) {
+        String searchText = query.searchText();
+        SearchContext context = query.context();
+        int limit = (int) Math.min(query.pageSize(), 20);
         List<WebResult> merged = new ArrayList<>();
         List<CompletableFuture<Void>> futures = new ArrayList<>();
 
@@ -104,7 +101,7 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
 
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
 
-        Page<WebResult> page = new Page<>(pageNum, pageSize, merged.size());
+        Page<WebResult> page = new Page<>(query.pageNum(), query.pageSize(), merged.size());
         page.setRecords(merged);
         return page;
     }

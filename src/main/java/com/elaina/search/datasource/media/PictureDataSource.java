@@ -1,4 +1,5 @@
 package com.elaina.search.datasource.media;
+import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
 
 import java.io.IOException;
@@ -45,8 +46,11 @@ public class PictureDataSource implements TypedDataSource<Picture> {
     }
 
     @Override
-    public IPage<Picture> doSearch(String searchText, long pageNum, long pageSize) {
-        // 必应图片分页参数：first = (页码-1)*每页数 + 1
+    public IPage<Picture> doSearch(SearchQuery query) {
+        String searchText = query.searchText();
+        long pageNum = query.pageNum();
+        long pageSize = query.pageSize();
+        // 响应图片分页参数：first = (页码-1)*每页条数 + 1
         long first = (pageNum - 1) * pageSize + 1;
         Document doc;
         try {

@@ -96,7 +96,7 @@ class DataSourceRegistryTest {
         }
 
         @Override
-        public IPage<Object> doSearch(String searchText, long pageNum, long pageSize) {
+        public IPage<Object> doSearch(SearchQuery query) {
             return new Page<>();
         }
     }

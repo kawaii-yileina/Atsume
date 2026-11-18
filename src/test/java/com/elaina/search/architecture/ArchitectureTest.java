@@ -45,6 +45,15 @@ class ArchitectureTest {
     }
 
     @Test
+    void datasource_layer_must_not_depend_on_web_or_orchestration_layers() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("..search.datasource..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("..search.controller..", "..search.manager..");
+        rule.check(importedClasses);
+    }
+
+    @Test
     void controller_layer_must_not_access_data_layer_directly() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("..search.controller..")
