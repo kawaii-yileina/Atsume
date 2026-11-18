@@ -18,6 +18,7 @@ from app.studio.models import (
 )
 from app.studio.pipeline import run_script_task
 from app.studio.store import StudioStore
+from app.support.prompt import wrap_untrusted
 from app.tools.client import ToolClient
 
 
@@ -358,7 +359,8 @@ def admin_disable_source(source_id: int, request: Request, _: None = Depends(req
         fail(404, "脚本源不存在")
     # 先让搜索侧真正停用并重载，失败就返回错误，不能只改数据库后假装成功
     try:
-        tools(request).call("disableScript", {"name": row.script_name}, user_id(request))
+        tools(request).call("disableScript", {"name": row.script_name, "admin": True},
+                            user_id(request))
     except Exception as exc:
         logger.warning("disable script in search failed, name=%s", row.script_name, exc_info=True)
         fail(502, "停用源失败，请稍后重试")
@@ -380,6 +382,7 @@ def admin_enable_source(source_id: int, request: Request, _: None = Depends(requ
             "description": row.description or "",
             "revisionId": row.active_revision_id,
             "visibility": row.visibility,
+            "admin": True,
         }, user_id(request))
     except Exception as exc:
         logger.warning("enable script in search failed, name=%s", row.script_name, exc_info=True)
@@ -466,6 +469,7 @@ def _publish(request: Request, row, visibility: str, actor: str = "OWNER") -> No
         "description": json.loads(row.meta_json or "{}").get("description", ""),
         "revisionId": row.id,
         "visibility": visibility,
+        "admin": actor.startswith("ADMIN"),
     }, user_id(request))
     if not response or not response.get("published"):
         fail(502, "脚本发布失败")
@@ -516,14 +520,16 @@ _RERANK_SYSTEM = """
 def _rerank_prompt(body: RerankRequest) -> str:
     lines = [f"查询：{body.searchText}", f"级别：{body.level}", "候选："]
     for item in body.candidates:
-        lines.extend([
-            f"[{item.index}] 来源：{item.source}",
+        # 网页标题/摘要/正文都来自外部页面，必须作为不可信内容交给模型
+        detail = "\n".join([
             f"标题：{item.title}",
             f"摘要：{item.snippet}",
             f"URL：{item.url}",
         ])
         if item.content:
-            lines.append(f"正文：{item.content[:1500]}")
+            detail += f"\n正文：{item.content[:1500]}"
+        lines.append(f"[{item.index}] 来源：{item.source}")
+        lines.append(wrap_untrusted(f"candidate_{item.index}", detail))
     return "\n".join(lines)
 
 

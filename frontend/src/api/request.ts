@@ -34,8 +34,15 @@ request.interceptors.response.use(
     return response.data
   },
   (error) => {
-    // 网络层错误统一提示（不含堆栈信息，遵循安全要求）
-    message.error('网络异常，请稍后重试')
+    // 优先展示后端统一返回体里的 message；Python 的 4xx 也走这里
+    const body = error?.response?.data as BaseResponse<unknown> | undefined
+    if (body && typeof body.message === 'string' && body.message) {
+      message.error(body.message)
+    } else if (error?.code === 'ECONNABORTED') {
+      message.error('请求超时，请稍后重试')
+    } else {
+      message.error('服务异常，请稍后重试')
+    }
     return Promise.reject(error)
   },
 )

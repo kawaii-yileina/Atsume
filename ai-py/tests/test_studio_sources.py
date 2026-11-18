@@ -1,13 +1,20 @@
 from types import SimpleNamespace
 
-from sqlalchemy import create_engine
+from sqlalchemy import BigInteger, create_engine
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
 
-from app.memory.store import Base
+from app.memory.store import Base, SqlStore
 from app.studio.models import ScriptSourceRow
 from app.studio.pipeline import is_public_http_url
 from app.studio.store import StudioStore
 from app.tools.registry import ToolRegistry
+
+
+@compiles(BigInteger, "sqlite")
+def _bigint_as_integer(type_, compiler, **kw):
+    # SQLite 只有 INTEGER PRIMARY KEY 才会自增，测试库按 INTEGER 建表
+    return "INTEGER"
 
 
 class _FakeLlm:
@@ -114,3 +121,18 @@ def test_recon_url_policy_blocks_private_targets():
     assert is_public_http_url("http://[::1]/") is False
     assert is_public_http_url("file:///etc/passwd") is False
     assert is_public_http_url("not-a-url") is False
+
+def test_delete_session_removes_messages_and_recreates_cleanly():
+    store = SqlStore("sqlite://")
+
+    assert store.ensure_session("s-1", 7) == 7
+    store.append_message("s-1", "user", "hello")
+    assert len(store.list_messages("s-1")) == 1
+
+    assert store.delete_session("s-1", 7) is True
+    assert store.session_owner("s-1") is None
+    assert store.list_messages("s-1") == []
+
+    # 同一 sessionKey 再次使用应视为新会话，而不是撞唯一键或读到旧消息
+    assert store.ensure_session("s-1", 7) == 7
+    assert store.list_messages("s-1") == []

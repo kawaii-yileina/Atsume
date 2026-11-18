@@ -1,11 +1,12 @@
-﻿import json
+import json
 import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, Integer, String, Text, create_engine, select
+from sqlalchemy import BigInteger, DateTime, Integer, String, Text, create_engine, delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import Settings
@@ -124,10 +125,9 @@ class SqlStore:
 
     def ensure_session(self, session_key: str, user_id: int) -> int:
         with self.session_factory() as session:
+            # 不复用已删除会话的记忆，同一个 key 再次使用视为全新会话
             row = session.scalar(
-                select(SessionRow).where(
-                    SessionRow.session_key == session_key, SessionRow.is_delete == 0
-                )
+                select(SessionRow).where(SessionRow.session_key == session_key)
             )
             if row is None:
                 row = SessionRow(
@@ -136,11 +136,48 @@ class SqlStore:
                     memory_state="[]",
                 )
                 session.add(row)
+                try:
+                    session.commit()
+                except IntegrityError:
+                    # 并发首次创建：另一个请求已插入，回滚后按已存在会话继续
+                    session.rollback()
+                    row = session.scalar(
+                        select(SessionRow).where(SessionRow.session_key == session_key)
+                    )
+                    if row is None:
+                        raise
+                    return self._adopt_session(session, row, user_id)
+            elif row.is_delete:
+                session.execute(
+                    delete(MessageRow).where(MessageRow.session_key == session_key)
+                )
+                row.is_delete = 0
+                row.memory_state = "[]"
+                row.title = None
+                row.update_time = datetime.now()
+                if user_id > 0:
+                    row.user_id = user_id
+                session.commit()
             elif (row.user_id is None or row.user_id == 0) and user_id > 0:
                 row.user_id = user_id
                 row.update_time = datetime.now()
-            session.commit()
+                session.commit()
             return int(row.user_id or 0)
+
+    def _adopt_session(self, session: Session, row: SessionRow, user_id: int) -> int:
+        """并发插入冲突后的收尾：复用已存在会话，必要时补齐匿名会话的归属。"""
+        if row.is_delete:
+            session.execute(
+                delete(MessageRow).where(MessageRow.session_key == row.session_key)
+            )
+            row.is_delete = 0
+            row.memory_state = "[]"
+            row.title = None
+        if (row.user_id is None or row.user_id == 0) and user_id > 0:
+            row.user_id = user_id
+        row.update_time = datetime.now()
+        session.commit()
+        return int(row.user_id or 0)
 
     def session_owner(self, session_key: str) -> int | None:
         with self.session_factory() as session:
@@ -214,6 +251,10 @@ class SqlStore:
             )
             if row is None:
                 return False
+            # 软删会话的同时物理删除消息，确保删除后不能再读到历史
+            session.execute(
+                delete(MessageRow).where(MessageRow.session_key == session_key)
+            )
             row.is_delete = 1
             session.commit()
             return True

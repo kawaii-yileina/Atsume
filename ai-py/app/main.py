@@ -5,8 +5,10 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agent.agent import PythonAgent
 from app.config import get_settings
@@ -101,7 +103,10 @@ async def list_messages(
 ) -> dict[str, Any]:
     user_id = current_user_id(request)
     owner = store.session_owner(session_key)
-    if owner is not None and owner != 0 and owner != user_id:
+    # owner 为 None 表示会话不存在或已删除，不能再返回空列表冒充成功
+    if owner is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    if owner != 0 and owner != user_id:
         raise HTTPException(status_code=403, detail="session belongs to another user")
     messages = store.list_messages(session_key)
     return ok(
@@ -183,6 +188,23 @@ async def chat(body: ChatRequest, request: Request, _: None = Depends(require_in
             final = item["data"]
     store.append_message(body.sessionId, "assistant", final.get("reply", ""), final.get("resultBlocks"))
     return ok(final)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    # 与 Java 侧 BaseResponse 对齐，前端才能拿到真实错误原因
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"code": exc.status_code, "data": None, "message": str(exc.detail)},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception(_: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"code": 422, "data": None, "message": f"参数校验失败：{exc.errors()}"},
+    )
 
 
 @app.exception_handler(Exception)

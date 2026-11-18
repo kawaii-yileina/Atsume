@@ -8,7 +8,10 @@ import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.manager.SearchFacade;
+import com.elaina.search.model.entity.script.ScriptRevision;
+import com.elaina.search.model.entity.script.ScriptSource;
 import com.elaina.search.model.vo.search.SearchVO;
+import com.elaina.search.script.model.ScriptRegistry;
 import com.elaina.search.script.test.ScriptTestRunner;
 import com.elaina.search.script.test.TestExecution;
 import com.elaina.search.service.personal.DiscoveryService;
@@ -46,6 +49,9 @@ class ToolHttpControllerTest {
 
     @Mock
     private ScriptSourceService scriptSourceService;
+
+    @Mock
+    private ScriptRegistry scriptRegistry;
 
     @Mock
     private ScriptTestRunner scriptTestRunner;
@@ -110,6 +116,61 @@ class ToolHttpControllerTest {
         assertNotNull(data);
         assertEquals(true, data.get("success"));
         assertEquals("SUCCEEDED", data.get("status"));
+    }
+
+    @Test
+    void rejects_publish_of_other_users_revision() {
+        ScriptRevision revision = new ScriptRevision();
+        revision.setId(100L);
+        revision.setScriptName("age");
+        revision.setOwnerUserId(2L);
+        revision.setContent("/* nexus-script {\"name\":\"age\",\"searchType\":\"anime\"} */");
+        when(scriptRevisionService.getById(100L)).thenReturn(revision);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> controller.call(new ToolHttpController.ToolCallRequest("publishScript",
+                        Map.of("name", "age", "content", revision.getContent(),
+                                "revisionId", 100L, "visibility", "PRIVATE")),
+                        "token", "9", "trace"));
+        assertEquals(ErrorCode.NO_AUTH_ERROR.getCode(), error.getCode());
+    }
+
+    @Test
+    void allows_admin_to_publish_another_users_revision() {
+        ScriptRevision revision = new ScriptRevision();
+        revision.setId(100L);
+        revision.setScriptName("age");
+        revision.setOwnerUserId(2L);
+        revision.setContent("/* nexus-script {\"name\":\"age\",\"searchType\":\"anime\"} */");
+        when(scriptRevisionService.getById(100L)).thenReturn(revision);
+        ScriptSource source = new ScriptSource();
+        source.setId(1L);
+        source.setScriptName("age");
+        source.setOwnerUserId(2L);
+        when(scriptSourceService.getByName("age")).thenReturn(source);
+        when(scriptSourceService.applyRevision(any(), any())).thenReturn(source);
+
+        BaseResponse<Object> response = controller.call(
+                new ToolHttpController.ToolCallRequest("publishScript",
+                        Map.of("name", "age", "content", revision.getContent(),
+                                "revisionId", 100L, "visibility", "PUBLIC", "admin", true)),
+                "token", "9", "trace");
+
+        assertEquals(0, response.getCode());
+    }
+
+    @Test
+    void rejects_disable_of_other_users_source() {
+        ScriptSource source = new ScriptSource();
+        source.setId(1L);
+        source.setScriptName("age");
+        source.setOwnerUserId(2L);
+        when(scriptSourceService.getByName("age")).thenReturn(source);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> controller.call(new ToolHttpController.ToolCallRequest("disableScript",
+                        Map.of("name", "age")), "token", "9", "trace"));
+        assertEquals(ErrorCode.NO_AUTH_ERROR.getCode(), error.getCode());
     }
 
     @Test

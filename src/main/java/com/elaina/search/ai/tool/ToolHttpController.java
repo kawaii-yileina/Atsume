@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.elaina.search.ai.proxy.AiPyProperties;
 import com.elaina.search.common.BaseResponse;
@@ -129,7 +130,7 @@ public class ToolHttpController {
             case "diagnoseScriptSource" -> diagnoseScriptSource(payload);
             case "testScript" -> testScript(payload);
             case "publishScript" -> publishScript(payload, userId);
-            case "disableScript" -> disableScript(requireText(payload, "name"));
+            case "disableScript" -> disableScript(payload, userId);
             case "health" -> Map.of("status", "UP");
             default -> throw new BusinessException(ErrorCode.PARAMS_ERROR, "未知工具: " + tool);
         };
@@ -301,7 +302,15 @@ public class ToolHttpController {
         String name = requireText(payload, "name");
         String content = requireText(payload, "content");
         String visibility = text(payload, "visibility");
-        ScriptRevision revision = revision(payload, name, content, userId);
+        boolean admin = Boolean.TRUE.equals(payload.get("admin"));
+        ScriptRevision revision = revision(payload, name, content, userId, admin);
+        if (admin) {
+            // 管理员审核通过时修订属于作者，覆盖前把归属对齐到已有源，避免误改他人归属
+            ScriptSource existing = scriptSourceService.getByName(name);
+            if (existing != null) {
+                revision.setOwnerUserId(existing.getOwnerUserId());
+            }
+        }
         ScriptVisibilityEnum target = ScriptVisibilityEnum.getEnumByValue(visibility);
         ScriptSource source = scriptSourceService.applyRevision(
                 revision, target == null ? ScriptVisibilityEnum.PRIVATE : target);
@@ -309,10 +318,15 @@ public class ToolHttpController {
         return Map.of("published", true, "name", source.getScriptName());
     }
 
-    private Object disableScript(String name) {
+    private Object disableScript(Map<String, Object> payload, long userId) {
+        String name = requireText(payload, "name");
+        boolean admin = Boolean.TRUE.equals(payload.get("admin"));
         ScriptSource source = scriptSourceService.getByName(name);
         if (source == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
+        }
+        if (!admin && !Objects.equals(source.getOwnerUserId(), userId)) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "只能停用自己的脚本源");
         }
         boolean disabled = scriptSourceService.disable(source.getId());
         scriptRegistry.reload();
@@ -320,7 +334,7 @@ public class ToolHttpController {
     }
 
     private ScriptRevision revision(Map<String, Object> payload, String name, String content,
-                                    long userId) {
+                                    long userId, boolean admin) {
         Long revisionId = numberOrNull(payload, "revisionId");
         ScriptRevision revision = revisionId == null ? null : scriptRevisionService.getById(revisionId);
         if (revision == null) {
@@ -329,6 +343,8 @@ public class ToolHttpController {
             revision.setScriptName(name);
             revision.setOwnerUserId(userId);
             revision.setContent(content);
+        } else if (!admin && !Objects.equals(revision.getOwnerUserId(), userId)) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "只能发布自己的脚本修订");
         }
         return revision;
     }

@@ -113,6 +113,20 @@ class StudioStore:
             )
             session.commit()
 
+    def mark_running(self, task_id: int) -> bool:
+        """仅允许 QUEUED 转 RUNNING，避免覆盖用户刚写入的 CANCELED。"""
+        with Session(self.engine) as session:
+            result = session.execute(
+                ScriptDevTaskRow.__table__.update()
+                .where(
+                    ScriptDevTaskRow.id == task_id,
+                    ScriptDevTaskRow.status == "QUEUED",
+                )
+                .values(status="RUNNING", stage="RECON")
+            )
+            session.commit()
+            return result.rowcount > 0
+
     def count_active_tasks(self, owner_user_id: int) -> int:
         with Session(self.engine) as session:
             return session.execute(

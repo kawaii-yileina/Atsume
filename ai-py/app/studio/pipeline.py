@@ -40,13 +40,20 @@ _RECON_TIMEOUT = 10.0
 _TEST_FEEDBACK_LIMIT = 2000
 
 
+def _task_canceled(store: StudioStore, task_id: int) -> bool:
+    """取消只能尽力而为：在阶段切换和发布前重新确认，避免已取消任务继续发布。"""
+    current = store.get_task(task_id)
+    return current is None or current.status == "CANCELED"
+
+
 def run_script_task(
     store: StudioStore, llm: LlmRegistry, tool_client: ToolClient, task_id: int
 ) -> None:
     task = store.get_task(task_id)
-    if task is None:
+    if task is None or not store.mark_running(task_id):
+        # 任务已被取消或状态不是 QUEUED，直接退出，不覆盖用户的操作
         return
-    store.update_task(task_id, status="RUNNING", stage="RECON")
+    task = store.get_task(task_id) or task
     previous_content: str | None = None
     original_search_type = ""
     force_script_name = ""
@@ -115,6 +122,8 @@ def run_script_task(
                 continue
 
             # 先实测（确定且便宜），再花审核 token；实测失败时把完整结果回喂给模型精确修复
+            if _task_canceled(store, task_id):
+                return
             store.update_task(task_id, stage="TEST")
             keywords = meta.get("testKeywords") or []
             keyword = str(keywords[0]) if keywords else "test"
@@ -134,6 +143,8 @@ def run_script_task(
                 feedback = _test_feedback(test_result)
                 continue
 
+            if _task_canceled(store, task_id):
+                return
             store.update_task(task_id, stage="QUALITY")
             quality_ok, quality_problems = quality_check(test_result)
             store.update_revision(
@@ -151,6 +162,8 @@ def run_script_task(
                 feedback = quality_problems
                 continue
 
+            if _task_canceled(store, task_id):
+                return
             store.update_task(task_id, stage="AI_REVIEW")
             safe, reasons, review_model = review_script(llm, content)
             store.update_revision(
@@ -166,6 +179,8 @@ def run_script_task(
                 feedback = reasons
                 continue
 
+            if _task_canceled(store, task_id):
+                return
             final_status = (
                 REV_PENDING_ADMIN
                 if current.visibility == VISIBILITY_PUBLIC
