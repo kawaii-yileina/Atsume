@@ -198,6 +198,9 @@ def run_script_task(
                           error_message=f"脚本开发超过 {MAX_ROUNDS} 轮仍未通过")
     except Exception as exc:
         logger.exception("script task failed, taskId=%s", task_id)
+        # 任务已被取消时不要用 FAILED / DONE 覆盖用户写入的 CANCELED
+        if _task_canceled(store, task_id):
+            return
         if last_revision_id:
             store.update_revision(last_revision_id, status=REV_FAILED)
         store.update_task(task_id, status=TASK_FAILED, stage="FAILED",
@@ -215,13 +218,14 @@ def is_public_http_url(url: str) -> bool:
     DNS 解析发生在校验时，真正连接仍由 httpx 再做一次解析，无法完全防御
     DNS 重绑定；生产环境建议配合出网代理或固定解析结果。
     """
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        # 非法端口/非法 IPv6 字面量会在访问 port/hostname 时抛 ValueError，需按不可用处理
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
         infos = socket.getaddrinfo(parsed.hostname, port, proto=socket.IPPROTO_TCP)
-    except OSError:
+    except (OSError, ValueError):
         return False
     if not infos:
         return False

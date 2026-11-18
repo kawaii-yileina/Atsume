@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.memory.store import Base, SqlStore
 from app.studio.models import ScriptSourceRow
-from app.studio.pipeline import is_public_http_url
+from app.studio.pipeline import is_public_http_url, run_script_task
 from app.studio.store import StudioStore
 from app.tools.registry import ToolRegistry
 
@@ -121,6 +121,75 @@ def test_recon_url_policy_blocks_private_targets():
     assert is_public_http_url("http://[::1]/") is False
     assert is_public_http_url("file:///etc/passwd") is False
     assert is_public_http_url("not-a-url") is False
+
+
+def test_recon_url_policy_rejects_malformed_ports_without_raising():
+    # 非法端口/非法 IPv6 字面量曾直接抛 ValueError，导致侦察线程中断、任务永久 RUNNING
+    assert is_public_http_url("http://example.com:99999/") is False
+    assert is_public_http_url("http://example.com:abc/") is False
+    assert is_public_http_url("http://[::1") is False
+
+
+class _TaskState:
+    def __init__(self):
+        self.id = 1
+        self.task_no = "demo-0101-a1"
+        self.kind = "NEW"
+        self.target_url = ""
+        self.requirement = ""
+        self.source_script_name = None
+        self.visibility = "PRIVATE"
+        self.owner_user_id = 9
+        self.round_no = 0
+        self.status = "QUEUED"
+        self.stage = "QUEUED"
+
+
+class _CanceledStore:
+    def __init__(self):
+        self.task = _TaskState()
+        self.canceled = False
+        self.updates = []
+
+    def get_task(self, task_id):
+        if self.canceled:
+            self.task.status = "CANCELED"
+        return self.task
+
+    def mark_running(self, task_id):
+        self.task.status = "RUNNING"
+        return True
+
+    def get_source_by_name(self, name):
+        return None
+
+    def update_task(self, task_id, **values):
+        self.updates.append(values)
+        if "status" in values:
+            self.task.status = values["status"]
+
+    def update_revision(self, *args, **kwargs):
+        pass
+
+    def create_revision(self, **kwargs):
+        raise RuntimeError("boom")
+
+
+class _CancelLlm:
+    def __init__(self, store):
+        self.store = store
+
+    def complete(self, role, system_prompt, user_prompt):
+        self.store.canceled = True
+        return "```js\nfunction search(k, p, o){ return {items: []}; }\n```", "fake-model"
+
+
+def test_canceled_task_is_not_marked_failed_when_stage_raises():
+    store = _CanceledStore()
+    run_script_task(store, _CancelLlm(store), None, store.task.id)
+
+    assert store.task.status == "CANCELED"
+    assert all(value.get("status") != "FAILED" for value in store.updates)
 
 def test_delete_session_removes_messages_and_recreates_cleanly():
     store = SqlStore("sqlite://")
