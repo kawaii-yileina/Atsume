@@ -7,6 +7,7 @@ import java.util.Map;
 import com.elaina.search.service.llm.LlmConfigService;
 
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,9 @@ import org.springframework.stereotype.Component;
  * LLM 提供者注册表（A4.1 §9.1）：按角色解析 provider/model，支持运行时刷新
  * 配置来源由 {@link LlmConfigService} 决定（DB 覆盖 > 配置文件 > nexus.ai）。
  * 管理员更新配置后发布 {@link LlmConfigChangedEvent}，本类监听并重建，**无需重启**。
+ *
+ * 启动阶段不再在构造器里刷新：解析配置会查数据库并创建 LangChain4j 模型，
+ * 只有 AI 功能才需要。第一次使用时初始化，正常启动则由后台预热完成。
  *
  * @author elaina
  */
@@ -30,9 +34,29 @@ public class LlmProviderRegistry {
 
     private volatile Map<LlmRole, ChatModel> chatModels = Map.of();
 
+    /**
+     * 流式模型缓存，AI 助手对话需要边生成边推送给前端。
+     */
+    private volatile Map<LlmRole, StreamingChatModel> streamingModels = Map.of();
+
+    private volatile boolean initialized = false;
+
     public LlmProviderRegistry(LlmConfigService llmConfigService, LlmProperties llmProperties) {
         this.llmConfigService = llmConfigService;
         this.llmProperties = llmProperties;
+    }
+
+    /**
+     * 启动预热：在后台解析配置并建好模型，用户第一次用 AI 时不用等。
+     */
+    public void warmUp() {
+        ensureInitialized();
+    }
+
+    private void ensureInitialized() {
+        if (initialized) {
+            return;
+        }
         refresh();
     }
 
@@ -51,7 +75,9 @@ public class LlmProviderRegistry {
     public synchronized void refresh() {
         Map<LlmRole, LlmProvider> providerMap = new EnumMap<>(LlmRole.class);
         Map<LlmRole, ChatModel> modelMap = new EnumMap<>(LlmRole.class);
+        Map<LlmRole, StreamingChatModel> streamingMap = new EnumMap<>(LlmRole.class);
         Map<String, ChatModel> cache = new HashMap<>();
+        Map<String, StreamingChatModel> streamingCache = new HashMap<>();
         for (LlmRole role : LlmRole.values()) {
             ResolvedLlmConfig config;
             try {
@@ -65,12 +91,23 @@ public class LlmProviderRegistry {
             }
             String cacheKey = config.baseUrl() + "|" + config.apiKey() + "|" + config.model()
                     + "|" + config.temperature() + "|" + config.maxTokens() + "|" + config.timeoutSeconds();
-            ChatModel model = cache.computeIfAbsent(cacheKey, key -> buildModel(config));
-            providerMap.put(role, new LangChain4jLlmProvider(model, config.model()));
-            modelMap.put(role, model);
+            try {
+                ChatModel model = cache.computeIfAbsent(cacheKey, key -> buildModel(config));
+                StreamingChatModel streamingModel = streamingCache.computeIfAbsent(cacheKey,
+                        key -> buildStreamingModel(config));
+                providerMap.put(role, new LangChain4jLlmProvider(model, config.model()));
+                modelMap.put(role, model);
+                streamingMap.put(role, streamingModel);
+            } catch (RuntimeException e) {
+                // 单个角色配置错误不能影响其他角色，管理员改回正确配置后再次刷新即可恢复。
+                log.warn("build llm model failed, role={}, baseUrl={}, reason={}",
+                        role.getValue(), config.baseUrl(), e.getMessage());
+            }
         }
         this.providers = Map.copyOf(providerMap);
         this.chatModels = Map.copyOf(modelMap);
+        this.streamingModels = Map.copyOf(streamingMap);
+        this.initialized = true;
         log.info("LlmProviderRegistry refreshed, availableRoles={}", providers.keySet());
     }
 
@@ -78,6 +115,7 @@ public class LlmProviderRegistry {
      * 取角色提供者；未配置/不可用返回 null
      */
     public LlmProvider get(LlmRole role) {
+        ensureInitialized();
         return providers.get(role);
     }
 
@@ -85,19 +123,35 @@ public class LlmProviderRegistry {
      * 取角色底层 ChatModel（供带工具的 AiServices 使用）；不可用返回 null
      */
     public ChatModel getChatModel(LlmRole role) {
+        ensureInitialized();
         return chatModels.get(role);
+    }
+
+    /**
+     * 取角色底层流式模型（供 AI 助手 SSE 对话使用）；不可用返回 null。
+     */
+    public StreamingChatModel getStreamingChatModel(LlmRole role) {
+        ensureInitialized();
+        return streamingModels.get(role);
     }
 
     /**
      * 角色是否可用
      */
     public boolean available(LlmRole role) {
+        ensureInitialized();
         LlmProvider provider = providers.get(role);
         return provider != null && provider.available();
     }
 
     private ChatModel buildModel(ResolvedLlmConfig config) {
         return ChatModelFactory.buildChatModel(config.baseUrl(), config.apiKey(), config.model(),
+                config.temperature(), config.maxTokens(), config.timeoutSeconds(),
+                llmProperties.isReturnThinking(), llmProperties.isSendThinking());
+    }
+
+    private StreamingChatModel buildStreamingModel(ResolvedLlmConfig config) {
+        return ChatModelFactory.buildStreamingChatModel(config.baseUrl(), config.apiKey(), config.model(),
                 config.temperature(), config.maxTokens(), config.timeoutSeconds(),
                 llmProperties.isReturnThinking(), llmProperties.isSendThinking());
     }

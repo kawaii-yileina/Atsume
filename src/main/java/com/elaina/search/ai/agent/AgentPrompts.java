@@ -68,17 +68,20 @@ public final class AgentPrompts {
     private static final String SCRIPT_WORKFLOW = """
             工作方式（代码优先）：
             1. 先调用 readSkill("script-contract") 读取沙箱契约、item 字段规范与番剧视频源要求。
-            2. 用 fetchPage/fetchJson 抓取目标站点并观察真实结构；单次抓取失败可再换 1 个地址重试。
-               不要捏造数据；确认抓不到时如实告知信息，不写脚本。
+            2. 用 fetchPage/fetchJson 抓取目标站点并观察真实结构；目标接口必须 POST 时用 postJson。
+               单次抓取失败可再换 1 个地址重试；不要捏造数据，确认抓不到时如实告知信息，不写脚本。
             3. 用 listScriptCatalog/readScript 参考现有写法，避免命名冲突。
             4. 编写完整可执行脚本：含 nexus-script 元数据头（name/searchType/displayName/requiresAuth/
                allowedHosts/filters/testKeywords）与 search(keyword, page, opts) 函数；禁止片段、diff、演示数据。
-               其中 testKeywords 必须是该站点真实能搜出结果的 2 个不同关键词；allowedHosts 必须包含脚本实际访问的域名。
-            5. 如果 searchType 是 anime，detail(url) 的 units[].url 必须是可直接播放的 mp4、webm、ogg 或 m3u8 地址。
-               详情页只有播放页时继续请求播放页；播放页里是播放器 iframe 时继续请求 iframe 并解析真实视频地址。
-               禁止把详情页、播放页、播放器 iframe 或其他中间页当作视频地址返回。
-            6. 用 runSandboxTest 自测搜索；失败则依据报告修订。番剧脚本还要人工核对 detail 返回的 units 地址确实是视频直链。
-            7. 出网仅 GET、域名必须在 allowedHosts；禁止 Java/文件/进程；禁止硬编码 Cookie/Token。
+               其中 testKeywords 必须是该站点真实能搜出结果的 2 个不同关键词；allowedHosts 必须包含脚本实际访问的域名，
+                支持 *.example.com 通配子域名，也要覆盖最终媒体 CDN 域名。
+                如果正常页面的登录弹窗里带验证码输入框，在 challengeIgnoreSelectors 里声明（如 #loginForm）。
+            5. 如果 searchType 是 anime：优先让 detail(url) 的 units[].url 直接返回 mp4/webm/ogg/m3u8。
+               详情页只有播放页时，可以先把播放页放进 units[].url，但必须保证 detail(播放页) 再调用一次能返回直链；播放页地址交给 JS/WASM 写进 video 标签时，用 browser.videoSrc(播放页) 读取。
+               resources 里 kind=WATCH 必须是直链，不能放播放页或中间页。
+            6. 用 runSandboxTest 自测搜索；用 runDetailTest 自测 detail 和播放页解析。番剧脚本必须确认第一集最终能拿到 .m3u8/.mp4 等直链，不能只验证搜索有结果。
+            7. 出网支持 GET/POST，域名必须在 allowedHosts；禁止 Java/文件/进程；禁止硬编码 Cookie/Token。
+            8. 不要自己拼 /api/media/proxy：返回原始视频直链即可，客户端会统一走本地代理并补 Referer。
 """;
 
     private static final String SCRIPT_OUTPUT = """

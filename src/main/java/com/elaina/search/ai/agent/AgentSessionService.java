@@ -4,10 +4,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.elaina.search.ai.memory.DbChatMemoryStore;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.mapper.ai.ChatMessageMapper;
 import com.elaina.search.mapper.ai.ChatSessionMapper;
 import com.elaina.search.model.entity.ai.ChatMessageEntity;
@@ -18,8 +16,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Agent 会话管理服务（会话列表/消息记录/删除，供控制器使用）
- * 架构约束：控制器禁止直访 mapper（ArchUnit），会话管理收口在本服务。
+ * Agent 会话管理服务（会话列表/消息记录/删除，供控制器使用）。
+ *
+ * 桌面版单用户，会话就是本机会话；持有 sessionKey 即可访问。
  *
  * @author elaina
  */
@@ -31,14 +30,11 @@ public class AgentSessionService {
 
     private final ChatMessageMapper chatMessageMapper;
 
-    private final DbChatMemoryStore memoryStore;
-
     /**
-     * 我的会话列表（登录用户视角，最多 50 条）
+     * 会话列表（最多 50 条）。
      */
-    public List<AgentSessionVO> listSessions(long userId) {
+    public List<AgentSessionVO> listSessions() {
         return chatSessionMapper.selectList(new LambdaQueryWrapper<ChatSession>()
-                        .eq(ChatSession::getUserId, userId)
                         .orderByDesc(ChatSession::getUpdateTime)
                         .last("LIMIT 50"))
                 .stream()
@@ -51,27 +47,20 @@ public class AgentSessionService {
     }
 
     /**
-     * 会话消息记录（归属校验：登录会话仅本人可见；匿名会话靠持有 sessionKey 授权）
-     *
-     * @param currentUserId 当前登录用户 id，匿名时为 null
+     * 会话消息记录。
      */
-    public List<ChatMessageEntity> getMessages(String sessionKey, Long currentUserId) {
-        ChatSession session = requireSession(sessionKey);
-        if (session.getUserId() != null) {
-            ThrowUtils.throwIf(currentUserId == null, ErrorCode.NOT_LOGIN_ERROR);
-            ThrowUtils.throwIf(!session.getUserId().equals(currentUserId), ErrorCode.NO_AUTH_ERROR);
-        }
+    public List<ChatMessageEntity> getMessages(String sessionKey) {
+        requireSession(sessionKey);
         return chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessageEntity>()
                 .eq(ChatMessageEntity::getSessionKey, sessionKey)
                 .orderByAsc(ChatMessageEntity::getCreateTime, ChatMessageEntity::getId));
     }
 
     /**
-     * 删除会话（仅本人）
+     * 删除会话。
      */
-    public boolean deleteSession(String sessionKey, long userId) {
+    public boolean deleteSession(String sessionKey) {
         ChatSession session = requireSession(sessionKey);
-        ThrowUtils.throwIf(!session.getUserId().equals(userId), ErrorCode.NO_AUTH_ERROR);
         return chatSessionMapper.deleteById(session.getId()) > 0;
     }
 

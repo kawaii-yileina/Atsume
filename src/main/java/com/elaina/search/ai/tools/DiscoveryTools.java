@@ -70,16 +70,12 @@ public class DiscoveryTools {
             + "也可显式传入关键词定向发掘。适合「帮我找点新鲜的 X」类请求")
     public String discoverNewContent(@ToolMemoryId String sessionId,
                                      @P("发掘关键词（可选；不传则按口味画像自动选择）") String keywordHint) {
-        Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
-        if (userId == null) {
-            return "无法识别当前用户，发掘失败";
-        }
         // 1. 关键词来源：显式 hint 优先，否则取画像 Top-K
         List<String> keywords = new ArrayList<>();
         if (StringUtils.isNotBlank(keywordHint)) {
             keywords.add(StringUtils.normalizeSpace(keywordHint.trim()));
         } else {
-            TasteProfileVO profile = tasteProfileService.getMyProfile(userId);
+            TasteProfileVO profile = tasteProfileService.getMyProfile();
             keywords = profile.getKeywords().stream()
                     .limit(MAX_KEYWORDS)
                     .map(TasteProfileVO.KeywordWeight::getKeyword)
@@ -91,14 +87,14 @@ public class DiscoveryTools {
         }
 
         // 2. 跨脚本源拉取候选（illustration/album），已收藏与空键排除
-        List<AgentChatResponse.ResultBlock> discovered = discoverByKeywords(keywords, userId);
+        List<AgentChatResponse.ResultBlock> discovered = discoverByKeywords(keywords);
         if (discovered.isEmpty() || discovered.stream().allMatch(block -> block.getItems().isEmpty())) {
             return "按关键词 [" + String.join(", ", keywords) + "] 没有发掘到未收藏的新内容，"
                     + "可以换个关键词试试";
         }
         discovered.forEach(block -> agentResultCache.append(sessionId, block));
         int total = discovered.stream().mapToInt(block -> block.getItems().size()).sum();
-        log.info("agent discover, userId={}, keywords={}, total={}", userId, keywords, total);
+        log.info("agent discover, keywords={}, total={}", keywords, total);
         return "已发掘 " + total + " 条新内容（依据关键词 [" + String.join(", ", keywords)
                 + "]，已排除你收藏过的），已展示给用户；请用一句话概括这些结果";
     }
@@ -108,7 +104,7 @@ public class DiscoveryTools {
      * 已收藏（批量 IO）与已推送过（发掘池跨会话去重）的条目排除，
      * 候选入池（供 Feed 页跨会话浏览）并以结果卡片即时展示
      */
-    private List<AgentChatResponse.ResultBlock> discoverByKeywords(List<String> keywords, long userId) {
+    private List<AgentChatResponse.ResultBlock> discoverByKeywords(List<String> keywords) {
         // keyword → (type, item) 候选（LinkedHashMap 保持顺序）
         java.util.LinkedHashMap<String, List<TypedItem>> perKeyword = new java.util.LinkedHashMap<>();
         for (String keyword : keywords) {
@@ -120,7 +116,7 @@ public class DiscoveryTools {
                 }
                 try {
                     for (Object item : dataSource.doSearch(keyword, 1, PER_QUERY_SIZE,
-                            SearchContext.of(userId)).getRecords()) {
+                            SearchContext.empty()).getRecords()) {
                         items.add(new TypedItem(item, type));
                     }
                 } catch (Exception e) {
@@ -134,7 +130,7 @@ public class DiscoveryTools {
         // 已收藏排除：键与收藏 content-key 严格对齐，一次批量 IO
         List<TypedItem> all = perKeyword.values().stream().flatMap(List::stream).toList();
         Set<String> favorited = new HashSet<>(favoriteService.listExistingKeys(
-                userId, all.stream()
+                all.stream()
                         .map(typed -> {
                             FavoriteExistsRequest.Item item = new FavoriteExistsRequest.Item();
                             item.setContentType(typed.type());
@@ -143,7 +139,7 @@ public class DiscoveryTools {
                         })
                         .toList()));
         // 跨会话去重：发掘池中已存在的键不再即时展示（saveCandidates 仍会静默幂等）
-        Set<String> pushed = discoveryService.filterExistingKeys(userId,
+        Set<String> pushed = discoveryService.filterExistingKeys(
                 all.stream().map(typed -> FavoriteKeyUtils.extract(typed.item()))
                         .filter(StringUtils::isNotBlank)
                         .distinct()
@@ -168,7 +164,7 @@ public class DiscoveryTools {
                     poolItems.add(toPoolItem(typed.item(), type, key));
                 }
                 if (!poolItems.isEmpty()) {
-                    discoveryService.saveCandidates(userId, poolItems, entry.getKey());
+                    discoveryService.saveCandidates(poolItems, entry.getKey());
                 }
             }
             // 同类型去重（多个关键词可能命中同一内容）

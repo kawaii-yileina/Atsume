@@ -60,7 +60,7 @@ class DiscoveryToolsTest {
         tasteProfileService = mock(TasteProfileService.class);
         favoriteService = mock(FavoriteService.class);
         discoveryService = mock(DiscoveryService.class);
-        when(discoveryService.filterExistingKeys(anyLong(), any())).thenReturn(Set.of());
+        when(discoveryService.filterExistingKeys(any())).thenReturn(Set.of());
         agentResultCache = new AgentResultCache();
         discoveryTools = new DiscoveryTools(dataSourceRegistry, tasteProfileService,
                 favoriteService, discoveryService, agentResultCache);
@@ -73,8 +73,7 @@ class DiscoveryToolsTest {
                         TasteProfileVO.KeywordWeight.builder().keyword("rem").weight(5).build()))
                 .tags(List.of())
                 .build();
-        when(tasteProfileService.getMyProfile(9L)).thenReturn(profile);
-        when(tasteProfileService.resolveUserIdFromSession("s-1")).thenReturn(9L);
+        when(tasteProfileService.getMyProfile()).thenReturn(profile);
     }
 
     @SuppressWarnings("unchecked")
@@ -106,7 +105,7 @@ class DiscoveryToolsTest {
                 gallery("图B", "image", "https://example.com/b"));
         givenSource("album", gallery("专栏C", "gallery", "https://example.com/c"));
         // a 与 c 已收藏 → 只剩 b
-        when(favoriteService.listExistingKeys(eq(9L), any())).thenReturn(List.of(
+        when(favoriteService.listExistingKeys(any())).thenReturn(List.of(
                 "illustration:https://example.com/a", "album:https://example.com/c"));
 
         String summary = discoveryTools.discoverNewContent("s-1", null);
@@ -122,9 +121,8 @@ class DiscoveryToolsTest {
     @Test
     @DisplayName("发掘：画像为空且无关键词时引导用户")
     void should_guide_when_profile_empty() {
-        when(tasteProfileService.getMyProfile(9L)).thenReturn(
+        when(tasteProfileService.getMyProfile()).thenReturn(
                 TasteProfileVO.builder().tags(List.of()).keywords(List.of()).build());
-        when(tasteProfileService.resolveUserIdFromSession("s-1")).thenReturn(9L);
         String summary = discoveryTools.discoverNewContent("s-1", null);
         assertTrue(summary.contains("画像还是空的"));
     }
@@ -133,7 +131,6 @@ class DiscoveryToolsTest {
     @DisplayName("发掘：显式关键词优先于画像")
     void should_prefer_explicit_keyword() {
         givenSource("illustration", gallery("定向图", "image", "https://example.com/d"));
-        when(tasteProfileService.resolveUserIdFromSession("s-1")).thenReturn(9L);
         String summary = discoveryTools.discoverNewContent("s-1", "Frieren");
         assertTrue(summary.contains("Frieren"));
         assertTrue(summary.contains("已发掘 1 条新内容"));
@@ -148,13 +145,12 @@ class DiscoveryToolsTest {
         agentResultCache.putLatest("s-1", List.of(new AgentChatResponse.ResultBlock("album",
                 List.of(gallery("专栏1", "gallery", "https://example.com/c1"),
                         gallery("专栏2", "gallery", "https://example.com/c2")))));
-        when(tasteProfileService.resolveUserIdFromSession("s-1")).thenReturn(9L);
 
         String message = tools.addToFavorites("s-1", "album", 2);
 
         assertTrue(message.contains("专栏2"));
         ArgumentCaptor<FavoriteAddRequest> captor = ArgumentCaptor.forClass(FavoriteAddRequest.class);
-        verify(favoriteService).addFavorite(captor.capture(), eq(9L));
+        verify(favoriteService).addFavorite(captor.capture());
         assertEquals("https://example.com/c2", captor.getValue().getContentKey());
         assertEquals("album", captor.getValue().getContentType());
     }
@@ -167,7 +163,6 @@ class DiscoveryToolsTest {
                 mock(SubscriptionService.class), tasteProfileService);
         agentResultCache.putLatest("s-1", List.of(new AgentChatResponse.ResultBlock("album",
                 List.of(gallery("专栏1", "gallery", "https://example.com/c1")))));
-        when(tasteProfileService.resolveUserIdFromSession("s-1")).thenReturn(9L);
         String message = tools.addToFavorites("s-1", "album", 5);
         assertTrue(message.contains("超出范围"));
     }

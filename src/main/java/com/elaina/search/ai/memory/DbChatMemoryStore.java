@@ -119,7 +119,7 @@ public class DbChatMemoryStore implements PersistedChatMemoryStore {
     /**
      * 确保会话存在（首次对话时惰性创建），并回填实体供后续操作
      */
-    public ChatSession ensureSession(String sessionKey, Long userId) {
+    public ChatSession ensureSession(String sessionKey) {
         ChatSession session = chatSessionMapper.selectOne(new LambdaQueryWrapper<ChatSession>()
                 .eq(ChatSession::getSessionKey, sessionKey));
         if (session != null) {
@@ -127,7 +127,6 @@ public class DbChatMemoryStore implements PersistedChatMemoryStore {
         }
         session = new ChatSession();
         session.setSessionKey(sessionKey);
-        session.setUserId(userId);
         session.setMemoryState("[]");
         boolean saved = chatSessionMapper.insert(session) > 0;
         if (!saved) {

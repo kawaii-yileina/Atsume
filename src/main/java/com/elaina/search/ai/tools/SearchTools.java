@@ -12,14 +12,10 @@ import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.manager.SensitiveWordManager;
-import com.elaina.search.model.dto.post.PostQueryRequest;
-import com.elaina.search.model.dto.user.UserQueryRequest;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptRegistry;
-import com.elaina.search.service.content.PostService;
 import com.elaina.search.service.personal.TasteProfileService;
-import com.elaina.search.service.user.UserService;
 
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -50,10 +46,6 @@ public class SearchTools {
 
     private final AgentResultCache agentResultCache;
 
-    private final PostService postService;
-
-    private final UserService userService;
-
     private final ScriptRegistry scriptRegistry;
 
     private final TasteProfileService tasteProfileService;
@@ -62,8 +54,6 @@ public class SearchTools {
     public String listCapabilities(@ToolMemoryId String sessionId) {
         Map<String, String> capabilities = new LinkedHashMap<>();
         // 类型键统一取自 SearchTypeEnum（约定字符串的唯一事实来源，禁止硬编码）
-        capabilities.put(SearchTypeEnum.POST.getValue(), "站内帖子全文检索（Elasticsearch），适合教程/经验/话题");
-        capabilities.put(SearchTypeEnum.USER.getValue(), "站内用户昵称模糊搜索，适合找人");
         capabilities.put(SearchTypeEnum.PICTURE.getValue(), "必应图片实时搜索，适合看单张图片");
         capabilities.put(SearchTypeEnum.WEB.getValue(), "必应/百度/搜狗网页结果聚合，适合查资料/追外站内容");
         capabilities.put(SearchTypeEnum.ILLUSTRATION.getValue(), "插画脚本多源（Yande.re 标签 API + Pixiv），适合找动漫/游戏角色插画；"
@@ -96,16 +86,14 @@ public class SearchTools {
         int pageSize = 10;
 
         try {
-            // 会话 → 用户上下文（显式传递，流式工具在异步线程，不用 ThreadLocal）
-            Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
-            SearchContext context = SearchContext.of(userId);
+            SearchContext context = SearchContext.empty();
             IPage<?> resultPage = doRoute(type, searchText, safePage, pageSize, context);
             List<?> items = resultPage.getRecords() == null ? List.of() : resultPage.getRecords();
             // 空结果也入缓存：前端需要展示该源的空态
             log.debug("agent tool append, sessionId={}, type={}, items={}", sessionId, type, items.size());
             agentResultCache.append(sessionId, new AgentChatResponse.ResultBlock(type, items));
             // 口味画像沉淀（旁路增强，失败静默）：搜索关键词是核心偏好信号
-            tasteProfileService.recordSearchKeyword(userId, searchText);
+            tasteProfileService.recordSearchKeyword(searchText);
             // 给 LLM 的是精简摘要，完整数据经缓存直达前端
             return "共 " + items.size() + " 条结果（已展示给用户），请用一句话概括这些结果";
         } catch (Exception e) {
@@ -118,33 +106,13 @@ public class SearchTools {
      * 统一路由：帖子/用户走服务域（可拿到 VO），其余走注册器适配器（依赖倒置，不感知具体实现）
      */
     private IPage<?> doRoute(String type, String searchText, int page, int pageSize, SearchContext context) {
-        return switch (type) {
-            case "post" -> {
-                PostQueryRequest queryRequest = new PostQueryRequest();
-                queryRequest.setSearchText(searchText);
-                queryRequest.setCurrent(page);
-                queryRequest.setPageSize(pageSize);
-                yield postService.getPostVOPage(postService.searchFromEs(queryRequest));
-            }
-            case "user" -> {
-                UserQueryRequest queryRequest = new UserQueryRequest();
-                queryRequest.setUserName(searchText);
-                queryRequest.setCurrent(page);
-                queryRequest.setPageSize(pageSize);
-                yield userService.getUserVOPage(userService.pageUsers(queryRequest, null));
-            }
-            default -> {
-                TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
-                yield dataSource.doSearch(searchText, page, pageSize, context);
-            }
-        };
+        TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
+        return dataSource.doSearch(searchText, page, pageSize, context);
     }
 
     @Tool("列出脚本化数据源（插件源）的名称、能力与健康状况；需要诊断某个脚本源时先从本工具结果里取脚本名")
     public String listScriptSources(@ToolMemoryId String sessionId) {
-        // 仅列出对当前用户可见的脚本源（私有源不泄露给他人）
-        Long userId = tasteProfileService.resolveUserIdFromSession(sessionId);
-        List<ScriptDefinition> definitions = scriptRegistry.getAccessibleDefinitions(SearchContext.of(userId));
+        List<ScriptDefinition> definitions = scriptRegistry.getDefinitions();
         if (definitions.isEmpty()) {
             return "当前没有装载任何脚本数据源";
         }

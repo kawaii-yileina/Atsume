@@ -10,15 +10,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import com.elaina.search.ai.llm.LlmProviderRegistry;
+import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.ai.memory.DbChatMemoryStore;
 import com.elaina.search.ai.memory.RoundWindowChatMemory;
+import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.ai.AiProperties;
+import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.entity.ai.ChatSession;
+import com.elaina.search.utils.text.JsonUtils;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.agent.tool.ToolSpecifications;
-import dev.langchain4j.data.message.AiMessage;
-import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
@@ -27,12 +30,11 @@ import dev.langchain4j.service.TokenStream;
 import dev.langchain4j.service.tool.AiServiceTool;
 import dev.langchain4j.service.tool.ToolErrorHandlerResult;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
- * Agent 会话服务：装配 SearchAgent（AiServices）、编排"记忆-对话-展示"链路
- * 本类只做编排；工具在 SearchTools，记忆存储在 DbChatMemoryStore。
+ * Agent 会话服务：装配 SearchAgent（AiServices），把“工具-对话-展示”串成一条链路。
+ * 模型统一从 {@link LlmProviderRegistry} 的 AGENT 角色解析，管理员在模型配置里改完立即生效。
  *
  * @author elaina
  */
@@ -40,9 +42,7 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class AgentChatService {
 
-    private final ObjectProvider<ChatModel> chatModelProvider;
-
-    private final ObjectProvider<StreamingChatModel> streamingModelProvider;
+    private final LlmProviderRegistry llmProviderRegistry;
 
     private final DbChatMemoryStore memoryStore;
 
@@ -65,12 +65,20 @@ public class AgentChatService {
     private volatile SearchAgentFallback fallbackAgent;
 
     /**
-     * 全部可用工具名，用于纠正模型幻觉工具名
+     * 记录当前 Agent 实际使用的模型实例，模型配置变更后自动重建。
+     */
+    private volatile ChatModel agentChatModel;
+
+    private volatile StreamingChatModel agentStreamingModel;
+
+    private volatile ChatModel fallbackChatModel;
+
+    /**
+     * 全量工具清单，用于模型幻觉调用不存在的工具时给出可用列表。
      */
     private final String availableToolNames;
 
-    public AgentChatService(ObjectProvider<ChatModel> chatModelProvider,
-                            ObjectProvider<StreamingChatModel> streamingModelProvider,
+    public AgentChatService(LlmProviderRegistry llmProviderRegistry,
                             DbChatMemoryStore memoryStore,
                             AgentResultCache agentResultCache,
                             AiProperties aiProperties,
@@ -79,8 +87,7 @@ public class AgentChatService {
                             DiscoveryTools discoveryTools,
                             ScriptStudioTools scriptStudioTools,
                             SubAgentTools subAgentTools) {
-        this.chatModelProvider = chatModelProvider;
-        this.streamingModelProvider = streamingModelProvider;
+        this.llmProviderRegistry = llmProviderRegistry;
         this.memoryStore = memoryStore;
         this.agentResultCache = agentResultCache;
         this.aiProperties = aiProperties;
@@ -98,39 +105,62 @@ public class AgentChatService {
     }
 
     /**
-     * AI 是否可用（总开关 + 模型 Bean 存在）
+     * AI 助手是否可用：AGENT 角色必须同时可用同步与流式模型。
      */
     public boolean isAiAvailable() {
-        return aiProperties.isEnabled() && chatModelProvider.getIfAvailable() != null;
+        return llmProviderRegistry.available(LlmRole.AGENT)
+                && llmProviderRegistry.getStreamingChatModel(LlmRole.AGENT) != null;
     }
 
     /**
-     * 流式对话（/agent 主链路）：调用前完成记忆准备，返回 TokenStream 供控制器绑定 SSE 回调；
-     * 完成回调中负责 AI 展示消息落库与结果块交付
+     * 流式对话入口：检查模型并准备会话，返回可订阅的 TokenStream。
      */
-    public TokenStream prepareAndStream(String sessionKey, String message, Long userId) {
-        StreamingChatModel model = streamingModelProvider.getIfAvailable();
-        if (!aiProperties.isEnabled() || model == null) {
-            // 正常流程控制器会先做 isAiAvailable 检查，此处仅作防御性兜底
-            throw new IllegalStateException("AI disabled");
+    public TokenStream prepareAndStream(String sessionKey, String message) {
+        ChatModel chatModel = llmProviderRegistry.getChatModel(LlmRole.AGENT);
+        StreamingChatModel streamingModel = llmProviderRegistry.getStreamingChatModel(LlmRole.AGENT);
+        if (chatModel == null || streamingModel == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR,
+                    "AI 助手模型未配置，请先在“模型配置”里启用 agent 角色");
         }
-        SearchAgent agent = obtainAgent();
-        ChatSession session = memoryStore.ensureSession(sessionKey, userId);
+        SearchAgent agent = obtainAgent(chatModel, streamingModel);
+        ChatSession session = memoryStore.ensureSession(sessionKey);
         memoryStore.fillTitleIfAbsent(session, message);
-        // 用户展示消息入审计（AI 侧消息在 onCompleteResponse 回调中落库）
+        // 用户展示消息先落库，AI 消息在流结束时写入。
         memoryStore.appendDisplayMessage(sessionKey, UserMessage.from(message));
-
-        // 工具内的会话上下文由 @MemoryId 注入（异步线程安全）
         return agent.chatStream(sessionKey, message);
     }
 
     /**
-     * 流式完成收尾（控制器在 onCompleteResponse 中调用）：
-     * 1) 结果块出栈交给控制器序列化；2) AI 全文 + 结果块 JSON 落库（刷新后仍可渲染）
+     * 同步对话入口，供非流式接口使用。
+     */
+    public AgentChatResponse chat(String sessionKey, String message) {
+        ChatModel chatModel = llmProviderRegistry.getChatModel(LlmRole.AGENT);
+        if (chatModel == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR,
+                    "AI 助手模型未配置，请先在“模型配置”里启用 agent 角色");
+        }
+        StreamingChatModel streamingModel = llmProviderRegistry.getStreamingChatModel(LlmRole.AGENT);
+        SearchAgent agent = obtainAgent(chatModel, streamingModel);
+        ChatSession session = memoryStore.ensureSession(sessionKey);
+        memoryStore.fillTitleIfAbsent(session, message);
+        memoryStore.appendDisplayMessage(sessionKey, UserMessage.from(message));
+        try {
+            String reply = agent.chat(sessionKey, message);
+            List<AgentChatResponse.ResultBlock> blocks = drainBlocks(sessionKey);
+            persistAiDisplay(sessionKey, reply, JsonUtils.toJson(blocks));
+            return new AgentChatResponse("ai", reply == null ? "" : reply, blocks);
+        } catch (RuntimeException e) {
+            cleanupOnError(sessionKey);
+            log.warn("agent sync chat failed, sessionKey={}, reason={}", sessionKey, e.getMessage());
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 对话失败，请稍后重试");
+        }
+    }
+
+    /**
+     * 取走本轮工具产生的结构化结果块。
      */
     public List<AgentChatResponse.ResultBlock> drainBlocks(String sessionKey) {
         List<AgentChatResponse.ResultBlock> blocks = agentResultCache.drain(sessionKey);
-        // 非破坏性副本：站内能力工具（收藏第 N 条）跨轮读取最近结果
         agentResultCache.putLatest(sessionKey, blocks);
         return blocks;
     }
@@ -140,43 +170,36 @@ public class AgentChatService {
     }
 
     /**
-     * 异常清场（丢弃本轮半成品结果块）
+     * 异常场景清理，避免残留的展示块污染下一轮对话。
      */
     public void cleanupOnError(String sessionKey) {
         agentResultCache.drain(sessionKey);
     }
 
     /**
-     * Agent 实例懒构建（仅构建一次；同步/流式模型同时注册）
+     * Agent 实例化：模型实例变化时重建，保证管理员改完配置后立即生效。
      */
-    private SearchAgent obtainAgent() {
+    private SearchAgent obtainAgent(ChatModel chatModel, StreamingChatModel streamingModel) {
         SearchAgent agent = searchAgent;
-        if (agent != null) {
+        if (agent != null && chatModel == agentChatModel && streamingModel == agentStreamingModel) {
             return agent;
         }
         synchronized (this) {
-            if (searchAgent == null) {
-                ChatModel model = chatModelProvider.getObject();
-                StreamingChatModel streamingModel = streamingModelProvider.getObject();
+            if (searchAgent == null || chatModel != agentChatModel
+                    || streamingModel != agentStreamingModel) {
                 AiServices<SearchAgent> builder = AiServices.builder(SearchAgent.class)
-                        .chatModel(model)
-                        .streamingChatModel(streamingModel)
+                        .chatModel(chatModel)
                         .chatMemoryProvider(memoryId -> new RoundWindowChatMemory(memoryId, memoryStore,
                                 aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens()))
-                        // 工具轮次上限：默认 100 过高，模型工具失败时会反复空转
                         .maxToolCallingRoundTrips(Math.max(aiProperties.getMaxToolCalls(), 1))
-                        // 幻觉工具名：回灌真实可用工具清单，让模型自纠而非抛异常
-                        .hallucinatedToolNameStrategy(toolExecutionRequest -> ToolExecutionResultMessage.from(
+                        .hallucinatedToolNameStrategy(toolExecutionRequest -> dev.langchain4j.data.message.ToolExecutionResultMessage.from(
                                 toolExecutionRequest,
                                 "工具 '" + toolExecutionRequest.name() + "' 不存在。可用工具：" + availableToolNames
-                                        + "。请使用上述工具之一。"))
-                        // 工具参数 JSON 非法：回灌提示，避免整条流因解析异常中断
+                                        + "。请使用正确工具之一。"))
                         .toolArgumentsErrorHandler((error, context) -> ToolErrorHandlerResult.text(
-                                "工具参数解析失败（" + safeMessage(error) + "）。请用合法 JSON 重新调用该工具。"))
-                        // 工具执行异常：回灌提示，让模型换策略而非重复同一调用
+                                "工具参数解析失败：" + safeMessage(error) + "。请使用合法 JSON 重新调用该工具。"))
                         .toolExecutionErrorHandler((error, context) -> ToolErrorHandlerResult.text(
-                                "工具执行失败（" + safeMessage(error) + "）。请调整参数或换用其他方式。"))
-                        // 可观测性：每轮起止 + 工具调用都带 invocationId，便于关联诊断
+                                "工具执行失败：" + safeMessage(error) + "。请调整参数或换一种方式。"))
                         .registerListener(new AgentTraceListeners.Started())
                         .registerListener(new AgentTraceListeners.Completed())
                         .beforeToolExecution(exec -> log.info("agent tool start, invocationId={}, tool={}",
@@ -184,7 +207,9 @@ public class AgentChatService {
                         .afterToolExecution(exec -> log.info("agent tool done, invocationId={}, tool={}, resultLen={}",
                                 exec.invocationContext().invocationId(), exec.request().name(),
                                 exec.result() == null ? 0 : exec.result().length()));
-                // 无进展保护：同一轮内相同 (工具, 参数) 重复调用超过阈值即回灌提示，阻止空转
+                if (streamingModel != null) {
+                    builder.streamingChatModel(streamingModel);
+                }
                 List<AiServiceTool> guardedTools = ToolGuards.withNoProgressGuard(
                         List.of(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools, subAgentTools));
                 if (guardedTools != null) {
@@ -193,6 +218,8 @@ public class AgentChatService {
                     builder.tools(searchTools, siteCapabilityTools, discoveryTools, scriptStudioTools, subAgentTools);
                 }
                 searchAgent = builder.build();
+                agentChatModel = chatModel;
+                agentStreamingModel = streamingModel;
                 log.info("SearchAgent assembled, model={}, tools=[{}]", aiProperties.getModel(), availableToolNames);
             }
             return searchAgent;
@@ -200,13 +227,12 @@ public class AgentChatService {
     }
 
     /**
-     * 空回复兜底：主链路未产出任何文本时，用无工具 Agent 基于已获得的工具结果强制收尾。
-     * 失败返回空串，由调用方再兜底为通用提示。
+     * 空回复兜底：当工具链路未产生任何文本时，用无工具 Agent 做一次纯文本总结。
      */
     public String generateFallbackReply(String sessionKey, String userMessage) {
         try {
             SearchAgentFallback fallback = obtainFallbackAgent();
-            String text = fallback.reply(sessionKey, "请基于已有信息用简短中文直接回答：" + userMessage);
+            String text = fallback.reply(sessionKey, "请根据这次对话直接回答用户：" + userMessage);
             return text == null ? "" : text.strip();
         } catch (RuntimeException e) {
             log.warn("agent fallback reply failed, sessionKey={}, reason={}", sessionKey, e.getMessage());
@@ -215,17 +241,22 @@ public class AgentChatService {
     }
 
     private SearchAgentFallback obtainFallbackAgent() {
+        ChatModel chatModel = llmProviderRegistry.getChatModel(LlmRole.AGENT);
+        if (chatModel == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 助手模型未配置");
+        }
         SearchAgentFallback agent = fallbackAgent;
-        if (agent != null) {
+        if (agent != null && chatModel == fallbackChatModel) {
             return agent;
         }
         synchronized (this) {
-            if (fallbackAgent == null) {
+            if (fallbackAgent == null || chatModel != fallbackChatModel) {
                 fallbackAgent = AiServices.builder(SearchAgentFallback.class)
-                        .chatModel(chatModelProvider.getObject())
+                        .chatModel(chatModel)
                         .chatMemoryProvider(memoryId -> new RoundWindowChatMemory(memoryId, memoryStore,
                                 aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens()))
                         .build();
+                fallbackChatModel = chatModel;
             }
             return fallbackAgent;
         }
