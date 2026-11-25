@@ -20,6 +20,11 @@ public class AnimeCommentVO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /**
+     * Bangumi 吐槽编号，用于翻页去重和列表 key。
+     */
+    private long id;
+
     private String userName;
 
     private String avatarUrl;

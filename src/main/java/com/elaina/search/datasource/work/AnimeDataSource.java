@@ -47,8 +47,14 @@ public class AnimeDataSource implements TypedDataSource<WorkItem> {
     public IPage<WorkItem> doSearch(SearchQuery query) {
         long pageNum = query.pageNum();
         long pageSize = query.pageSize();
-        AnimeMetadataService.SearchPage bangumi = metadataService.search(
-                query.searchText(), pageNum, pageSize);
+        // filter.tag 是详情页标签跳转的入口：只按标签筛 Bangumi 条目，
+        // 不能退回关键字搜索，否则“萝莉”会变成搜标题里带这两个字的作品。
+        List<String> tags = query.filters() == null
+                ? List.of()
+                : query.filters().getTagsInclude();
+        AnimeMetadataService.SearchPage bangumi = tags != null && !tags.isEmpty()
+                ? metadataService.searchByTag(tags, pageNum, pageSize)
+                : metadataService.search(query.searchText(), pageNum, pageSize);
         List<WorkItem> records = new ArrayList<>();
         for (AnimeMetaVO meta : bangumi.items()) {
             records.add(toWorkItem(meta));
@@ -68,8 +74,8 @@ public class AnimeDataSource implements TypedDataSource<WorkItem> {
     }
 
     @Override
-    public List<SourceOption> listSources(SearchContext context) {
-        return sourceDataSource.listSources(context);
+    public List<SourceOption> listSources() {
+        return sourceDataSource.listSources();
     }
 
     private WorkItem toWorkItem(AnimeMetaVO meta) {

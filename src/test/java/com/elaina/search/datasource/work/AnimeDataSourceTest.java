@@ -2,6 +2,7 @@ package com.elaina.search.datasource.work;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -77,20 +78,21 @@ class AnimeDataSourceTest {
     }
 
     @Test
-    @DisplayName("番剧搜索忽略 sources 与 filters，仍以 Bangumi 结果为准")
-    void should_ignore_sources_and_filters_for_bangumi_search() {
+    @DisplayName("番剧标签筛选走 Bangumi filter.tag，不当关键字搜索")
+    void should_search_by_tag_for_bangumi() {
         AnimeMetadataService service = mock(AnimeMetadataService.class);
-        when(service.search("x", 1, 10))
+        when(service.searchByTag(List.of("萝莉"), 1, 10))
                 .thenReturn(new AnimeMetadataService.SearchPage(List.of(meta()), 1));
         AnimeDataSource dataSource = new AnimeDataSource(service, mock(WorkDataSource.class));
         SearchFilters filters = new SearchFilters();
-        filters.setTagsInclude(List.of("ignored"));
+        filters.setTagsInclude(List.of("萝莉"));
 
-        IPage<WorkItem> page = dataSource.doSearch("x", 1, 10, SearchContext.anonymous(),
+        IPage<WorkItem> page = dataSource.doSearch("", 1, 10, SearchContext.empty(),
                 List.of("age"), filters);
 
         assertEquals(1, page.getRecords().size());
-        verify(service).search("x", 1, 10);
+        verify(service).searchByTag(List.of("萝莉"), 1, 10);
+        verify(service, never()).search("", 1, 10);
     }
 
     @Test
@@ -108,12 +110,12 @@ class AnimeDataSourceTest {
                 }
                 """, StandardCharsets.UTF_8);
         ScriptRegistry registry = new ScriptRegistry(new GalleryScriptEngine(properties),
-                List.of(new FileScriptStore(properties)));
+                List.of(new FileScriptStore(properties)), null);
         registry.load();
         WorkDataSource sources = new WorkDataSource("anime", registry, 3, 10);
         AnimeDataSource dataSource = new AnimeDataSource(mock(AnimeMetadataService.class), sources);
 
-        IPage<WorkItem> page = dataSource.searchSourcePage("番剧A", 1, 5, SearchContext.anonymous());
+        IPage<WorkItem> page = dataSource.searchSourcePage("番剧A", 1, 5, SearchContext.empty());
 
         assertEquals(1, page.getRecords().size());
         assertEquals("age", page.getRecords().get(0).getSources().get(0).getScriptName());

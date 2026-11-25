@@ -99,6 +99,7 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
                             .scriptName(definition.meta().getName())
                             .sourceUrl(sourceUrl == null ? detailUrl : sourceUrl)
                             .detailUrl(detailUrl)
+                            .title(title)
                             .latestUnit(latestUnit)
                             .totalUnits(totalUnits)
                             .updatedAt(updatedAt)

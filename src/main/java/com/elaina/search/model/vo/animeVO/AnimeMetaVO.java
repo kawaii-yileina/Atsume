@@ -39,6 +39,20 @@ public class AnimeMetaVO implements Serializable {
 
     private List<String> tags;
 
+    /**
+     * 带人数的标签，按 Bangumi 返回顺序（通常按人数倒序）。
+     *
+     * tags 保留纯文本，收藏等旧逻辑继续使用；新详情页优先读 tagStats。
+     */
+    private List<AnimeTagVO> tagStats;
+
+    /**
+     * 1 到 10 分的评分人数，下标 0 对应 1 分。
+     *
+     * 固定 10 项，缺失的分数补 0，前端不用再判断长度。
+     */
+    private List<Integer> ratingCounts;
+
     private String airDate;
 
     private Integer totalEpisodes;
