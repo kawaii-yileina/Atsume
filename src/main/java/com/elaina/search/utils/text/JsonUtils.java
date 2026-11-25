@@ -1,5 +1,4 @@
 package com.elaina.search.utils.text;
-import com.elaina.search.model.entity.user.User;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
