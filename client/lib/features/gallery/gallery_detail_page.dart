@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/image/nexus_image.dart';
 import '../../core/settings/app_settings.dart';
 import '../../design/tokens.dart';
 import '../catalog/data/catalog_repository.dart' show CatalogException;
@@ -18,6 +17,10 @@ import 'data/gallery_download_service.dart';
 import 'data/gallery_repository.dart';
 import 'gallery_video_page.dart';
 import 'model/gallery_models.dart';
+import 'widgets/gallery_detail/gallery_detail_top_bar.dart';
+import 'widgets/gallery_detail/gallery_download_progress_dialog.dart';
+import 'widgets/gallery_detail/gallery_image_plate.dart';
+import 'widgets/gallery_detail/gallery_video_plate.dart';
 import 'widgets/gallery_viewer.dart';
 
 /// 图集详情：按上传顺序浏览整组图片或视频。
@@ -159,7 +162,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     final dialogFuture = showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => _DownloadProgressDialog(progress: progress),
+      builder: (context) => GalleryDownloadProgressDialog(progress: progress),
     );
     try {
       final folder = await _downloads.downloadImages(
@@ -312,7 +315,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
       backgroundColor: colors.ground,
       body: Column(
         children: <Widget>[
-          _DetailTopBar(
+          GalleryDetailTopBar(
             title: _controller.detail?.title ?? widget.entry.title,
             sourceName: widget.entry.sourceName,
             favoriteButton: FavoriteMenuButton(
@@ -470,7 +473,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
         }
         final index = videoIndex++;
         widgets.add(
-          _VideoPlate(
+          GalleryVideoPlate(
             media: media,
             directDownload: _downloads.isDirectVideo(media),
             onPlay: () => unawaited(
@@ -498,7 +501,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
       }
       final index = imageIndex;
       widgets.add(
-        _ImagePlate(
+        GalleryImagePlate(
           index: index,
           total: images.length,
           media: media,
@@ -539,343 +542,6 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
       minimumSize: Size.zero,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       textStyle: textTheme.bodySmall?.copyWith(fontSize: 12),
-    );
-  }
-}
-
-class _ImagePlate extends StatefulWidget {
-  const _ImagePlate({
-    required this.index,
-    required this.total,
-    required this.media,
-    required this.onTap,
-    required this.onDownload,
-  });
-
-  final int index;
-  final int total;
-  final GalleryMedia media;
-  final VoidCallback onTap;
-  final VoidCallback onDownload;
-
-  @override
-  State<_ImagePlate> createState() => _ImagePlateState();
-}
-
-class _ImagePlateState extends State<_ImagePlate> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Row(
-            children: <Widget>[
-              Text(
-                '${(widget.index + 1).toString().padLeft(2, '0')} / '
-                '${widget.total.toString().padLeft(2, '0')}',
-                style: textTheme.labelSmall?.copyWith(
-                  fontSize: 9.5,
-                  letterSpacing: 1.1,
-                  color: _hovered ? colors.accent : colors.muted,
-                ),
-              ),
-              const Spacer(),
-              if (_hovered)
-                InkWell(
-                  onTap: widget.onDownload,
-                  borderRadius: NexusRadii.sm,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          Icons.download_outlined,
-                          size: 15,
-                          color: colors.accent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '下载这张',
-                          style: textTheme.labelSmall?.copyWith(
-                            fontSize: 9.5,
-                            color: colors.accent,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: AnimatedContainer(
-              duration: NexusDurations.fast,
-              decoration: BoxDecoration(
-                borderRadius: NexusRadii.md,
-                border: Border.all(
-                  color: _hovered ? colors.accent : colors.hairline,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: NexusImage(
-                widget.media.imageUrl,
-                width: double.infinity,
-                fit: BoxFit.fitWidth,
-                errorWidget: Container(
-                  height: 320,
-                  color: colors.panel,
-                  alignment: Alignment.center,
-                  child: Text(
-                    '这张图加载失败，可以复制原页地址后到浏览器查看。',
-                    style: textTheme.bodySmall,
-                  ),
-                ),
-                placeholder: Container(
-                  height: 420,
-                  color: colors.panel,
-                  alignment: Alignment.center,
-                  child: Text(
-                    '正在加载图片…',
-                    style: textTheme.bodySmall?.copyWith(color: colors.muted),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _VideoPlate extends StatelessWidget {
-  const _VideoPlate({
-    required this.media,
-    required this.directDownload,
-    required this.onPlay,
-    required this.onCopy,
-    required this.onDownload,
-  });
-
-  final GalleryMedia media;
-  final bool directDownload;
-  final VoidCallback onPlay;
-  final VoidCallback onCopy;
-  final VoidCallback onDownload;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: NexusRadii.lg,
-        border: Border.all(color: colors.hairline),
-        color: colors.panel,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          InkWell(
-            onTap: onPlay,
-            borderRadius: NexusRadii.md,
-            child: Container(
-              width: 120,
-              height: 76,
-              decoration: BoxDecoration(
-                color: colors.ink,
-                borderRadius: NexusRadii.md,
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.play_arrow_rounded,
-                size: 34,
-                color: colors.onAccent,
-              ),
-            ),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('视频', style: textTheme.titleMedium),
-                const SizedBox(height: 5),
-                Text(
-                  directDownload
-                      ? '这个视频是可下载的文件，也可以直接在应用内播放。'
-                      : '内嵌播放器会在应用内打开，由源站控制清晰度和播放控件。',
-                  style: textTheme.bodySmall,
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  media.url,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall?.copyWith(
-                    fontSize: 10,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          Wrap(
-            spacing: 6,
-            children: <Widget>[
-              TextButton.icon(
-                onPressed: onPlay,
-                icon: const Icon(Icons.play_circle_outline, size: 17),
-                label: const Text('播放'),
-              ),
-              TextButton(onPressed: onDownload, child: const Text('下载')),
-              TextButton(onPressed: onCopy, child: const Text('复制地址')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DownloadProgressDialog extends StatelessWidget {
-  const _DownloadProgressDialog({required this.progress});
-
-  final ValueNotifier<({int done, int total})> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return AlertDialog(
-      backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
-      title: Text('正在下载', style: textTheme.titleMedium),
-      content: ValueListenableBuilder<({int done, int total})>(
-        valueListenable: progress,
-        builder: (context, value, _) {
-          final ratio = value.total == 0 ? 0.0 : value.done / value.total;
-          return SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                ClipRRect(
-                  borderRadius: NexusRadii.pill,
-                  child: LinearProgressIndicator(
-                    value: ratio,
-                    minHeight: 6,
-                    backgroundColor: colors.hairline,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '${value.done} / ${value.total}',
-                  style: textTheme.bodySmall,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _DetailTopBar extends StatelessWidget {
-  const _DetailTopBar({
-    required this.title,
-    required this.sourceName,
-    required this.favoriteButton,
-    required this.onDownload,
-    required this.onBack,
-  });
-
-  final String title;
-  final String sourceName;
-  final Widget favoriteButton;
-  final VoidCallback? onDownload;
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      height: 66,
-      padding: const EdgeInsets.symmetric(horizontal: 40),
-      decoration: BoxDecoration(
-        color: colors.panel,
-        border: Border(bottom: BorderSide(color: colors.strong)),
-      ),
-      child: Row(
-        children: <Widget>[
-          IconButton(
-            onPressed: onBack,
-            tooltip: '返回图库',
-            icon: Icon(Icons.arrow_back, size: 20, color: colors.ink),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-          ),
-          const SizedBox(width: 12),
-          Text('图库', style: textTheme.labelLarge?.copyWith(fontSize: 12.5)),
-          const SizedBox(width: 10),
-          Text('/', style: textTheme.labelSmall),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              title.isEmpty ? '图集' : title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodyMedium?.copyWith(fontSize: 13),
-            ),
-          ),
-          if (sourceName.isNotEmpty) ...<Widget>[
-            const SizedBox(width: 16),
-            Text(
-              sourceName,
-              style: textTheme.labelSmall?.copyWith(
-                fontSize: 9.5,
-                color: colors.muted,
-              ),
-            ),
-          ],
-          const SizedBox(width: 14),
-          favoriteButton,
-          const SizedBox(width: 4),
-          IconButton(
-            onPressed: onDownload,
-            tooltip: '下载全部图片',
-            icon: Icon(Icons.download_outlined, size: 19, color: colors.muted),
-            style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
