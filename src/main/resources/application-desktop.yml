@@ -1,0 +1,57 @@
+# 桌面版本地运行配置：单文件 SQLite，不依赖外部数据库和中间件。
+# 数据目录由 Tauri 启动器通过 NEXUS_DATA_DIR 注入，开发时回退到项目下的 data。
+spring:
+  datasource:
+    driver-class-name: org.sqlite.JDBC
+    url: "jdbc:sqlite:${NEXUS_DATA_DIR:./data}/nexus.db?busy_timeout=5000&journal_mode=WAL&synchronous=NORMAL&foreign_keys=on"
+    hikari:
+      # SQLite 同一时刻只允许一个写事务，连接池保持较小并依靠 WAL 支持并发读
+      maximum-pool-size: 4
+      minimum-idle: 1
+      connection-timeout: 10000
+      connection-test-query: "SELECT 1"
+  sql:
+    init:
+      # 建表与结构升级由 SqliteSchemaMigrator 按版本执行（db/sqlite/migrations），
+      # 这里只负责写入本地管理员和默认白名单等幂等种子数据。
+      mode: always
+      encoding: UTF-8
+      data-locations: classpath:db/sqlite/data.sql
+      continue-on-error: false
+  web:
+    resources:
+      # 桌面端界面由 Flutter 渲染，后端不再托管静态页面。
+      # 关闭静态资源映射可以省掉启动时的欢迎页探测和资源处理器注册。
+      add-mappings: false
+server:
+  # 桌面版只服务本机 WebView，绑定回环地址，禁止被局域网访问
+  address: 127.0.0.1
+  port: 17890
+
+nexus:
+  persistence:
+    db-type: sqlite
+  discover:
+    # 放送表和本季热门每天刷新一次；应用启动后先读本地缓存，不阻塞首屏
+    enabled: true
+    hot-size: 200
+  fetch:
+    # 脚本工坊需要观察用户新给的站点；只放开公网目标，SSRF 与内网拦截仍然生效
+    allow-any-domain: true
+  script:
+    # 首次启动自动生成本地 AES 密钥，用于保存模型 API Key 和用户 Cookie
+    credential-key-file: ${NEXUS_DATA_DIR:./data}/credential.key
+  subscription:
+    # 单机版不在后台自动轮询订阅，避免空闲时产生外部请求
+    enabled: false
+  crawler:
+    browser:
+      # 浏览器 profile 必须跟着应用数据目录走，避免落到系统用户目录
+      profile-dir: ${NEXUS_DATA_DIR:./data}/browser-profiles
+      persistent-profile: true
+
+logging:
+  # 具体落盘位置和轮转策略见 logback-spring.xml。
+  # 日志目录跟随 NEXUS_DATA_DIR，避免写到用户主目录或 C 盘。
+  level:
+    com.elaina.search.config.logging: INFO

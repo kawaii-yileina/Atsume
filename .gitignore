@@ -56,9 +56,27 @@ web.json
 nexus-search.jar
 *.local.log
 
-ai-py/.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-ai-py/config.local.yaml
-ai-py/core-run.*
+### 桌面端构建产物 ###
+.cache/
+src/main/resources/static/
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/resources/backend/*.jar
+desktop/src-tauri/resources/runtime/*
+!desktop/src-tauri/resources/runtime/README.txt
+
+### Flutter / 运行时数据 ###
+client/build/
+client/.dart_tool/
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/windows/flutter/ephemeral/
+dist/
+nexus-data/
+browser-profiles/
+*.db
+*.db-shm
+*.db-wal
+credential.key
+*.log

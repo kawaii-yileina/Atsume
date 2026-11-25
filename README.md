@@ -1,110 +1,168 @@
-# NexusSearch 聚合搜索中台
+# NexusSearch
 
-> 一次输入，连接全部信息源：**网页（Bing/百度/搜狗聚合）+ 帖子（ES）+ 用户（MySQL）+ 图片（实时爬取）** 四源并发聚合搜索；对企业，则是一个"接入即搜索"的通用搜索中台。
->
-> 全栈项目：Spring Boot 3 + JDK 17 + Elasticsearch 8 + MySQL 8 + Logstash ｜ Vue 3 + Vite + TS + Ant Design Vue 4
->
-> 产品/PRD/编码规范文档见 [doc/](./doc/) 目录。
+Windows 本地优先的内容聚合、搜索与播放应用。
 
-## ✨ 项目亮点（简历可写）
+NexusSearch 通过本地内容源脚本和本机浏览器验证，把不同来源的番剧、影视、小说、漫画和图库内容放到一个桌面入口里；搜索、播放、收藏、观看记录和脚本运行都不依赖 NexusSearch 自建的远程业务服务器。
 
-1. **设计模式实战**：门面（`SearchFacade` 统一搜索入口）+ 注册器（`DataSourceRegistry` 注入 `List` 自动发现数据源）+ 适配器（`PostDataSource` 等统一异构服务签名）+ 策略/模板方法（三搜索引擎爬虫骨架），**新增数据源零修改接入**（OCP，含验收自证桩）；
-2. **接口优化**：`CompletableFuture` 并发聚合 + 双线程池隔离（查询/爬虫）+ 单源超时降级，聚合 RT ≈ 最慢单源（见 [压测报告](./doc/压测报告.md)）；
-3. **三种数据同步方案**：业务双写（事务 afterCommit）+ 定时增量（窗口重叠补偿）+ Logstash JDBC 管道，含方案对比文档；
-4. **生产级质量**：全局异常/统一返回体、BCrypt、SSRF 白名单爬虫、限流、敏感词 DFA、ArchUnit 架构守护测试、Docker Compose 一键部署。
+> 当前版本：`0.1.0-alpha`。这是公开测试前的 Alpha，不保证第三方内容源长期可用，也不保证所有内容类型都有完整体验。
 
-## 🚀 快速启动
+## 已实现
 
-### 方式一：Docker Compose（推荐）
+- 发现页：番剧放送表、本季热门、继续观看、影视最近更新、往季番剧。
+- 搜索：番剧、影视、小说、漫画；可按来源和内容类型筛选。
+- 作品详情：概览、标签、角色、选集、来源探测和播放入口。
+- 剧场播放器：media_kit + libmpv，支持 HLS、本地媒体代理、弹幕、倍速、全屏和截图。
+- 超分：番剧 Anime4K 着色器；影视 RTX VSR（需要支持的显卡和驱动，失败会回退）。
+- 图库：图片浏览、下载和本地代理。
+- 收藏与观看记录：想看 / 在看 / 看过，按内容类型筛选。
+- 下载目录：扫描本地已下载的图片和视频，按作品分目录展示。
+- 脚本工坊：脚本生成、静态检查、AI 审查、沙箱测试、质量评估、应用、修订历史和回滚。
+- 人机验证：需要时拉起本机 Chrome/Edge，用户完成验证后回读该站点 Cookie。
+- 本地数据：SQLite 单文件数据库，版本化迁移。
 
-```bash
-# 1. 先在宿主机打包前后端产物（容器只复制产物，不做构建）
-mvn package -DskipTests          # 后端 → target/nexus-search.jar
-cd frontend && npm ci && npm run build && cd ..   # 前端 → frontend/dist/
+## 当前限制
 
-# 2. 准备环境变量（GitHub OAuth 可选，不配置不影响其余功能）
-cp .env.example .env   # 按需填写
+- 小说、漫画目前只有搜索、详情和目录，章节点击交给系统浏览器，没有内置阅读器。
+- AI 助手只有后端接口和工具注册，客户端页面尚未开放；Alpha 顶栏不显示入口。
+- 第三方站点可能限流、改版、换 CDN 或要求验证，软件不能承诺源永久可用。
+- 动态端口、单实例、后端崩溃恢复和自动更新尚未完成；当前默认端口是 `17890`。
+- 播放和超分场景的内存尚未完成系统实测；完整页面空闲内存约 500~580MB，略高于 500MB 目标。
+- 安装包默认安装到 `D:\NexusSearch`，因为应用会把运行数据放在安装目录的 `nexus-data`；安装到 `C:\Program Files` 会没有写权限。
+- 当前没有正式代码签名，Windows SmartScreen 可能提示未知发布者。
 
-# 3. 一键启动（MySQL 建表 + ES+ik + Kibana + 后端 + 前端）
-docker compose up -d --build
+## 技术栈
 
-# 4. 访问
-#    前端：http://localhost
-#    后端 API：http://localhost:8101/api
-#    Kibana：http://localhost:5601
+- Flutter 3.50（Windows 桌面客户端）
+- media_kit + libmpv（播放、纹理输出、Anime4K / RTX VSR）
+- Spring Boot 3 + JDK 17（本地后端）
+- SQLite（本地业务数据）
+- Caffeine（本地缓存）
+- LangChain4j + OpenAI 兼容远程模型（脚本工坊，可选）
+- 本机 Chrome/Edge + CDP（人机验证）
+
+## 开发与构建
+
+### 环境
+
+- Windows 10/11 x64
+- JDK 17
+- Maven 3.9+
+- Flutter 3.50+
+- Visual Studio 2022 C++ 生成工具（Flutter Windows 构建需要）
+
+### 验证后端
+
+```powershell
+mvn test
 ```
 
-### 方式二：本地开发
+### 验证客户端
 
-前置：JDK 17、Maven 3.9、Node 20、MySQL 8、Elasticsearch 8.11（需安装 [ik 分词器](https://github.com/infinilabs/analysis-ik/releases) 8.11.4）。
-
-```bash
-# 1. 初始化数据库与索引（全新库执行全部脚本；已有库按 a1→a9 顺序补增量）
-mysql -uroot -p < sql/create_table.sql
-mysql -uroot -p nexus_search < sql/a1_agent_favorite.sql
-mysql -uroot -p nexus_search < sql/a2_subscription.sql
-mysql -uroot -p nexus_search < sql/a3_discovery_item.sql
-mysql -uroot -p nexus_search < sql/a3_taste_profile.sql
-mysql -uroot -p nexus_search < sql/a4_llm_config.sql
-mysql -uroot -p nexus_search < sql/a4_script_studio.sql
-mysql -uroot -p nexus_search < sql/a5_search_history.sql
-mysql -uroot -p nexus_search < sql/a6_cloud_schema_parity.sql
-mysql -uroot -p nexus_search < sql/a7_post_rich_text.sql
-mysql -uroot -p nexus_search < sql/a8_cloud_column_parity.sql
-mysql -uroot -p nexus_search < sql/a9_llm_reranker.sql
-# 在 ES 中执行 sql/post_index.es 里的语句（或用 Kibana Dev Tools 粘贴执行）
-
-# 2. 启动后端（默认 active=local，读取环境变量或编辑 application-local.yml）
-mvn spring-boot:run
-
-# 3. 启动前端
-cd frontend
-npm install
-npm run dev      # http://localhost:5173
+```powershell
+cd client
+flutter analyze
+flutter test
 ```
 
-### 初始账号
+### 构建客户端
 
-`admin / 12345678`（管理员，首次登录后请立即修改）。
-
-## ⚙️ 配置说明
-
-| 配置项 | 位置 | 说明 |
-| --- | --- | --- |
-| MySQL / ES 连接 | 环境变量 `MYSQL_*` `ES_*` | 凭据一律环境变量注入，禁止提交明文 |
-| GitHub OAuth | 环境变量 `GITHUB_CLIENT_ID/SECRET` | [创建 OAuth App](https://github.com/settings/developers)，回调填 `http://localhost/oauth/redirect`；前端同步配 `VITE_GITHUB_CLIENT_ID` |
-| 数据同步开关 | `nexus.sync.*` | 双写 / 定时增量 / 窗口 / 批量大小 |
-| 爬虫行为 | `nexus.crawler.*` | 超时 / UA / 缓存 TTL / 重定向上限 |
-| 搜索历史与热词 | `nexus.search.history-*` `nexus.search.hot-*` | 是否记录、统计窗口、缓存时间、每用户保留条数 |
-| 搜索质量 | `nexus.search.quality.dead-link.*` | 死链过滤开关 / 单条超时 / 整页预算 / 缓存时间 |
-| 源健康分降级 | `nexus.search.failure-skip-*` | 连续失败阈值与冷却时长，冷却结束自动重试 |
-| 敏感词库 | `src/main/resources/sensitive_words.txt` | 管理端 `POST /api/sync/reload/words` 热更新 |
-
-## 🧱 架构速览
-
-```
-前端 Vue3 ── /api ──> SearchController
-                          │
-                   SearchFacade（门面：并发编排/降级）
-                   ├── WebSearchDataSource ── Bing/Baidu/Sogou 策略（模板方法 + 白名单爬虫）
-                   ├── PostDataSource ── ES（双写/定时/Logstash 三路同步）
-                   ├── UserDataSource ── MySQL
-                   └── PictureDataSource ── 必应图片爬虫
-                   （统一经 DataSourceRegistry 自动注册 —— 新增数据源零改动）
-                          │
-                   SearchResultProcessor（质量层：URL 归一化去重 / 死链过滤 / 源健康分）
+```powershell
+cd client
+flutter build windows --release
 ```
 
-设计细节：[PRD §5 设计模式规范](./doc/PRD.md) ｜ 编码约束：[编码要求](./doc/编码要求.md)。
+### 生成发布包
 
-## 🧪 测试与压测
-
-```bash
-mvn test          # 单元测试 + ArchUnit 架构守护测试
-npm run build     # 前端类型检查 + 构建
-jmeter -n -t doc/jmeter/nexus-search.jmx -l aggregate-report.jtl -e -o doc/jmeter/report-html
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 ```
 
-## 📄 许可与致谢
+脚本会完成：
 
-架构思路参考开源项目 [yuso（程序员鱼皮·聚合搜索）](https://github.com/liyupi)，代码为独立重写实现，仅用于学习交流。
+1. `mvn -DskipTests package` 生成后端 jar；
+2. `flutter build windows --release` 构建客户端；
+3. 用 jlink 生成精简 JRE；
+4. 整理 `dist\NexusSearch-<版本>`；
+5. 生成免安装 ZIP；
+6. 如果本机有 NSIS，生成安装包和 SHA-256。
+
+首次生成安装包需要 NSIS。脚本默认查找 `.cache\tools\nsis\Bin\makensis.exe`，也可以把 `makensis` 加入 `PATH`。
+
+## 运行
+
+安装包或免安装 ZIP 解压后运行 `nexus_desktop.exe`。
+
+默认数据目录是程序同级的 `nexus-data`，包含：
+
+- `nexus.db`：SQLite 数据库；
+- `logs/`：客户端日志 `client.log`、后端进程日志 `backend.log`、后端应用日志 `nexus-search.log`；
+- `cache/`：启动页使用的上次发现页快照；
+- `browser-profiles/`：人机验证浏览器配置；
+- `tmp/`：临时文件；
+- `screenshots/`：播放器截图；
+- `shaders/`：运行时着色器缓存。
+
+可以用环境变量覆盖：
+
+```powershell
+$env:NEXUS_DATA_DIR = "D:\NexusSearchData"
+$env:NEXUS_BACKEND_PORT = "17890"
+```
+
+`NEXUS_BACKEND_PORT` 只是首选端口；被占用时会自动改用系统分配的空闲回环端口。
+
+后端只监听 `127.0.0.1`。健康检查（默认端口）：
+
+```text
+http://127.0.0.1:17890/api/actuator/health
+```
+
+实际端口可查看 `logs/client.log` 中的“后端就绪”记录。
+
+## 日志与诊断
+
+设置页提供「复制诊断报告」和「打开日志目录」。诊断报告只包含最近的应用日志和运行环境，
+Cookie、Token、API Key 会被替换为 `***`，可以直接粘贴到 Issue。
+
+日志轮转策略：
+
+- `client.log`：单文件 4MB，保留一个历史文件；
+- `backend.log`：单文件 8MB，保留一个历史文件；
+- `nexus-search.log`：按天和 20MB 轮转，保留 7 天，总上限 120MB；
+- `nexus-error.log`：只记录 ERROR，便于单独反馈。
+
+## 目录
+
+| 目录 | 说明 |
+|---|---|
+| `client/` | Flutter Windows 客户端 |
+| `client/lib/` | 页面、播放器、数据访问和本地状态 |
+| `src/` | Spring Boot 本地后端 |
+| `src/main/resources/db/sqlite/` | SQLite 建表和版本迁移 |
+| `src/main/resources/scripts/` | 内置内容源脚本 |
+| `scripts/package-windows.ps1` | Windows 发布包脚本 |
+| `scripts/installer/nexussearch.nsi` | NSIS 安装包脚本 |
+| `vendor/mpv/` | 随包 libmpv 二进制和版本说明 |
+| `packages/media_kit_video/` | 本地修补的 media_kit_video |
+
+旧 Tauri（`desktop/`）和 Vue（`frontend/`）目录仍在仓库中，属于迁移前实现；当前构建和运行不使用它们，后续会在确认后清理。
+
+## 许可证
+
+NexusSearch 以 **GNU General Public License v3.0** 发布，见 [LICENSE](./LICENSE)。
+
+选择 GPL-3.0 的原因是随包 `libmpv-2.dll` 按 GPL 发布；MPL-2.0/Apache-2.0 与当前二进制不兼容。
+如果将来换成 LGPL 版 libmpv，可以再评估更宽松的许可证。
+
+随包组件和许可证说明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+Copyright (C) 2026 NexusSearch contributors.
+
+## 规划
+
+当前阶段和后续路线见 [DESKTOP_PLAN.md](./DESKTOP_PLAN.md) 第 15 节。
+
+## 参与
+
+- 开发与提交规范见 [CONTRIBUTING.md](./CONTRIBUTING.md)；
+- 安全问题报告方式见 [SECURITY.md](./SECURITY.md)。
