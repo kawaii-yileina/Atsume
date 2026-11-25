@@ -11,8 +11,8 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 生效脚本源（A4.1）：注册表的事实来源
- * 内置源 owner_user_id 为 NULL 且 visibility=PUBLIC；AI 开发的源默认 PRIVATE。
+ * 生效脚本源（A4.1）：注册表的事实来源。
+ * 桌面版所有本机脚本直接可用，不再区分归属和公开/私有。
  * 脚本全文存 content（AI 只写 DB，不碰文件/classpath，保证影响面可控）。
  *
  * @author elaina
@@ -41,16 +41,6 @@ public class ScriptSource implements Serializable {
     private String description;
 
     private String sourceUrl;
-
-    /**
-     * 归属用户；内置源为 NULL
-     */
-    private Long ownerUserId;
-
-    /**
-     * PRIVATE / PUBLIC
-     */
-    private String visibility;
 
     /**
      * ACTIVE / DISABLED

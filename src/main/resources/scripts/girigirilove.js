@@ -20,9 +20,22 @@ var API_HEADERS = {
   'Origin': SITE
 };
 
+function decodeEntities(value) {
+  return value
+    .replace(/&#(\d+);/g, function (_, code) { return String.fromCharCode(Number(code)); })
+    .replace(/&#x([0-9a-f]+);/gi, function (_, code) { return String.fromCharCode(parseInt(code, 16)); })
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 function clean(value) {
   if (value === null || value === undefined) return '';
-  return String(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  // 站名里带 &#039; 这类实体，直接展示会露出原始字符，这里先反转义再去标签
+  return decodeEntities(String(value)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function safeHttp(value) {

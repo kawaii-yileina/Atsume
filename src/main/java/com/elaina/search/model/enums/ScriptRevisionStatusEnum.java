@@ -21,6 +21,8 @@ public enum ScriptRevisionStatusEnum {
 
     TEST_FAILED("TEST_FAILED", "沙箱实测未通过"),
 
+    PAGINATION_FAILED("PAGINATION_FAILED", "分页验收未通过"),
+
     QUALITY_FAILED("QUALITY_FAILED", "质量校验未通过"),
 
     READY_TO_APPLY("READY_TO_APPLY", "待启用（私有）"),

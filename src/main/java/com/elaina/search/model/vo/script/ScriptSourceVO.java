@@ -29,10 +29,6 @@ public class ScriptSourceVO implements Serializable {
 
     private String sourceUrl;
 
-    private Long ownerUserId;
-
-    private String visibility;
-
     private String status;
 
     private Boolean requiresAuth;

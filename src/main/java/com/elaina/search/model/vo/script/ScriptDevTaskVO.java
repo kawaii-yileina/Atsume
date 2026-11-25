@@ -25,7 +25,10 @@ public class ScriptDevTaskVO implements Serializable {
 
     private String targetUrl;
 
-    private String visibility;
+    /**
+     * 修复任务对应的原脚本名，前端据此定位要修哪一份脚本
+     */
+    private String sourceScriptName;
 
     private String status;
 

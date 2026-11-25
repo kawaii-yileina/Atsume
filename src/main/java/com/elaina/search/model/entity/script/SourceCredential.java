@@ -10,21 +10,19 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 用户数据源凭据（A4.1 §9.8）：AES-GCM 加密存储，永不进模型上下文
- * 按 host 匹配注入；图片代理使用"看图人自己"的凭据，而非脚本所有者。
+ * 站点登录凭据：AES-GCM 加密存储，永不进模型上下文。
+ * 桌面版单用户，按 host 唯一匹配；图片代理直接使用这份本机凭据。
  *
  * @author elaina
  */
-@TableName(value = "user_source_credential")
+@TableName(value = "source_credential")
 @Data
-public class UserSourceCredential implements Serializable {
+public class SourceCredential implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
     @TableId(type = IdType.AUTO)
     private Long id;
-
-    private Long userId;
 
     /**
      * 目标主机（按 host 匹配）

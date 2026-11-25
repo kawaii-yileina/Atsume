@@ -14,7 +14,6 @@ import java.util.stream.Stream;
 import com.elaina.search.config.script.ScriptProperties;
 
 import cn.hutool.core.util.StrUtil;
-import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -44,6 +43,8 @@ public class ClasspathSkillProvider implements SkillProvider {
 
     private volatile Map<String, Skill> skills = Map.of();
 
+    private volatile boolean loaded = false;
+
     private final List<String> externalDirs;
 
     public ClasspathSkillProvider() {
@@ -59,17 +60,38 @@ public class ClasspathSkillProvider implements SkillProvider {
         this.externalDirs = externalDirs == null ? List.of() : externalDirs;
     }
 
-    @PostConstruct
-    public void load() {
+    /**
+     * 装载技能库。启动时不再自动执行：扫描 classpath 需要几百毫秒，
+     * 只有 AI 生成脚本时才会用到，交给后台预热或第一次使用时装载。
+     */
+    public synchronized void load() {
+        if (loaded) {
+            return;
+        }
         Map<String, Skill> map = new LinkedHashMap<>();
         loadClasspath(map);
         loadExternalDirs(map);
         this.skills = Map.copyOf(map);
+        this.loaded = true;
         log.info("SkillProvider loaded {} skills: {}", map.size(), map.keySet());
+    }
+
+    /**
+     * 启动预热：在后台把技能库装好，用户第一次用 AI 时不用等。
+     */
+    public void warmUp() {
+        load();
+    }
+
+    private void ensureLoaded() {
+        if (!loaded) {
+            load();
+        }
     }
 
     @Override
     public List<Skill> list() {
+        ensureLoaded();
         return skills.values().stream()
                 .sorted((a, b) -> a.name().compareTo(b.name()))
                 .toList();
@@ -80,6 +102,7 @@ public class ClasspathSkillProvider implements SkillProvider {
         if (name == null || name.isBlank()) {
             return Optional.empty();
         }
+        ensureLoaded();
         return Optional.ofNullable(skills.get(name.trim()));
     }
 

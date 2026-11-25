@@ -63,6 +63,10 @@ public class ScriptRevisionVO implements Serializable {
 
     private String testReport;
 
+    private String paginationStatus;
+
+    private String paginationReport;
+
     private String qualityStatus;
 
     private String qualityReport;

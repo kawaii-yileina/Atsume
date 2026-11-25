@@ -1,5 +1,5 @@
 package com.elaina.search.script.doctor;
-import com.elaina.search.script.doctor.pipeline.ScriptDevelopmentPipeline;
+import com.elaina.search.script.doctor.pipeline.engine.ScriptWorkflowOrchestrator;
 
 import java.util.concurrent.Executor;
 
@@ -18,16 +18,16 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class ScriptDevTaskRunner {
 
-    private final ScriptDevelopmentPipeline pipeline;
+    private final ScriptWorkflowOrchestrator orchestrator;
 
     private final ScriptDevTaskService devTaskService;
 
     private final Executor scriptDevExecutor;
 
-    public ScriptDevTaskRunner(ScriptDevelopmentPipeline pipeline,
+    public ScriptDevTaskRunner(ScriptWorkflowOrchestrator orchestrator,
                                ScriptDevTaskService devTaskService,
                                @Qualifier("scriptDevExecutor") Executor scriptDevExecutor) {
-        this.pipeline = pipeline;
+        this.orchestrator = orchestrator;
         this.devTaskService = devTaskService;
         this.scriptDevExecutor = scriptDevExecutor;
     }
@@ -37,10 +37,10 @@ public class ScriptDevTaskRunner {
      */
     public void submit(long taskId) {
         // 同步领取运行代次：重复提交/取消后重试会使旧代次失效
-        int generation = pipeline.beginRun(taskId);
+        int generation = orchestrator.beginRun(taskId);
         scriptDevExecutor.execute(() -> {
             try {
-                pipeline.run(taskId, generation);
+                orchestrator.run(taskId, generation);
             } catch (Throwable e) {
                 // 兜底：流水线内部已尽量落失败态，这里防止任务永久停在 RUNNING/QUEUED
                 log.error("script dev task unexpected failure, taskId={}", taskId, e);

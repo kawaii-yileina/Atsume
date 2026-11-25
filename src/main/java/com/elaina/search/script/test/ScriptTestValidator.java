@@ -1,5 +1,6 @@
 package com.elaina.search.script.test;
 import com.elaina.search.script.model.ScriptMeta;
+import com.elaina.search.utils.http.NetUtils;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -27,6 +28,14 @@ public class ScriptTestValidator {
      * 结构问题报告上限（避免刷屏）
      */
     private static final int MAX_REPORTED_PROBLEMS = 5;
+
+    /** 搜索/详情条目里所有可能指向站点资源的字段。 */
+    private static final List<String> URL_FIELDS =
+            List.of("url", "thumbUrl", "detailUrl", "sourceUrl");
+
+    /** 可直接交给播放器的媒体后缀；用于区分“播放页”和“直链”。 */
+    private static final List<String> MEDIA_EXTENSIONS =
+            List.of(".m3u8", ".mp4", ".webm", ".ogg", ".flv", ".mkv");
 
     public TestReport validate(ScriptMeta meta, TestExecution executionA, TestExecution executionB) {
         List<String> problems = new ArrayList<>();
@@ -59,11 +68,19 @@ public class ScriptTestValidator {
             if (problems.size() >= MAX_REPORTED_PROBLEMS) {
                 break;
             }
-            String url = firstNonBlank(asString(item.get("url")), asString(item.get("thumbUrl")));
-            if (url == null) {
-                problems.add("条目缺少 url/thumbUrl");
-            } else if (!hostAllowed(url, allowedHosts)) {
-                problems.add("条目 URL 主机不在 allowedHosts: " + url);
+            boolean hasAnyUrl = false;
+            for (String key : URL_FIELDS) {
+                String value = asString(item.get(key));
+                if (value == null) {
+                    continue;
+                }
+                hasAnyUrl = true;
+                if (!hostAllowed(value, allowedHosts)) {
+                    problems.add("条目 " + key + " 主机不在 allowedHosts: " + value);
+                }
+            }
+            if (!hasAnyUrl) {
+                problems.add("条目缺少 url/thumbUrl/detailUrl/sourceUrl");
             }
             if (asString(item.get("title")) == null) {
                 problems.add("条目缺少 title");
@@ -82,6 +99,97 @@ public class ScriptTestValidator {
             return TestReport.fail(problems.stream().distinct().toList(), countA, countB);
         }
         return TestReport.pass(countA, countB);
+    }
+
+    /**
+     * 详情/播放测试：detail(url) 必须至少返回一个可访问的资源地址。
+     *
+     * 不强制要求 .m3u8/.mp4 后缀：AGE 这类站点的 units 是播放页，客户端会在点播时
+     * 再调用 detail(播放页) 解析直链。这里只校验结构和 allowedHosts，避免把正常脚本误杀。
+     */
+    public TestReport validateDetail(ScriptMeta meta, Map<String, Object> result) {
+        if (result == null) {
+            return TestReport.fail(List.of("detail 返回为空"), 0, 0);
+        }
+        List<String> urls = new ArrayList<>();
+        collectUrls(result.get("items"), urls);
+        collectUrls(result.get("units"), urls);
+        collectUrls(result.get("resources"), urls);
+        if (urls.isEmpty()) {
+            return TestReport.fail(List.of(
+                    "detail 没有返回可用的地址（units/resources/items 为空或缺少 url）"), 0, 0);
+        }
+        Set<String> allowedHosts = meta == null || meta.getAllowedHosts() == null
+                ? Set.of()
+                : meta.getAllowedHosts().stream()
+                        .map(host -> host.toLowerCase(Locale.ROOT))
+                        .collect(java.util.stream.Collectors.toSet());
+        List<String> problems = new ArrayList<>();
+        for (String url : urls) {
+            if (problems.size() >= MAX_REPORTED_PROBLEMS) {
+                break;
+            }
+            if (!hostAllowed(url, allowedHosts)) {
+                problems.add("detail 地址主机不在 allowedHosts: " + url);
+            }
+        }
+        if (!problems.isEmpty()) {
+            return TestReport.fail(problems.stream().distinct().toList(), urls.size(), 0);
+        }
+        return TestReport.pass(urls.size(), 0);
+    }
+
+    /**
+     * 找出详情结果里第一条“看起来还是播放页”的地址：没有媒体后缀的 http(s) URL。
+     * 播放页解析测试用它决定是否要再调用一次 detail。
+     */
+    public String firstPlayPageUrl(Map<String, Object> result) {
+        List<String> urls = new ArrayList<>();
+        collectUrls(result == null ? null : result.get("units"), urls);
+        collectUrls(result == null ? null : result.get("resources"), urls);
+        for (String url : urls) {
+            if (!isDirectMediaUrl(url)) {
+                return url;
+            }
+        }
+        return null;
+    }
+
+    public boolean hasDirectMediaUrl(Map<String, Object> result) {
+        List<String> urls = new ArrayList<>();
+        collectUrls(result == null ? null : result.get("units"), urls);
+        collectUrls(result == null ? null : result.get("resources"), urls);
+        return urls.stream().anyMatch(this::isDirectMediaUrl);
+    }
+
+    private boolean isDirectMediaUrl(String url) {
+        try {
+            String path = URI.create(url).getPath();
+            if (path == null) {
+                return false;
+            }
+            String lower = path.toLowerCase(Locale.ROOT);
+            return MEDIA_EXTENSIONS.stream().anyMatch(lower::endsWith);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void collectUrls(Object raw, List<String> urls) {
+        if (!(raw instanceof List<?> list)) {
+            return;
+        }
+        for (Object element : list) {
+            if (!(element instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Map<String, Object> item = (Map<String, Object>) map;
+            String url = firstNonBlank(asString(item.get("url")), asString(item.get("detailUrl")));
+            if (url != null) {
+                urls.add(url);
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -116,7 +224,7 @@ public class ScriptTestValidator {
     private boolean hostAllowed(String url, Set<String> allowedHosts) {
         try {
             String host = URI.create(url).getHost();
-            return host != null && allowedHosts.contains(host.toLowerCase(Locale.ROOT));
+            return host != null && NetUtils.hostAllowed(host, allowedHosts);
         } catch (RuntimeException e) {
             return false;
         }

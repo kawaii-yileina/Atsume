@@ -88,12 +88,8 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
 
     @Override
     @Transactional(readOnly = true)
-    public IPage<ScriptRevision> pageByOwner(long userId, long current, long pageSize) {
-        return scriptRevisionMapper.selectPage(
-                new Page<>(Math.max(current, 1), Math.min(pageSize, 50)),
-                new LambdaQueryWrapper<ScriptRevision>()
-                        .eq(ScriptRevision::getOwnerUserId, userId)
-                        .orderByDesc(ScriptRevision::getId));
+    public IPage<ScriptRevision> page(long current, long pageSize) {
+        return adminPage(current, pageSize, null);
     }
 
     @Override
@@ -147,6 +143,12 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateEvent(ScriptRevisionEvent event) {
+        scriptRevisionEventMapper.updateById(event);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<ScriptRevisionEvent> listEvents(long revisionId) {
         return scriptRevisionEventMapper.selectList(new LambdaQueryWrapper<ScriptRevisionEvent>()
@@ -174,6 +176,8 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
                 .aiReviewReport(revision.getAiReviewJson())
                 .testStatus(revision.getTestStatus())
                 .testReport(revision.getTestJson())
+                .paginationStatus(revision.getPaginationStatus())
+                .paginationReport(revision.getPaginationJson())
                 .qualityStatus(revision.getQualityStatus())
                 .qualityReport(revision.getQualityJson())
                 .createTime(revision.getCreateTime())

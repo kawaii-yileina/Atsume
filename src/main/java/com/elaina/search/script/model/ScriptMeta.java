@@ -69,6 +69,19 @@ public class ScriptMeta {
     private List<String> filters;
 
     /**
+     * 验证页的忽略选择器：命中这些元素的页面不当作人机验证页。
+     *
+     * 典型场景是站点登录弹窗里带验证码输入框（如 AGE 的 #loginForm），
+     * 整页仍是正常内容页。脚本作者在 meta 里声明即可，不需要改 Java 判定逻辑。
+     */
+    private List<String> challengeIgnoreSelectors;
+
+    /**
+     * 验证页的忽略文案：页面正文包含这些片段时不触发文字型验证页判定。
+     */
+    private List<String> challengeIgnoreText;
+
+    /**
      * 站点适配的实测关键词（2 个以上、该站点真实能搜出结果）：流水线优先用它做沙箱双关键词校验，
      * 避免"固定关键词在某些站点搜不出内容"导致误判
      */

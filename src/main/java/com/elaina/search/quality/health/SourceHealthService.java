@@ -1,5 +1,6 @@
 package com.elaina.search.quality.health;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,9 +13,9 @@ import com.elaina.search.script.model.ScriptRegistry;
 import org.springframework.stereotype.Component;
 
 /**
- * 来源健康分服务（A4.2）：把脚本源的连续失败次数换算成健康分与降级状态
+ * 来源健康服务：把持久化的运行状态换算成界面能直接展示的结论。
  *
- * 只统计当前用户可见的脚本；内置数据源（网页/帖子/用户/图片）暂无独立健康计数，不在此展示。
+ * 健康分只作兼容字段保留，不作为主要信息；用户更需要看到“哪一步坏了、上次什么时候正常”。
  *
  * @author elaina
  */
@@ -22,60 +23,152 @@ import org.springframework.stereotype.Component;
 public class SourceHealthService {
 
     /**
-     * 每次连续失败扣减的健康分
+     * 每次连续搜索失败扣减的健康分（兼容旧接口）
      */
     private static final int SCORE_STEP = 25;
 
     private static final int SCORE_MAX = 100;
 
-    private static final String STATUS_DEGRADED = "DEGRADED";
+    public static final String STATUS_HEALTHY = "HEALTHY";
 
-    private static final String STATUS_UNAVAILABLE = "UNAVAILABLE";
+    public static final String STATUS_WATCH = "WATCH";
+
+    public static final String STATUS_DEGRADED = "DEGRADED";
+
+    public static final String STATUS_UNAVAILABLE = "UNAVAILABLE";
+
+    public static final String STATUS_VERIFICATION = "VERIFICATION";
 
     private final ScriptRegistry scriptRegistry;
 
+    private final SourceHealthTracker healthTracker;
+
     private final SearchProperties searchProperties;
 
-    public SourceHealthService(ScriptRegistry scriptRegistry, SearchProperties searchProperties) {
+    public SourceHealthService(ScriptRegistry scriptRegistry, SourceHealthTracker healthTracker,
+                               SearchProperties searchProperties) {
         this.scriptRegistry = scriptRegistry;
+        this.healthTracker = healthTracker;
         this.searchProperties = searchProperties;
     }
 
     /**
-     * 当前上下文中所有达到降级阈值的来源
+     * 当前上下文中出现失败或验证的来源；健康源不返回，避免搜索结果被正常状态刷屏。
      */
-    public List<SourceHealthVO> degradedSources(SearchContext context) {
-        int threshold = Math.max(1, searchProperties.getFailureSkipThreshold());
-        long cooldownMillis = Math.max(0, searchProperties.getFailureSkipCooldownMinutes()) * 60_000L;
+    public List<SourceHealthVO> degradedSources() {
         List<SourceHealthVO> result = new ArrayList<>();
-        for (ScriptDefinition definition : scriptRegistry.getAccessibleDefinitions(context)) {
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             String name = definition.meta().getName();
-            int failures = scriptRegistry.failureCount(name);
-            if (failures < threshold) {
+            SourceHealthSnapshot snapshot = snapshotOf(name);
+            if (snapshot == null || !hasSignal(snapshot)) {
                 continue;
             }
             String displayName = definition.meta().getDisplayName();
             if (displayName == null || displayName.isBlank()) {
                 displayName = name;
             }
-            // 正在冷却表示本轮会被跳过；已过冷却则允许重试，只标记为观察状态
-            boolean coolingDown = scriptRegistry.isCoolingDown(name, threshold, cooldownMillis);
-            String status = coolingDown ? STATUS_UNAVAILABLE : STATUS_DEGRADED;
-            result.add(new SourceHealthVO(definition.meta().getSearchType(), name, displayName,
-                    Math.max(0, SCORE_MAX - failures * SCORE_STEP), status, failures));
+            result.add(new SourceHealthVO(
+                    definition.meta().getSearchType(), name, displayName,
+                    score(snapshot), status(snapshot), snapshot.searchFailureCount(),
+                    snapshot.lastSuccessTime(), snapshot.lastFailureTime(),
+                    snapshot.lastFailureStage() == null ? null : snapshot.lastFailureStage().name(),
+                    snapshot.lastFailureKind() == null ? null : snapshot.lastFailureKind().name(),
+                    snapshot.lastFailureReason(), snapshot.verificationPending()));
         }
         return List.copyOf(result);
     }
 
     /**
-     * 指定类型下达到降级阈值的来源
+     * 指定类型下出现失败的来源
      */
-    public List<SourceHealthVO> degradedSources(String type, SearchContext context) {
+    public List<SourceHealthVO> degradedSources(String type) {
         if (type == null) {
             return List.of();
         }
-        return degradedSources(context).stream()
+        return degradedSources().stream()
                 .filter(item -> type.equals(item.type()))
                 .toList();
+    }
+
+    /**
+     * 工坊脚本源行/详情浮层用的健康视图；无记录时返回健康空状态。
+     */
+    public SourceHealthView healthOf(String scriptName) {
+        SourceHealthSnapshot snapshot = snapshotOf(scriptName);
+        if (snapshot == null) {
+            return SourceHealthView.empty(scriptName);
+        }
+        return new SourceHealthView(
+                scriptName, status(snapshot),
+                snapshot.searchFailureCount(), snapshot.detailFailureCount(),
+                snapshot.playbackFailureCount(),
+                snapshot.lastSuccessTime(), snapshot.lastFailureTime(),
+                snapshot.lastFailureStage() == null ? null : snapshot.lastFailureStage().name(),
+                snapshot.lastFailureKind() == null ? null : snapshot.lastFailureKind().name(),
+                snapshot.lastFailureReason(), snapshot.lastVerificationTime(),
+                snapshot.verificationPending());
+    }
+
+    /**
+     * 重新加载、编辑或回滚脚本后，旧健康记录不再代表新内容。
+     */
+    public void reset(String scriptName) {
+        healthTracker.reset(scriptName);
+    }
+
+    private SourceHealthSnapshot snapshotOf(String scriptName) {
+        return healthTracker.snapshot(scriptName).orElse(null);
+    }
+
+    private boolean hasSignal(SourceHealthSnapshot snapshot) {
+        return snapshot.searchFailureCount() > 0
+                || snapshot.detailFailureCount() > 0
+                || snapshot.playbackFailureCount() > 0
+                || snapshot.verificationPending();
+    }
+
+    private String status(SourceHealthSnapshot snapshot) {
+        int threshold = Math.max(1, searchProperties.getFailureSkipThreshold());
+        long cooldownMillis = Math.max(0, searchProperties.getFailureSkipCooldownMinutes()) * 60_000L;
+        if (snapshot.searchFailureCount() >= threshold) {
+            boolean cooling = healthTracker.isCoolingDown(
+                    snapshot.scriptName(), threshold, cooldownMillis);
+            return cooling ? STATUS_UNAVAILABLE : STATUS_DEGRADED;
+        }
+        if (snapshot.verificationPending()) {
+            return STATUS_VERIFICATION;
+        }
+        if (snapshot.searchFailureCount() > 0 || snapshot.detailFailureCount() > 0
+                || snapshot.playbackFailureCount() > 0) {
+            return STATUS_WATCH;
+        }
+        return STATUS_HEALTHY;
+    }
+
+    private int score(SourceHealthSnapshot snapshot) {
+        return Math.max(0, SCORE_MAX - snapshot.searchFailureCount() * SCORE_STEP);
+    }
+
+    /**
+     * 健康视图：字段直接对应接口和客户端模型。
+     */
+    public record SourceHealthView(
+            String scriptName,
+            String status,
+            int searchFailureCount,
+            int detailFailureCount,
+            int playbackFailureCount,
+            LocalDateTime lastSuccessTime,
+            LocalDateTime lastFailureTime,
+            String lastFailureStage,
+            String lastFailureKind,
+            String lastFailureReason,
+            LocalDateTime lastVerificationTime,
+            boolean verificationPending) {
+
+        public static SourceHealthView empty(String scriptName) {
+            return new SourceHealthView(scriptName, STATUS_HEALTHY, 0, 0, 0,
+                    null, null, null, null, null, null, false);
+        }
     }
 }

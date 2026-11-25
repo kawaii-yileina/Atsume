@@ -13,14 +13,18 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.ThrowUtils;
+import com.elaina.search.mapper.script.ScriptSourceHistoryMapper;
 import com.elaina.search.mapper.script.ScriptSourceMapper;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptSource;
+import com.elaina.search.model.entity.script.ScriptSourceHistory;
 import com.elaina.search.model.enums.ScriptSourceStatusEnum;
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.model.enums.SearchTypeEnum;
+import com.elaina.search.model.vo.script.ScriptSourceHistoryVO;
 import com.elaina.search.model.vo.script.ScriptSourceVO;
+import com.elaina.search.quality.health.SourceHealthSnapshot;
+import com.elaina.search.quality.health.SourceHealthTracker;
 import com.elaina.search.script.analyze.ScriptStaticAnalyzer;
 import com.elaina.search.script.analyze.StaticAnalysisResult;
 import com.elaina.search.script.model.ScriptMeta;
@@ -53,17 +57,27 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     private static final Pattern META_PATTERN =
             Pattern.compile("/\\*\\s*nexus-script\\s*(\\{.*?})\\s*\\*/", Pattern.DOTALL);
 
+    /**
+     * 每个源保留的快照数量：够回退到近几次修改，又不会让本地库无限膨胀。
+     */
+    private static final int HISTORY_KEEP = 20;
+
     private final ScriptSourceMapper scriptSourceMapper;
+
+    private final ScriptSourceHistoryMapper historyMapper;
 
     private final ScriptDevTaskService devTaskService;
 
     private final ScriptStaticAnalyzer staticAnalyzer;
 
+    private final SourceHealthTracker healthTracker;
+
     @Override
     @Transactional(readOnly = true)
     public List<ScriptSource> listActive() {
         return scriptSourceMapper.selectList(new LambdaQueryWrapper<ScriptSource>()
-                .eq(ScriptSource::getStatus, ScriptSourceStatusEnum.ACTIVE.getValue()));
+                .eq(ScriptSource::getStatus, ScriptSourceStatusEnum.ACTIVE.getValue())
+                .orderByDesc(ScriptSource::getCreateTime));
     }
 
     @Override
@@ -84,27 +98,9 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ScriptSource> listVisibleTo(Long userId) {
-        LambdaQueryWrapper<ScriptSource> wrapper = new LambdaQueryWrapper<ScriptSource>()
-                .eq(ScriptSource::getStatus, ScriptSourceStatusEnum.ACTIVE.getValue());
-        if (userId == null) {
-            wrapper.eq(ScriptSource::getVisibility, ScriptVisibilityEnum.PUBLIC.getValue());
-        } else {
-            wrapper.and(q -> q.eq(ScriptSource::getVisibility, ScriptVisibilityEnum.PUBLIC.getValue())
-                    .or().eq(ScriptSource::getOwnerUserId, userId));
-        }
-        wrapper.orderByDesc(ScriptSource::getCreateTime);
-        return scriptSourceMapper.selectList(wrapper);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public IPage<ScriptSource> adminPage(long current, long pageSize, String visibility, String status) {
+    public IPage<ScriptSource> page(long current, long pageSize, String status) {
         LambdaQueryWrapper<ScriptSource> wrapper = new LambdaQueryWrapper<ScriptSource>()
                 .orderByDesc(ScriptSource::getCreateTime);
-        if (StrUtil.isNotBlank(visibility)) {
-            wrapper.eq(ScriptSource::getVisibility, visibility);
-        }
         if (StrUtil.isNotBlank(status)) {
             wrapper.eq(ScriptSource::getStatus, status);
         }
@@ -114,7 +110,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ScriptSource applyRevision(ScriptRevision revision, ScriptVisibilityEnum requestedVisibility) {
+    public ScriptSource applyRevision(ScriptRevision revision) {
         ThrowUtils.throwIf(revision == null || StrUtil.isBlank(revision.getScriptName()),
                 ErrorCode.PARAMS_ERROR, "修订版本不合法");
         ScriptMeta meta = ScriptMetaParser.parse(revision.getContent());
@@ -126,10 +122,8 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         ScriptSource existing = getByName(revision.getScriptName());
         boolean creating = existing == null;
         if (!creating) {
-            // 名称冲突防护：只允许覆盖"同一归属者"的源；内置源(owner=null)与他人源一律拒绝，
-            // 否则可借同名修订越权覆盖他人/公开源内容（供应链投毒）
-            ThrowUtils.throwIf(!Objects.equals(existing.getOwnerUserId(), revision.getOwnerUserId()),
-                    ErrorCode.NO_AUTH_ERROR, "脚本名已被占用（非本人脚本源），请更换脚本名");
+            // 启用 AI 修订会替换当前源码，先给旧内容留一份快照，误启用后可回退。
+            snapshotBeforeChange(existing, revision.getContent(), "AI 启用前");
         }
         ScriptSource source = creating ? new ScriptSource() : existing;
         source.setScriptName(revision.getScriptName());
@@ -149,22 +143,17 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
                 source.setSourceUrl(task.getTargetUrl());
             }
         }
+        // 桌面版所有脚本源都在本机直接可用。
         if (creating) {
-            ScriptVisibilityEnum visibility = requestedVisibility == null
-                    ? ScriptVisibilityEnum.PRIVATE : requestedVisibility;
-            source.setOwnerUserId(revision.getOwnerUserId());
-            source.setVisibility(visibility.getValue());
             source.setFailureCount(0);
             scriptSourceMapper.insert(source);
         } else {
-            // 归属校验已通过：ADMIN 放行可将其提升为公开；用户 apply 不回退既有公开可见性
-            if (ScriptVisibilityEnum.PUBLIC.equals(requestedVisibility)) {
-                source.setVisibility(ScriptVisibilityEnum.PUBLIC.getValue());
-            }
             scriptSourceMapper.updateById(source);
         }
-        log.info("script source applied, name={}, visibility={}, revisionId={}, creating={}",
-                source.getScriptName(), source.getVisibility(), revision.getId(), creating);
+        log.info("script source applied, name={}, revisionId={}, creating={}",
+                source.getScriptName(), revision.getId(), creating);
+        // 脚本内容变了，旧的失败次数不再代表当前版本
+        healthTracker.reset(source.getScriptName());
         return source;
     }
 
@@ -182,28 +171,28 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean updateStatus(long id, long userId, boolean admin, ScriptSourceStatusEnum status) {
-        ScriptSource source = requireEditable(id, userId, admin);
+    public boolean updateStatus(long id, ScriptSourceStatusEnum status) {
+        ScriptSource source = requireEditable(id);
         ThrowUtils.throwIf(status == null, ErrorCode.PARAMS_ERROR, "脚本源状态非法");
         ScriptSource update = new ScriptSource();
         update.setId(id);
         update.setStatus(status.getValue());
         boolean updated = scriptSourceMapper.updateById(update) > 0;
         if (updated) {
-            log.info("script source status changed, name={}, status={}, userId={}, admin={}",
-                    source.getScriptName(), status.getValue(), userId, admin);
+            log.info("script source status changed, name={}, status={}",
+                    source.getScriptName(), status.getValue());
         }
         return updated;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean delete(long id, long userId, boolean admin) {
-        ScriptSource source = requireEditable(id, userId, admin);
+    public boolean delete(long id) {
+        ScriptSource source = requireEditable(id);
         boolean deleted = scriptSourceMapper.deleteById(id) > 0;
         if (deleted) {
-            log.info("script source deleted, name={}, id={}, userId={}, admin={}",
-                    source.getScriptName(), id, userId, admin);
+            healthTracker.reset(source.getScriptName());
+            log.info("script source deleted, name={}, id={}", source.getScriptName(), id);
         }
         return deleted;
     }
@@ -219,18 +208,8 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         update.setLastReloadTime(LocalDateTime.now());
         scriptSourceMapper.update(update, new LambdaQueryWrapper<ScriptSource>()
                 .eq(ScriptSource::getScriptName, scriptName));
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void recordFailure(String scriptName, int failureCount) {
-        if (StrUtil.isBlank(scriptName)) {
-            return;
-        }
-        ScriptSource update = new ScriptSource();
-        update.setFailureCount(failureCount);
-        scriptSourceMapper.update(update, new LambdaQueryWrapper<ScriptSource>()
-                .eq(ScriptSource::getScriptName, scriptName));
+        // 重新加载视为一次干净起点，旧失败计数不再沿用
+        healthTracker.reset(scriptName);
     }
 
     @Override
@@ -239,6 +218,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
             return null;
         }
         ScriptMeta meta = ScriptMetaParser.parse(source.getContent());
+        SourceHealthSnapshot health = healthTracker.snapshot(source.getScriptName()).orElse(null);
         return ScriptSourceVO.builder()
                 .id(source.getId())
                 .scriptName(source.getScriptName())
@@ -246,13 +226,11 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
                 .displayName(source.getDisplayName())
                 .description(source.getDescription())
                 .sourceUrl(source.getSourceUrl())
-                .ownerUserId(source.getOwnerUserId())
-                .visibility(source.getVisibility())
                 .status(source.getStatus())
                 .requiresAuth(source.getRequiresAuth())
                 .imageProxy(meta == null ? null : meta.getImageProxy())
                 .imageProxyHosts(meta == null ? null : meta.getImageProxyHosts())
-                .failureCount(source.getFailureCount())
+                .failureCount(health == null ? 0 : health.searchFailureCount())
                 .lastReloadTime(source.getLastReloadTime())
                 .createTime(source.getCreateTime())
                 .build();
@@ -265,12 +243,9 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean updateImageProxyHosts(long id, long userId, boolean admin,
-                                         List<String> imageProxyHosts) {
+    public boolean updateImageProxyHosts(long id, List<String> imageProxyHosts) {
         ScriptSource source = scriptSourceMapper.selectById(id);
         ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
-        ThrowUtils.throwIf(!admin && !Objects.equals(source.getOwnerUserId(), userId),
-                ErrorCode.NO_AUTH_ERROR, "只能修改自己的脚本源");
         ScriptMeta meta = ScriptMetaParser.parse(source.getContent());
         ThrowUtils.throwIf(meta == null, ErrorCode.PARAMS_ERROR, "脚本缺少 nexus-script 元数据");
         List<String> allowedHosts = meta.getAllowedHosts() == null ? List.of() : meta.getAllowedHosts();
@@ -315,8 +290,8 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean updateImageProxyFlag(long id, long userId, boolean admin, boolean imageProxy) {
-        ScriptSource source = requireEditable(id, userId, admin);
+    public boolean updateImageProxyFlag(long id, boolean imageProxy) {
+        ScriptSource source = requireEditable(id);
         String content = rewriteMetaJson(source, metaNode -> metaNode.put("imageProxy", imageProxy));
         source.setContent(content);
         return scriptSourceMapper.updateById(source) > 0;
@@ -324,25 +299,69 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean updateVisibility(long id, long userId, boolean admin, String visibility) {
-        ScriptSource source = requireEditable(id, userId, admin);
-        ScriptVisibilityEnum target = ScriptVisibilityEnum.getEnumByValue(visibility);
-        ThrowUtils.throwIf(target == null, ErrorCode.PARAMS_ERROR, "可见性取值非法");
-        ScriptSource update = new ScriptSource();
-        update.setId(id);
-        update.setVisibility(target.getValue());
-        boolean updated = scriptSourceMapper.updateById(update) > 0;
+    public boolean updateContent(long id, String content) {
+        ScriptSource source = requireEditable(id);
+        ScriptMeta meta = validateContent(source, content);
+        snapshotBeforeChange(source, content, "手动编辑前");
+        applyContent(source, content, meta);
+        boolean updated = scriptSourceMapper.updateById(source) > 0;
         if (updated) {
-            log.info("script source visibility changed, name={}, visibility={}, userId={}, admin={}",
-                    source.getScriptName(), target.getValue(), userId, admin);
+            healthTracker.reset(source.getScriptName());
+            log.info("script source content updated, name={}", source.getScriptName());
         }
         return updated;
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ScriptSourceHistoryVO> listHistory(long id, int limit) {
+        ScriptSource source = requireEditable(id);
+        int safeLimit = Math.min(Math.max(limit, 1), HISTORY_KEEP);
+        List<ScriptSourceHistory> rows = historyMapper.selectList(
+                new LambdaQueryWrapper<ScriptSourceHistory>()
+                        .eq(ScriptSourceHistory::getSourceId, source.getId())
+                        .orderByDesc(ScriptSourceHistory::getId)
+                        .last("LIMIT " + safeLimit));
+        return rows.stream()
+                .map(row -> toHistoryVo(row, false))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ScriptSourceHistoryVO getHistory(long id, long historyId) {
+        ScriptSource source = requireEditable(id);
+        ScriptSourceHistory history = historyMapper.selectById(historyId);
+        ThrowUtils.throwIf(history == null || !Objects.equals(history.getSourceId(), source.getId()),
+                ErrorCode.NOT_FOUND_ERROR, "历史版本不存在");
+        return toHistoryVo(history, true);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean updateContent(long id, long userId, boolean admin, String content) {
-        ScriptSource source = requireEditable(id, userId, admin);
+    public boolean rollback(long id, long historyId) {
+        ScriptSource source = requireEditable(id);
+        ScriptSourceHistory history = historyMapper.selectById(historyId);
+        ThrowUtils.throwIf(history == null || !Objects.equals(history.getSourceId(), source.getId()),
+                ErrorCode.NOT_FOUND_ERROR, "历史版本不存在");
+        // 旧版本同样要过当前校验规则：静态扫描规则升级后，历史内容不一定仍然合格。
+        ScriptMeta meta = validateContent(source, history.getContent());
+        snapshotBeforeChange(source, history.getContent(), "回退前");
+        applyContent(source, history.getContent(), meta);
+        boolean updated = scriptSourceMapper.updateById(source) > 0;
+        if (updated) {
+            healthTracker.reset(source.getScriptName());
+            log.info("script source rolled back, name={}, historyId={}",
+                    source.getScriptName(), historyId);
+        }
+        return updated;
+    }
+
+    /**
+     * 校验用户提交/回退的脚本内容：元数据、脚本名、类型和静态扫描都通过才允许落库。
+     * 校验放在写入之前，避免坏脚本进入注册表后整个源消失。
+     */
+    private ScriptMeta validateContent(ScriptSource source, String content) {
         ThrowUtils.throwIf(StrUtil.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
         ScriptMeta meta = ScriptMetaParser.parse(content);
         ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
@@ -354,28 +373,56 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         StaticAnalysisResult analysis = staticAnalyzer.analyze(content);
         ThrowUtils.throwIf(!analysis.passed(), ErrorCode.PARAMS_ERROR,
                 "静态扫描未通过：" + String.join("；", analysis.violations()));
+        return meta;
+    }
+
+    /**
+     * 把已校验的内容和元数据字段写进实体（不落库）。
+     */
+    private void applyContent(ScriptSource source, String content, ScriptMeta meta) {
         source.setContent(content);
-        // 元数据可能被一并编辑：与 applyRevision 相同的字段同步逻辑
         source.setDisplayName(meta.getDisplayName());
         source.setDescription(meta.getDescription());
         source.setRequiresAuth(meta.isRequiresAuth());
         source.setAllowedHosts(meta.getAllowedHosts() == null ? null : JsonUtils.toJson(meta.getAllowedHosts()));
         source.setFilters(meta.getFilters() == null ? null : JsonUtils.toJson(meta.getFilters()));
-        boolean updated = scriptSourceMapper.updateById(source) > 0;
-        if (updated) {
-            log.info("script source content updated, name={}, userId={}, admin={}",
-                    source.getScriptName(), userId, admin);
+    }
+
+    /**
+     * 内容真正变化前留一份快照；内容相同（例如重复保存）不产生无意义历史。
+     */
+    private void snapshotBeforeChange(ScriptSource source, String nextContent, String note) {
+        if (source == null || source.getId() == null || StrUtil.isBlank(source.getContent())) {
+            return;
         }
-        return updated;
+        if (Objects.equals(source.getContent(), nextContent)) {
+            return;
+        }
+        ScriptSourceHistory history = new ScriptSourceHistory();
+        history.setSourceId(source.getId());
+        history.setScriptName(source.getScriptName());
+        history.setContent(source.getContent());
+        history.setNote(note);
+        historyMapper.insert(history);
+        historyMapper.prune(source.getId(), HISTORY_KEEP);
+    }
+
+    private ScriptSourceHistoryVO toHistoryVo(ScriptSourceHistory history, boolean withContent) {
+        return ScriptSourceHistoryVO.builder()
+                .id(history.getId())
+                .sourceId(history.getSourceId())
+                .scriptName(history.getScriptName())
+                .note(history.getNote())
+                .createTime(history.getCreateTime())
+                .content(withContent ? history.getContent() : null)
+                .build();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public ScriptSource requireEditable(long id, long userId, boolean admin) {
+    public ScriptSource requireEditable(long id) {
         ScriptSource source = scriptSourceMapper.selectById(id);
         ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
-        ThrowUtils.throwIf(!admin && !Objects.equals(source.getOwnerUserId(), userId),
-                ErrorCode.NO_AUTH_ERROR, "只能修改自己的脚本源");
         return source;
     }
 
@@ -395,12 +442,4 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
                 + content.substring(matcher.end(1));
     }
 
-    private boolean updateStatus(long id, ScriptSourceStatusEnum status) {
-        ScriptSource source = scriptSourceMapper.selectById(id);
-        ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
-        ScriptSource update = new ScriptSource();
-        update.setId(id);
-        update.setStatus(status.getValue());
-        return scriptSourceMapper.updateById(update) > 0;
-    }
 }

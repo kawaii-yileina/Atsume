@@ -1,6 +1,9 @@
 package com.elaina.search.script.crypto;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
@@ -41,17 +44,53 @@ public class CredentialCipher {
     public CredentialCipher(ScriptProperties properties) {
         String configured = properties.getCredentialKey();
         if (StrUtil.isBlank(configured)) {
+            // 桌面版首次启动自动生成本地密钥，保证模型 API Key 和用户 Cookie 可以直接保存。
+            configured = loadOrCreateKey(properties.getCredentialKeyFile());
+        }
+        if (StrUtil.isBlank(configured)) {
             this.key = null;
             this.enabled = false;
-            log.warn("nexus.script.credential-key 未配置，用户凭据功能关闭");
+            log.warn("未配置 credential-key 且没有可用的本地密钥文件，用户凭据功能关闭");
             return;
         }
         byte[] raw = Base64.getDecoder().decode(configured.trim());
         if (raw.length != 16 && raw.length != 24 && raw.length != 32) {
-            throw new IllegalStateException("nexus.script.credential-key 必须为 Base64 编码的 16/24/32 字节 AES 密钥");
+            throw new IllegalStateException("credential-key 必须为 Base64 编码的 16/24/32 字节 AES 密钥");
         }
         this.key = new SecretKeySpec(raw, "AES");
         this.enabled = true;
+    }
+
+    /**
+     * 读取本地密钥文件；不存在时生成 32 字节随机密钥并落盘。
+     * 只把密钥写进数据目录，绝不写入日志或数据库。
+     */
+    private String loadOrCreateKey(String keyFile) {
+        if (StrUtil.isBlank(keyFile)) {
+            return null;
+        }
+        Path path = Path.of(keyFile.trim());
+        try {
+            if (Files.exists(path)) {
+                String existing = Files.readString(path, StandardCharsets.UTF_8).trim();
+                if (StrUtil.isNotBlank(existing)) {
+                    return existing;
+                }
+            }
+            Path parent = path.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            byte[] secret = new byte[32];
+            random.nextBytes(secret);
+            String encoded = Base64.getEncoder().encodeToString(secret);
+            Files.writeString(path, encoded, StandardCharsets.UTF_8);
+            log.info("已在本地生成凭据密钥文件: {}", path.toAbsolutePath());
+            return encoded;
+        } catch (IOException e) {
+            log.warn("读取或创建本地凭据密钥文件失败: {}, reason={}", path, e.getMessage());
+            return null;
+        }
     }
 
     /**

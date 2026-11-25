@@ -75,6 +75,50 @@ class ScriptTestValidatorTest {
     }
 
     @Test
+    @DisplayName("allowedHosts 支持通配子域名，detailUrl 也参与校验")
+    void should_allow_wildcard_hosts_and_validate_detail_url() {
+        Map<String, Object> item = Map.of(
+                "title", "a",
+                "url", "https://example.com/a",
+                "detailUrl", "https://sub.example.com/detail/a");
+        TestReport report = validator.validate(meta("example.com", "*.example.com"),
+                execution(item),
+                execution(Map.of("title", "b", "url", "https://example.com/b",
+                        "detailUrl", "https://sub.example.com/detail/b")));
+        assertTrue(report.passed(), report.messages().toString());
+    }
+
+    @Test
+    @DisplayName("detail 至少返回一个地址才通过")
+    void should_validate_detail_addresses() {
+        TestReport empty = validator.validateDetail(meta("example.com"),
+                Map.of("summary", Map.of("title", "x"), "units", List.of(), "resources", List.of()));
+        assertFalse(empty.passed());
+
+        TestReport ok = validator.validateDetail(meta("example.com", "*.cdn.example.com"),
+                Map.of("summary", Map.of("title", "x"),
+                        "units", List.of(Map.of("index", 1,
+                                "url", "https://video.cdn.example.com/1.m3u8")),
+                        "resources", List.of()));
+        assertTrue(ok.passed(), ok.messages().toString());
+    }
+
+    @Test
+    @DisplayName("能区分播放页和直链，供详情二次解析测试使用")
+    void should_distinguish_play_page_and_direct_media() {
+        Map<String, Object> playPage = Map.of(
+                "units", List.of(Map.of("url", "https://example.com/play/1/1")));
+        assertFalse(validator.hasDirectMediaUrl(playPage));
+        assertTrue("https://example.com/play/1/1".equals(validator.firstPlayPageUrl(playPage)));
+
+        Map<String, Object> direct = Map.of(
+                "resources", List.of(Map.of("kind", "WATCH",
+                        "url", "https://cdn.example.com/1.m3u8")));
+        assertTrue(validator.hasDirectMediaUrl(direct));
+        assertTrue(validator.firstPlayPageUrl(direct) == null);
+    }
+
+    @Test
     @DisplayName("执行失败 → 不通过")
     void should_reject_failed_execution() {
         TestReport report = validator.validate(meta("example.com"),

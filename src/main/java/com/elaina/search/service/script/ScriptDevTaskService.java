@@ -3,7 +3,6 @@ package com.elaina.search.service.script;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.model.vo.script.ScriptDevTaskVO;
 
 /**
@@ -16,14 +15,14 @@ public interface ScriptDevTaskService {
     /**
      * 创建任务（生成对外任务号，初始 QUEUED）
      */
-    ScriptDevTask createTask(long userId, ScriptDevKindEnum kind, String targetUrl,
-                             String requirement, ScriptVisibilityEnum visibility);
+    ScriptDevTask createTask(ScriptDevKindEnum kind, String targetUrl,
+                             String requirement, String sourceScriptName);
 
     ScriptDevTask getByTaskNo(String taskNo);
 
     ScriptDevTask getById(long id);
 
-    IPage<ScriptDevTask> pageByOwner(long userId, long current, long pageSize);
+    IPage<ScriptDevTask> page(long current, long pageSize);
 
     /**
      * 置为执行中并推进阶段/轮次
@@ -37,27 +36,28 @@ public interface ScriptDevTaskService {
 
     void markSucceeded(long id);
 
+    /**
+     * 置为“已产出但有未验证项”（例如分页找不到足够数据验证）。
+     * 不阻断用户启用，只让界面明确标记未验证。
+     */
+    void markSucceededWithWarning(long id, String warningMessage);
+
     void markFailed(long id, String errorMessage);
 
     /**
-     * 该用户当日已创建任务数（配额校验）
+     * 进行中（QUEUED/RUNNING）的任务数（并发校验）
      */
-    int countTodayByOwner(long userId);
+    int countActive();
 
     /**
-     * 该用户进行中（QUEUED/RUNNING）的任务数（并发校验）
+     * 取消任务（仅 QUEUED/RUNNING 可取消）
      */
-    int countActiveByOwner(long userId);
+    boolean cancel(long taskId);
 
     /**
-     * 取消任务（仅本人，且仅 QUEUED/RUNNING 可取消）
+     * 重新开始任务（仅 FAILED/CANCELED 终态可重跑）：重置为 QUEUED，复用原参数
      */
-    boolean cancel(long ownerUserId, long taskId);
-
-    /**
-     * 重新开始任务（仅本人，且仅 FAILED/CANCELED 终态可重跑）：重置为 QUEUED，复用原参数
-     */
-    boolean retry(long ownerUserId, long taskId);
+    boolean retry(long taskId);
 
     /**
      * 回收所有非终态任务（QUEUED/RUNNING → FAILED），用于应用启动清理上一进程遗留的僵尸任务

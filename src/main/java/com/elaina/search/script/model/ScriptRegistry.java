@@ -2,14 +2,15 @@ package com.elaina.search.script.model;
 import com.elaina.search.script.engine.GalleryScriptEngine;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.error.ScriptNoDetailException;
+import com.elaina.search.script.health.ScriptHealthMonitor;
+import com.elaina.search.script.health.ScriptStage;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.time.LocalDateTime;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.enums.SearchTypeEnum;
@@ -19,6 +20,7 @@ import com.elaina.search.script.store.StoredScript;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.graalvm.polyglot.Source;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -40,6 +42,11 @@ public class ScriptRegistry {
     private final List<ScriptStore> stores;
 
     /**
+     * 健康记录器；测试和旧调用方不传时为 null，退化为内存计数。
+     */
+    private final ScriptHealthMonitor healthMonitor;
+
+    /**
      * 脚本名 → 已注册脚本（volatile 保证 reload 后立即可见）
      */
     private volatile Map<String, RegisteredScript> scripts = Collections.emptyMap();
@@ -59,9 +66,16 @@ public class ScriptRegistry {
      */
     private volatile java.time.LocalDateTime lastReloadTime;
 
-    public ScriptRegistry(GalleryScriptEngine engine, List<ScriptStore> stores) {
+    /**
+     * 被数据库/外部目录版本覆盖的内置脚本名：用于工坊提示“已覆盖内置版本”，并可一键恢复。
+     */
+    private volatile java.util.Set<String> shadowedBuiltins = java.util.Set.of();
+
+    public ScriptRegistry(GalleryScriptEngine engine, List<ScriptStore> stores,
+                          ScriptHealthMonitor healthMonitor) {
         this.engine = engine;
         this.stores = stores == null ? List.of() : stores;
+        this.healthMonitor = healthMonitor;
     }
 
     /**
@@ -69,7 +83,9 @@ public class ScriptRegistry {
      */
     @PostConstruct
     public void load() {
+        long start = System.nanoTime();
         Map<String, RegisteredScript> map = new LinkedHashMap<>();
+        Set<String> builtinNames = new HashSet<>();
         for (ScriptStore store : stores) {
             List<StoredScript> stored;
             try {
@@ -79,14 +95,25 @@ public class ScriptRegistry {
                 continue;
             }
             for (StoredScript item : stored) {
-                parseAndPut(map, item, store.origin());
+                parseAndPut(map, item, store.origin(), builtinNames);
             }
         }
         this.scripts = Collections.unmodifiableMap(map);
+        // 内置脚本名仍被更晚加载的存储占用 → 说明用户版本覆盖了内置版本
+        this.shadowedBuiltins = builtinNames.stream()
+                .filter(name -> {
+                    RegisteredScript script = map.get(name);
+                    return script != null && !"classpath".equals(script.origin());
+                })
+                .collect(Collectors.toUnmodifiableSet());
         // 脚本被删除或改名后，旧的失败计数一并清理，避免误伤同名新脚本
         failureCounters.keySet().retainAll(map.keySet());
         lastFailureTimes.keySet().retainAll(map.keySet());
-        this.lastReloadTime = java.time.LocalDateTime.now();
+        this.lastReloadTime = LocalDateTime.now();
+        long elapsed = TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - start
+        );
+        log.info("脚本加载耗时:{}", elapsed);
         log.info("ScriptRegistry loaded {} scripts from {} stores: {}", map.size(), stores.size(), map.keySet());
     }
 
@@ -98,15 +125,7 @@ public class ScriptRegistry {
     }
 
     /**
-     * 执行指定脚本的 search（匿名上下文，兼容旧调用）
-     */
-    public Map<String, Object> invokeSearch(String scriptName, String keyword, long page,
-                                            Map<String, Object> opts) {
-        return invokeSearch(scriptName, keyword, page, opts, SearchContext.anonymous());
-    }
-
-    /**
-     * 执行指定脚本的 search（带用户上下文 + 访问校验），并维护失败计数（成功清零）
+     * 执行指定脚本的 search，并维护失败计数（成功清零）。
      */
     public Map<String, Object> invokeSearch(String scriptName, String keyword, long page,
                                             Map<String, Object> opts, SearchContext context) {
@@ -114,27 +133,35 @@ public class ScriptRegistry {
         if (script == null) {
             throw new ScriptExecutionException("脚本不存在: " + scriptName);
         }
-        if (!ScriptAccessPolicy.canAccess(script, context)) {
-            throw new ScriptExecutionException("无权访问脚本: " + scriptName);
-        }
         try {
             Map<String, Object> result = engine.invokeSearch(script.definition(), keyword, page,
                     opts, context);
             failureCounters.remove(scriptName);
             lastFailureTimes.remove(scriptName);
+            notifySuccess(scriptName, ScriptStage.SEARCH);
             return result;
         } catch (RuntimeException e) {
             // 沙箱拒绝、引擎异常等运行时失败同样计入连续失败，供源健康分使用
             failureCounters.computeIfAbsent(scriptName, k -> new AtomicInteger()).incrementAndGet();
             lastFailureTimes.put(scriptName, System.currentTimeMillis());
+            if (hasVerificationChallenge(context)) {
+                // 脚本层已经识别出人机验证时，不把同一次异常算成源故障
+                notifyVerification(scriptName);
+            } else {
+                notifyFailure(scriptName, ScriptStage.SEARCH, e);
+            }
             throw e;
         }
     }
 
     /**
-     * 指定脚本的连续失败次数（未失败过返回 0）
+     * 指定脚本的连续失败次数（未失败过返回 0）。
+     * 有健康记录器时以持久化状态为准，保证重启后工坊展示不归零。
      */
     public int failureCount(String scriptName) {
+        if (healthMonitor != null) {
+            return healthMonitor.consecutiveSearchFailures(scriptName);
+        }
         AtomicInteger counter = failureCounters.get(scriptName);
         return counter == null ? 0 : counter.get();
     }
@@ -149,6 +176,9 @@ public class ScriptRegistry {
      * @param cooldownMs   冷却时长（毫秒）
      */
     public boolean isCoolingDown(String scriptName, int threshold, long cooldownMs) {
+        if (healthMonitor != null) {
+            return healthMonitor.isCoolingDown(scriptName, threshold, cooldownMs);
+        }
         if (failureCount(scriptName) < Math.max(1, threshold)) {
             return false;
         }
@@ -157,7 +187,7 @@ public class ScriptRegistry {
     }
 
     /**
-     * 执行指定脚本可选的 detail(url)（图集详情），带用户访问校验
+     * 执行指定脚本可选的 detail(url)（图集详情）。
      * 脚本未实现 detail 时抛 {@link ScriptNoDetailException}（不计入失败计数）。
      */
     public Map<String, Object> invokeDetail(String scriptName, String url, SearchContext context) {
@@ -165,10 +195,65 @@ public class ScriptRegistry {
         if (script == null) {
             throw new ScriptExecutionException("脚本不存在: " + scriptName);
         }
-        if (!ScriptAccessPolicy.canAccess(script, context)) {
-            throw new ScriptExecutionException("无权访问脚本: " + scriptName);
+        try {
+            Map<String, Object> result = engine.invokeDetail(script.definition(), url, context);
+            notifySuccess(scriptName, ScriptStage.DETAIL);
+            return result;
+        } catch (ScriptNoDetailException e) {
+            // 没实现 detail 不是故障，不计入健康记录
+            throw e;
+        } catch (RuntimeException e) {
+            if (hasVerificationChallenge(context)) {
+                notifyVerification(scriptName);
+            } else {
+                notifyFailure(scriptName, ScriptStage.DETAIL, e);
+            }
+            throw e;
         }
-        return engine.invokeDetail(script.definition(), url, context);
+    }
+
+    /**
+     * 上下文里已经收集到验证挑战时，这次失败应按验证处理，而不是源故障。
+     */
+    private boolean hasVerificationChallenge(SearchContext context) {
+        return context != null && context.challenges() != null
+                && !context.challenges().snapshot().isEmpty();
+    }
+
+    private void notifyVerification(String scriptName) {
+        if (healthMonitor == null) {
+            return;
+        }
+        try {
+            healthMonitor.onVerification(scriptName);
+        } catch (RuntimeException e) {
+            log.warn("来源健康记录验证状态失败, script={}, reason={}", scriptName, e.getMessage());
+        }
+    }
+
+    private void notifySuccess(String scriptName, ScriptStage stage) {
+        if (healthMonitor == null) {
+            return;
+        }
+        try {
+            healthMonitor.onSuccess(scriptName, stage);
+        } catch (RuntimeException e) {
+            // 健康记录失败不能影响真实搜索/详情结果
+            log.warn("来源健康记录成功状态失败, script={}, stage={}, reason={}",
+                    scriptName, stage, e.getMessage());
+        }
+    }
+
+    private void notifyFailure(String scriptName, ScriptStage stage, RuntimeException error) {
+        if (healthMonitor == null) {
+            return;
+        }
+        try {
+            healthMonitor.onFailure(scriptName, stage, error);
+        } catch (RuntimeException e) {
+            log.warn("来源健康记录失败状态失败, script={}, stage={}, reason={}",
+                    scriptName, stage, e.getMessage());
+        }
     }
 
     /**
@@ -178,33 +263,39 @@ public class ScriptRegistry {
         return scripts.values().stream().map(RegisteredScript::definition).toList();
     }
 
-    /**
-     * 对指定上下文可见的脚本定义清单（数据源检索用）
-     */
-    public List<ScriptDefinition> getAccessibleDefinitions(SearchContext context) {
-        return scripts.values().stream()
-                .filter(script -> ScriptAccessPolicy.canAccess(script, context))
-                .map(RegisteredScript::definition)
-                .toList();
-    }
-
     public ScriptDefinition getDefinition(String scriptName) {
         RegisteredScript script = scripts.get(scriptName);
         return script == null ? null : script.definition();
     }
 
     /**
-     * 已注册脚本（含归属/可见性），管理端可见性展示用
+     * 按名称取完整注册信息（含存储来源），工坊展示用。
+     */
+    public RegisteredScript getRegistered(String scriptName) {
+        return scripts.get(scriptName);
+    }
+
+    /**
+     * 该脚本是否覆盖了同名内置版本；true 时工坊提供“恢复内置版本”。
+     */
+    public boolean isBuiltinShadowed(String scriptName) {
+        return scriptName != null && shadowedBuiltins.contains(scriptName);
+    }
+
+    /**
+     * 已注册脚本清单，工坊展示用。
      */
     public List<RegisteredScript> getRegisteredScripts() {
         return List.copyOf(scripts.values());
     }
 
     /**
-     * 解析元数据 + 编译缓存；元数据缺失/类型非法的脚本直接拒绝装载；
-     * 同名冲突时保留先装载者（内置优先于数据库源）
+     * 解析元数据 + 编译缓存；元数据缺失/类型非法的脚本直接拒绝装载。
+     * 同名时后加载者覆盖先加载者：装载顺序为内置 → 外部目录 → 数据库，
+     * 因此用户修复过的同名脚本会真正替换内置版本（注册表仍只有一条）。
      */
-    private void parseAndPut(Map<String, RegisteredScript> map, StoredScript stored, String origin) {
+    private void parseAndPut(Map<String, RegisteredScript> map, StoredScript stored, String origin,
+                             java.util.Set<String> builtinNames) {
         ScriptMeta meta = ScriptMetaParser.parse(stored.content());
         if (meta == null) {
             log.warn("脚本缺少 nexus-script 元数据头，拒绝装载: {}", stored.location());
@@ -218,20 +309,24 @@ public class ScriptRegistry {
             log.warn("脚本 searchType 非法({})，拒绝装载: {}", meta.getSearchType(), stored.location());
             return;
         }
-        if (map.containsKey(meta.getName())) {
-            log.warn("脚本名冲突，保留先装载者: {}（跳过 {}）", meta.getName(), stored.location());
-            return;
+        if ("classpath".equals(origin)) {
+            builtinNames.add(meta.getName());
         }
         try {
             Source source = Source.newBuilder("js", stored.content(), meta.getName() + ".js")
                     .cached(true)
                     .buildLiteral();
-            map.put(meta.getName(), new RegisteredScript(
-                    new ScriptDefinition(meta, source, stored.location(), stored.content()),
-                    stored.ownerUserId(), stored.visibility(), origin));
-            log.info("脚本装载成功: {} ({})", meta.getName(), stored.location());
+            RegisteredScript previous = map.put(meta.getName(), new RegisteredScript(
+                    new ScriptDefinition(meta, source, stored.location(), stored.content()), origin));
+            if (previous != null) {
+                log.info("脚本覆盖同名版本: {}（{} 覆盖 {}）", meta.getName(),
+                        stored.location(), previous.definition().location());
+            } else {
+                log.info("脚本装载成功: {} ({})", meta.getName(), stored.location());
+            }
         } catch (RuntimeException e) {
-            log.warn("脚本装载失败，拒绝装载: {} ({})", stored.location(), e.getMessage());
+            // 新版本编译失败时保留旧版本，避免一次坏保存把可用源整个弄没
+            log.warn("脚本装载失败，保留原版本: {} ({})", stored.location(), e.getMessage());
         }
     }
 

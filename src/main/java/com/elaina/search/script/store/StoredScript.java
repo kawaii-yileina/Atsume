@@ -1,16 +1,11 @@
 package com.elaina.search.script.store;
 
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
-
 /**
- * 存储层返回的脚本原文（未编译）
+ * 从某个存储读取到的脚本文本及其位置。
  *
- * @param content     脚本全文
- * @param location    来源位置（日志/展示）
- * @param ownerUserId 归属用户（内置源为 null）
- * @param visibility  可见性
+ * @param content  脚本全文
+ * @param location 来源位置（classpath: 或文件路径）
  * @author elaina
  */
-public record StoredScript(String content, String location, Long ownerUserId,
-                           ScriptVisibilityEnum visibility) {
+public record StoredScript(String content, String location) {
 }

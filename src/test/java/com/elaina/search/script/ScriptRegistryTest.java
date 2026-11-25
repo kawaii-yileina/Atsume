@@ -13,6 +13,7 @@ import java.util.Map;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.script.store.ClasspathScriptStore;
 import com.elaina.search.script.store.FileScriptStore;
+import com.elaina.search.script.store.ScriptStore;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,7 @@ class ScriptRegistryTest {
         ScriptProperties properties = new ScriptProperties();
         properties.setExternalDir(externalDir);
         return new ScriptRegistry(new GalleryScriptEngine(properties),
-                List.of(new ClasspathScriptStore(), new FileScriptStore(properties)));
+                List.of(new ClasspathScriptStore(), new FileScriptStore(properties)), null);
     }
 
     private static final String VALID_SCRIPT = """
@@ -63,14 +64,14 @@ class ScriptRegistryTest {
         assertNotNull(definition);
         assertTrue(definition.meta().isRequiresAuth() == false);
 
-        Map<String, Object> result = registry.invokeSearch("testsource", "伊蕾娜", 1, null);
+        Map<String, Object> result = registry.invokeSearch("testsource", "伊蕾娜", 1, null, com.elaina.search.model.context.SearchContext.empty());
         assertNotNull(result.get("items"));
 
         assertEquals(0, registry.failureCount("testsource"));
         assertThrows(ScriptExecutionException.class,
-                () -> registry.invokeSearch("testsource", "__fail__", 1, null));
+                () -> registry.invokeSearch("testsource", "__fail__", 1, null, com.elaina.search.model.context.SearchContext.empty()));
         assertEquals(1, registry.failureCount("testsource"));
-        registry.invokeSearch("testsource", "ok", 1, null);
+        registry.invokeSearch("testsource", "ok", 1, null, com.elaina.search.model.context.SearchContext.empty());
         assertEquals(0, registry.failureCount("testsource"));
     }
 
@@ -107,6 +108,42 @@ class ScriptRegistryTest {
         ScriptRegistry registry = newRegistry("");
         registry.load();
         assertThrows(ScriptExecutionException.class,
-                () -> registry.invokeSearch("ghost", "x", 1, null));
+                () -> registry.invokeSearch("ghost", "x", 1, null, com.elaina.search.model.context.SearchContext.empty()));
+    }
+
+    @Test
+    @DisplayName("数据库同名脚本覆盖内置版本，注册表仍只有一条")
+    void should_override_builtin_script_with_db_version() {
+        ScriptProperties properties = new ScriptProperties();
+        ScriptStore builtin = fixedStore("classpath", "内置版");
+        ScriptStore database = fixedStore("db", "修复版");
+        ScriptRegistry registry = new ScriptRegistry(
+                new GalleryScriptEngine(properties), List.of(builtin, database), null);
+
+        registry.load();
+
+        assertEquals("修复版", registry.getDefinition("testsource").meta().getDisplayName());
+        assertEquals(1, registry.getDefinitions().stream()
+                .filter(def -> "testsource".equals(def.meta().getName())).count());
+        assertTrue(registry.isBuiltinShadowed("testsource"));
+    }
+
+    /**
+     * 固定内容的内存脚本存储：用于验证同名覆盖顺序，不碰真实文件。
+     */
+    private static ScriptStore fixedStore(String origin, String displayName) {
+        String content = VALID_SCRIPT.replace("测试源", displayName);
+        return new ScriptStore() {
+            @Override
+            public String origin() {
+                return origin;
+            }
+
+            @Override
+            public List<com.elaina.search.script.store.StoredScript> loadAll() {
+                return List.of(new com.elaina.search.script.store.StoredScript(
+                        content, origin + ":testsource.js"));
+            }
+        };
     }
 }

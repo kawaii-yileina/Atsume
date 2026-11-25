@@ -9,8 +9,6 @@ import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptRevisionEvent;
 import com.elaina.search.model.entity.script.ScriptSource;
 import com.elaina.search.model.enums.ScriptRevisionEventTypeEnum;
-import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.model.vo.script.ScriptRevisionDetailVO;
 import com.elaina.search.model.vo.script.ScriptRevisionEventVO;
 import com.elaina.search.model.vo.script.ScriptRevisionVO;
@@ -71,7 +69,7 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ReviewVerdict aiReview(long revisionId, long adminId) {
+    public ReviewVerdict aiReview(long revisionId) {
         ScriptRevision revision = revisionService.getById(revisionId);
         ThrowUtils.throwIf(revision == null, ErrorCode.NOT_FOUND_ERROR, "修订不存在");
         ThrowUtils.throwIf(StrUtil.isBlank(revision.getContent()), ErrorCode.PARAMS_ERROR, "修订内容为空");
@@ -82,57 +80,25 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
         update.setAiReviewStatus(verdict.safe() ? "SAFE" : "UNSAFE");
         update.setAiReviewJson(JsonUtils.toJson(verdict));
         revisionService.update(update);
-        appendEvent(revisionId, revision.getRoundNo(), adminId, ScriptRevisionEventTypeEnum.AI_REVIEW,
-                verdict.safe() ? "SAFE" : "UNSAFE", "管理员触发 AI 复审", JsonUtils.toJson(verdict));
+        appendEvent(revisionId, revision.getRoundNo(), ScriptRevisionEventTypeEnum.AI_REVIEW,
+                verdict.safe() ? "SAFE" : "UNSAFE", "本地触发 AI 复审", JsonUtils.toJson(verdict));
         return verdict;
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public boolean approve(long revisionId, long adminId) {
-        ScriptRevision revision = revisionService.getById(revisionId);
-        ThrowUtils.throwIf(revision == null, ErrorCode.NOT_FOUND_ERROR, "修订不存在");
-        ThrowUtils.throwIf(!ScriptRevisionStatusEnum.PENDING_ADMIN.getValue().equals(revision.getStatus()),
-                ErrorCode.PARAMS_ERROR, "仅待审核的公开申请可放行");
-        // 落公开源并热重载，全员可用
-        sourceService.applyRevision(revision, ScriptVisibilityEnum.PUBLIC);
-        revisionService.updateStatus(revisionId, ScriptRevisionStatusEnum.APPLIED);
-        appendEvent(revisionId, revision.getRoundNo(), adminId, ScriptRevisionEventTypeEnum.ADMIN_APPROVE,
-                "APPLIED", "管理员放行公开源", null);
-        scriptRegistry.reload();
-        log.info("script revision approved, revisionId={}, scriptName={}, adminId={}",
-                revisionId, revision.getScriptName(), adminId);
-        return true;
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public boolean reject(long revisionId, long adminId, String reason) {
-        ScriptRevision revision = revisionService.getById(revisionId);
-        ThrowUtils.throwIf(revision == null, ErrorCode.NOT_FOUND_ERROR, "修订不存在");
-        ThrowUtils.throwIf(!ScriptRevisionStatusEnum.PENDING_ADMIN.getValue().equals(revision.getStatus()),
-                ErrorCode.PARAMS_ERROR, "仅待审核的公开申请可驳回");
-        revisionService.updateStatus(revisionId, ScriptRevisionStatusEnum.REJECTED);
-        appendEvent(revisionId, revision.getRoundNo(), adminId, ScriptRevisionEventTypeEnum.ADMIN_REJECT,
-                "REJECTED", StrUtil.blankToDefault(reason, "管理员驳回"), null);
-        log.info("script revision rejected, revisionId={}, adminId={}", revisionId, adminId);
-        return true;
-    }
-
-    @Override
     @Transactional(readOnly = true)
-    public IPage<ScriptSource> pageSources(long current, long pageSize, String visibility, String status) {
-        return sourceService.adminPage(current, pageSize, visibility, status);
+    public IPage<ScriptSource> pageSources(long current, long pageSize, String status) {
+        return sourceService.page(current, pageSize, status);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean disableSource(long sourceId, long adminId) {
+    public boolean disableSource(long sourceId) {
         ScriptSource source = sourceService.getById(sourceId);
         ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
         boolean ok = sourceService.disable(sourceId);
         if (ok) {
-            appendSourceEvent(source, adminId, ScriptRevisionEventTypeEnum.DISABLE, "禁用脚本源: " + source.getScriptName());
+            appendSourceEvent(source, ScriptRevisionEventTypeEnum.DISABLE, "禁用脚本源: " + source.getScriptName());
             scriptRegistry.reload();
         }
         return ok;
@@ -140,31 +106,31 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean enableSource(long sourceId, long adminId) {
+    public boolean enableSource(long sourceId) {
         ScriptSource source = sourceService.getById(sourceId);
         ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
         boolean ok = sourceService.enable(sourceId);
         if (ok) {
-            appendSourceEvent(source, adminId, ScriptRevisionEventTypeEnum.ENABLE, "启用脚本源: " + source.getScriptName());
+            appendSourceEvent(source, ScriptRevisionEventTypeEnum.ENABLE, "启用脚本源: " + source.getScriptName());
             scriptRegistry.reload();
         }
         return ok;
     }
 
-    private void appendSourceEvent(ScriptSource source, long adminId,
+    private void appendSourceEvent(ScriptSource source,
                                    ScriptRevisionEventTypeEnum type, String summary) {
         if (source.getActiveRevisionId() != null) {
-            appendEvent(source.getActiveRevisionId(), null, adminId, type, "OK", summary, null);
+            appendEvent(source.getActiveRevisionId(), null, type, "OK", summary, null);
         }
     }
 
-    private void appendEvent(long revisionId, Integer roundNo, long adminId,
+    private void appendEvent(long revisionId, Integer roundNo,
                              ScriptRevisionEventTypeEnum type, String status, String summary, String detailJson) {
         ScriptRevisionEvent event = new ScriptRevisionEvent();
         event.setRevisionId(revisionId);
         event.setRoundNo(roundNo);
         event.setEventType(type.getValue());
-        event.setActor("ADMIN:" + adminId);
+        event.setActor("SYSTEM");
         event.setStatus(status);
         event.setSummary(summary);
         event.setDetailJson(detailJson);

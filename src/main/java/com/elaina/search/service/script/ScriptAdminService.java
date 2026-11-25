@@ -7,50 +7,42 @@ import com.elaina.search.model.vo.script.ScriptRevisionVO;
 import com.elaina.search.script.doctor.review.ReviewVerdict;
 
 /**
- * 脚本工坊管理端服务（A4.1 P5）：公开申请审核、源禁用/启用、AI 预审
- * 管理员是唯一放行闸门；AI 审核仅作参考。
+ * 脚本工坊维护服务（A4.1 P5）：修订分页、详情、AI 预审、源禁用/启用。
+ *
+ * 桌面版没有管理员角色，这些操作直接由本机使用者触发；AI 审核仅作参考。
+ * 注意：这批接口目前没有客户端入口，后续僵尸接口清理时整体删除。
  *
  * @author elaina
  */
 public interface ScriptAdminService {
 
     /**
-     * 修订分页（可按状态过滤）
+     * 修订分页（可按状态过滤）。
      */
     IPage<ScriptRevisionVO> pageRevisions(long current, long pageSize, String status);
 
     /**
-     * 修订详情（含审计事件）
+     * 修订详情（含审计事件）。
      */
     ScriptRevisionDetailVO getRevisionDetail(long revisionId);
 
     /**
-     * 管理员触发的独立 AI 复审（辅助决策，不改变状态）
+     * 独立 AI 复审（辅助决策，不改变状态）。
      */
-    ReviewVerdict aiReview(long revisionId, long adminId);
+    ReviewVerdict aiReview(long revisionId);
 
     /**
-     * 放行公开：PENDING_ADMIN → 落 PUBLIC 源 → APPLIED → 热重载
+     * 生效源分页。
      */
-    boolean approve(long revisionId, long adminId);
+    IPage<ScriptSource> pageSources(long current, long pageSize, String status);
 
     /**
-     * 驳回公开申请：PENDING_ADMIN → REJECTED
+     * 禁用生效源（含内置），立即从注册表剔除。
      */
-    boolean reject(long revisionId, long adminId, String reason);
+    boolean disableSource(long sourceId);
 
     /**
-     * 生效源分页
+     * 启用生效源。
      */
-    IPage<ScriptSource> pageSources(long current, long pageSize, String visibility, String status);
-
-    /**
-     * 禁用生效源（含内置），立即从注册表剔除
-     */
-    boolean disableSource(long sourceId, long adminId);
-
-    /**
-     * 启用生效源
-     */
-    boolean enableSource(long sourceId, long adminId);
+    boolean enableSource(long sourceId);
 }

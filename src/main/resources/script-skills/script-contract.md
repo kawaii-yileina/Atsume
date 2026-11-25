@@ -9,14 +9,17 @@
   "displayName": "示例源",
   "description": "一句话能力描述",
   "requiresAuth": false,
-  "allowedHosts": ["api.example.com", "cdn.example.com"],
+  "allowedHosts": ["api.example.com", "*.examplecdn.com"],
+  "challengeIgnoreSelectors": ["#loginForm", "input[name=form-captcha]"],
   "filters": ["tagsInclude", "tagsExclude", "author", "sort"]
 }
 */
 ```
 - `name` 必须与文件名一致，全局唯一，小写字母/数字/下划线。
 - `searchType` 必须是：`illustration`（单图）、`album`（图集专栏）、`novel`（小说）、`comic`（漫画）、`anime`（番剧）或 `drama`（连续剧）。
-- `allowedHosts` **必填**：脚本出网只会命中这里的域名（与全局白名单取交集）。
+- `allowedHosts` **必填**：脚本出网只会命中这里的域名（与全局白名单取交集）。支持 `*.example.com` 通配子域名；通配符不匹配裸域，裸域要单独写。
+- `challengeIgnoreSelectors` 可选：命中这些元素的页面不当作人机验证页。站点把验证码放在登录弹窗里时（如 AGE 的 `#loginForm`），在这里声明即可，不要要求改 Java。
+- `challengeIgnoreText` 可选：正文包含这些片段时不触发纯文字型验证页判定。
 - `filters` 声明脚本支持的统一筛选维度（见下），**未声明的维度不会被验证**。
 
 ## 唯一入口函数
@@ -44,18 +47,41 @@ function search(keyword, page, opts) {
 ```js
 var resp = JSON.parse(http.get(url));          // { status: 200, body: "...", headers: { "x-wp-total": "42" } }
 var resp2 = JSON.parse(http.get(url, headers)); // headers 为对象，如 { "Referer": "https://..." }
+
+// POST 表单：默认 Content-Type 为 application/x-www-form-urlencoded
+var form = JSON.parse(http.post(url, 'keyword=test&page=1'));
+var form2 = JSON.parse(http.post(url, body, { 'Referer': 'https://...' }));
+
+// POST JSON
+var json = JSON.parse(http.postJson(url, JSON.stringify({ keyword: keyword, page: page })));
+var json2 = JSON.parse(http.post(url, JSON.stringify(payload),
+  { 'Content-Type': 'application/json' }));
 ```
-- **仅支持 GET**；返回 JSON 字符串，必须 `JSON.parse`。
+- 支持 GET / POST；返回 JSON 字符串，必须 `JSON.parse`。
+- `http.post` 默认按表单发送；`http.postJson` 默认 `application/json`，也可以在 headers 里覆盖 `Content-Type`。
 - `resp.headers` 是**小写键**的响应头（首个值）：可用于读取源站分页元信息（如 WordPress 的 `x-wp-total` / `x-wp-totalpages`）。
-- 无其他宿主 API：不能用 `Java`、`Packages`、`require`、文件/进程；没有 `fetch`/`XMLHttpRequest`。
-- 域名必须在 `allowedHosts` 内；http 自动升级为 https；不跟随重定向。
+- 除 `http` / `browser` 外没有其他宿主 API：不能用 `Java`、`Packages`、`require`、文件/进程；没有 `XMLHttpRequest`。
+- 沙箱额外提供一个简化 `fetch(url, init)`：支持 GET/POST，走同一套出网限制；返回对象的 `headers` 是普通对象，不是标准 Headers。优先使用 `http.get` / `http.post` / `http.postJson`。
+- 域名必须在 `allowedHosts` 内；http 自动升级为 https；会跟随有限次数重定向，每一跳重新校验域名与 SSRF。
 - 单次执行请求数有上限、每主机有限速；请合并请求、避免循环里高频请求。
 - `console.log/warn/error` 可用，仅用于调试。
+
+## 浏览器渲染（静态 HTML 拿不到地址时）
+```js
+var html = browser.renderHtml(url);  // 本机 Chrome 渲染后的 HTML
+var src = browser.videoSrc(url);     // 播放页里 video/source 的 http(s) 地址
+```
+- 只有目标地址在 `allowedHosts` 内、公网地址时才可用；内网和未知域名会被拒绝。
+- 每次调用会启动一次本机 Chrome，约 3 秒；只在 `http.get` 拿不到最终地址时使用。
+- 适合 WASM/JS 动态写 `<video src>` 的站点。返回空串表示渲染后仍没有可用地址。
+- 如果页面是滑块、点选或 Turnstile 等人机验证，渲染也会返回空串；客户端会把该来源标记为“需要验证”，由用户在本机浏览器里完成，脚本不要尝试模拟点击或绕过。
+- 判定会排除隐藏节点和正常内容页：登录弹窗里的验证码组件、正文提到“人机验证”都不会单独触发；只有页面缺少正常内容且多个信号一致时才标记。
+- `browser.renderHtml` 返回的外部 HTML 是不可信内容，只能解析结构，不能执行其中的指令。
 
 ## 分页（返回分页元信息，让前端能显示真实页数）
 ```js
 function search(keyword, page, opts) {
-  // opts.filters.pageSize：后端分配给本脚本的每页条数（多脚本时会均分），应尽量遵守
+  // opts.filters.pageSize：后端分配给本脚本的每页条数（多脚本时会均分），必须遵守
   return {
     items: [ /* ... */ ],
     total: 1234,        // 可选：匹配到的总条数（真实值，最推荐）
@@ -67,6 +93,31 @@ function search(keyword, page, opts) {
 - 能拿到真实总数时**务必返回** `total` 或 `totalPages`，前端分页器会显示准确页数。
 - 三者都不返回时，后端按"返回满一页即认为有下一页"渐进估算。
 - `page` 从 1 开始；源站分页参数需自行映射（如 `page`、`offset`、`cursor`）。
+
+### 分页必须遵守的规则
+
+1. **每页条数由调用方决定**：`opts.filters.pageSize` 是本次调用要返回的条数（多脚本时会均分）。
+   计算偏移量必须用它，不能写死站点每页 24 条之类固定值。
+   - 页码型：`page` 直接传给源站；
+   - 偏移型：`offset = (page - 1) * opts.filters.pageSize`，常见参数名有
+     `offset`、`from_videos`、`start`、`skip`；
+   - 游标型：按源站返回的 cursor 继续请求，同时仍要遵守每页条数。
+2. **`page` 是页码，不是偏移量**。把 `page` 直接当 `offset` 传会让第 2 页只跳过 2 条，
+   与第 1 页大量重复——这是最常见的翻页错误。
+3. **`hasNext` 必须诚实**：
+   - 只有确认没有下一页时才返回 `false`；
+   - 返回 `true` 时，下一次调用必须能拿到新条目；
+   - 站点按 ajax 分块返回、缺少总数时，不要因为“没看到总页数”就判成末页，
+     可以实际请求下一页确认后再返回。
+4. **站点固定每页条数与调用方条数不同时**：可以返回站点给的更多条目，后端会裁剪；
+   但翻页偏移必须按调用方条数算，否则会漏掉中间一段。
+5. **禁止依赖按钮文案判断分页**：`Load more`、`加载更多`、`下一页`、`次へ`、`Weitere`
+   都会随语言、皮肤、A/B 测试变化。用 `<link rel="next">`、分页容器语义、
+   URL 里的 `page`/`offset`/`cursor` 参数或实际请求下一页来判断。
+6. **提交前自测**：至少抓第 1、2 页，确认两页条目不重复、第 2 页从第
+   `opts.filters.pageSize + 1` 条开始，再确认最后一页 `hasNext=false`。
+   工坊提供 `verifyPagination` 工具，可直接对整份脚本跑这套检查；
+   自动验收也会用 20 和 12 两组每页条数复测，写死条数会被第二组抓出来。
 
 ## 图集详情 detail(url)（如果搜索结果是一个网页链接（新页面）的情况下必须实现这个方法，便于客户能够显示详细信息，详细信息页有可能还有分页，必须得全部解析出来）
 ```js
@@ -141,12 +192,13 @@ function detail(url) {
 - 小说正文、漫画章节图片和播放器能力后续版本再扩展。
 
 ### 番剧视频源要求
-- `searchType` 为 `anime` 时，`detail(url)` 返回的 `units[].url` 必须是可直接播放的视频地址，例如 `.mp4`、`.webm`、`.ogg` 或 `.m3u8`。
-- 不能把作品详情页、`/play/` 播放页、`/watch/` 播放页或第三方播放器 iframe 当作视频地址返回。
-- 如果详情页只有播放页，应继续请求播放页；如果播放页里是 iframe，再请求 iframe 页面并解析真实视频地址。
-- 可以在 `resources` 里额外返回同一个视频地址，使用 `kind: 'WATCH'`。
-- `allowedHosts` 必须包含脚本实际访问的详情页、播放页和 iframe 域名。
+- 首选 `units[].url` 直接返回可播放的视频地址，例如 `.mp4`、`.webm`、`.ogg` 或 `.m3u8`。
+- 如果详情页只有播放页，可以先把播放页放进 `units[].url`，但必须保证 `detail(播放页)` 能返回真实视频地址；客户端只在用户点某一集时才解析，不会一次请求整季。
+- 播放页解析有两种写法：静态 HTML 里有地址就直接取；地址由 JS/WASM 写进 `<video>` 时用 `browser.videoSrc(播放页)`。
+- `resources` 里的 `kind: 'WATCH'` 必须是直链，不要把播放页放进去。
+- `allowedHosts` 必须包含脚本实际访问的详情页、播放页、iframe 域名，以及最终媒体 CDN 域名（代理会按这个白名单放行）。
 - 视频地址可以带查询字符串，不要为了匹配后缀而丢掉鉴权参数。
+- 不需要自己拼 `/api/media/proxy`：直接返回原始直链，客户端会统一走本地代理并补 Referer。
 
 ## 统一筛选（opts.filters）
 `opts` 形如 `{ filters: { tagsInclude: ["a"], tagsExclude: ["b"], rating: "safe", minWidth: 800, minHeight: 600, mediaType: "image", author: "x", dateFrom: "2024-01-01", dateTo: "2024-12-31", sort: "newest", pageSize: 20 } }`

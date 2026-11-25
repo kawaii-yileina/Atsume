@@ -30,8 +30,6 @@ public class ScriptRevision implements Serializable {
 
     private String scriptName;
 
-    private Long ownerUserId;
-
     /**
      * NEW / FIX
      */
@@ -69,6 +67,13 @@ public class ScriptRevision implements Serializable {
     private String testStatus;
 
     private String testJson;
+
+    /**
+     * 分页验收：PASS / FAIL / SKIPPED
+     */
+    private String paginationStatus;
+
+    private String paginationJson;
 
     /**
      * 质量校验：PASS / LOW

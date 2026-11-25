@@ -18,6 +18,8 @@ public enum ScriptDevTaskStatusEnum {
 
     SUCCEEDED("SUCCEEDED", "已产出可用脚本"),
 
+    SUCCEEDED_WITH_WARNING("SUCCEEDED_WITH_WARNING", "已产出脚本（有未验证项）"),
+
     FAILED("FAILED", "失败"),
 
     CANCELED("CANCELED", "已取消");

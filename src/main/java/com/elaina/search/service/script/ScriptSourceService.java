@@ -6,7 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptSource;
 import com.elaina.search.model.enums.ScriptSourceStatusEnum;
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
+import com.elaina.search.model.vo.script.ScriptSourceHistoryVO;
 import com.elaina.search.model.vo.script.ScriptSourceVO;
 
 /**
@@ -32,20 +32,15 @@ public interface ScriptSourceService {
     ScriptSource getById(long id);
 
     /**
-     * 对指定用户可见的启用源：公开源 + 其本人私有源；userId 为 null（匿名）时仅公开源
-     */
-    List<ScriptSource> listVisibleTo(Long userId);
-
-    /**
      * 管理端分页
      */
-    IPage<ScriptSource> adminPage(long current, long pageSize, String visibility, String status);
+    IPage<ScriptSource> page(long current, long pageSize, String status);
 
     /**
      * 将某个修订版本落为生效源（owner 自助启用=PRIVATE；管理员放行=PUBLIC）
  * 已存在的源沿用其原可见性，避免把公开源私有化。
      */
-    ScriptSource applyRevision(ScriptRevision revision, ScriptVisibilityEnum requestedVisibility);
+    ScriptSource applyRevision(ScriptRevision revision);
 
     boolean disable(long id);
 
@@ -59,7 +54,7 @@ public interface ScriptSourceService {
      * @param admin  是否管理员
      * @param status 目标状态
      */
-    boolean updateStatus(long id, long userId, boolean admin, ScriptSourceStatusEnum status);
+    boolean updateStatus(long id, ScriptSourceStatusEnum status);
 
     /**
      * 删除脚本源，仅所有者或管理员可操作。
@@ -68,45 +63,51 @@ public interface ScriptSourceService {
      * @param userId 当前用户
      * @param admin  是否管理员
      */
-    boolean delete(long id, long userId, boolean admin);
+    boolean delete(long id);
 
     /**
      * 更新脚本的图片代理主机声明（脚本元数据 imageProxyHosts）。
      * 仅资源所有者或管理员可修改。
      */
-    boolean updateImageProxyHosts(long id, long userId, boolean admin, List<String> imageProxyHosts);
+    boolean updateImageProxyHosts(long id, List<String> imageProxyHosts);
 
     /**
      * 脚本级图片代理开关（脚本元数据 imageProxy）：true 时代理该脚本返回的全部图片。
      * 仅资源所有者或管理员可修改。
      */
-    boolean updateImageProxyFlag(long id, long userId, boolean admin, boolean imageProxy);
-
-    /**
-     * 修改脚本源可见性（PRIVATE / PUBLIC）。仅资源所有者或管理员可修改。
-     */
-    boolean updateVisibility(long id, long userId, boolean admin, String visibility);
+    boolean updateImageProxyFlag(long id, boolean imageProxy);
 
     /**
      * 覆盖脚本内容：要求元数据可解析、脚本名不变，且通过静态扫描。
-     * 仅资源所有者或管理员可修改。
+     * 仅资源所有者或管理员可修改。保存前会自动留一份旧内容快照。
      */
-    boolean updateContent(long id, long userId, boolean admin, String content);
+    boolean updateContent(long id, String content);
+
+    /**
+     * 源码历史（新的在前，不含全文）；仅资源所有者或管理员可查看。
+     */
+    List<ScriptSourceHistoryVO> listHistory(long id, int limit);
+
+    /**
+     * 单份历史详情（含全文）；仅资源所有者或管理员可查看。
+     */
+    ScriptSourceHistoryVO getHistory(long id, long historyId);
+
+    /**
+     * 回退到指定历史版本：先为当前内容留快照，再按校验规则写回。
+     * 校验不通过时拒绝回退，不会把坏脚本写进注册表。
+     */
+    boolean rollback(long id, long historyId);
 
     /**
      * 校验并返回可编辑的脚本源：不存在抛 NOT_FOUND，非所有者且非管理员抛 NO_AUTH
      */
-    ScriptSource requireEditable(long id, long userId, boolean admin);
+    ScriptSource requireEditable(long id);
 
     /**
-     * 标记脚本重载成功：清零失败计数并刷新重载时间
+     * 标记脚本重载成功：清零失败计数、刷新重载时间并重置健康记录
      */
     void markReloaded(String scriptName);
-
-    /**
-     * 记录连续失败计数（供健康展示与 AI 诊断）
-     */
-    void recordFailure(String scriptName, int failureCount);
 
     ScriptSourceVO toVo(ScriptSource source);
 

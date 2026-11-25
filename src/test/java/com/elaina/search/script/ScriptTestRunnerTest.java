@@ -3,6 +3,7 @@ import com.elaina.search.script.engine.GalleryScriptEngine;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.script.test.ScriptTestRunner;
 import com.elaina.search.script.test.ScriptTestValidator;
+import com.elaina.search.script.test.ScriptDetailTestResult;
 import com.elaina.search.script.test.TestExecution;
 
 import com.elaina.search.config.script.ScriptProperties;
@@ -50,6 +51,42 @@ class ScriptTestRunnerTest {
                 "if (keyword === 'x') { throw new Error('boom'); } return { items:");
         TestExecution execution = runner.execute("t", failing, "x");
         assertFalse(execution.success());
+    }
+
+    @Test
+    @DisplayName("detail 可离线试跑；没有 detail 时返回 skipped")
+    void should_execute_detail_or_skip() {
+        String withDetail = OFFLINE_SCRIPT + """
+
+                function detail(url) {
+                  return {
+                    summary: { contentType: 'anime', title: 'demo' },
+                    units: [ { type: 'EPISODE', index: 1, title: '1', url: 'https://example.com/1.m3u8' } ],
+                    resources: []
+                  };
+                }
+                """;
+        ScriptDetailTestResult done = runner.executeDetail("t", withDetail, "https://example.com/detail/1");
+        assertFalse(done.skipped());
+        assertTrue(done.execution().success());
+
+        ScriptDetailTestResult skipped = runner.executeDetail("t", OFFLINE_SCRIPT, "https://example.com/detail/1");
+        assertTrue(skipped.skipped());
+    }
+
+    @Test
+    @DisplayName("meta 可声明验证页忽略选择器和忽略文案")
+    void should_parse_challenge_policy_meta() {
+        ScriptMeta meta = com.elaina.search.script.model.ScriptMetaParser.parse("""
+                /* nexus-script
+                {"name":"t","searchType":"anime","allowedHosts":["example.com"],
+                 "challengeIgnoreSelectors":["#loginForm"],
+                 "challengeIgnoreText":["请输入验证码"]}
+                */
+                function search() { return { items: [] }; }
+                """);
+        assertTrue(meta.getChallengeIgnoreSelectors().contains("#loginForm"));
+        assertTrue(meta.getChallengeIgnoreText().contains("请输入验证码"));
     }
 
     private ScriptMeta scriptMeta() {

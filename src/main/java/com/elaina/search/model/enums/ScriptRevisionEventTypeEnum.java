@@ -20,6 +20,10 @@ public enum ScriptRevisionEventTypeEnum {
 
     TEST("TEST", "沙箱实测"),
 
+    TEST_KEYWORD("TEST_KEYWORD", "关键词探测"),
+
+    PAGINATION("PAGINATION", "分页检查"),
+
     QUALITY("QUALITY", "质量校验"),
 
     REVISE("REVISE", "修订"),

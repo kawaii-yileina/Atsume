@@ -1,10 +1,8 @@
 package com.elaina.search.service.impl.script;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -12,13 +10,11 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.mapper.script.ScriptDevTaskMapper;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
 import com.elaina.search.model.vo.script.ScriptDevTaskVO;
 import com.elaina.search.service.script.ScriptDevTaskService;
 
@@ -44,32 +40,33 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     private final ScriptDevTaskMapper scriptDevTaskMapper;
 
-    private final ScriptProperties scriptProperties;
-
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ScriptDevTask createTask(long userId, ScriptDevKindEnum kind, String targetUrl,
-                                    String requirement, ScriptVisibilityEnum visibility) {
+    public ScriptDevTask createTask(ScriptDevKindEnum kind, String targetUrl,
+                                    String requirement, String sourceScriptName) {
         ThrowUtils.throwIf(kind == null, ErrorCode.PARAMS_ERROR, "任务类型不合法");
-        ThrowUtils.throwIf(StrUtil.isBlank(targetUrl), ErrorCode.PARAMS_ERROR, "目标站点地址不能为空");
-        // 配额：每日任务上限
-        ThrowUtils.throwIf(countTodayByOwner(userId) >= scriptProperties.getDevDailyQuotaPerUser(),
-                ErrorCode.TOO_MANY_REQUEST_ERROR, "今日开发任务已达上限");
-        // 并发：同一用户同时仅允许一个进行中任务
-        ThrowUtils.throwIf(countActiveByOwner(userId) > 0,
+        // 新建源必须给站点地址；修复源可以只给脚本名，地址由已生效的源补全。
+        boolean fix = kind == ScriptDevKindEnum.FIX;
+        ThrowUtils.throwIf(
+                fix
+                        ? StrUtil.isAllBlank(targetUrl, sourceScriptName)
+                        : StrUtil.isBlank(targetUrl),
+                ErrorCode.PARAMS_ERROR,
+                fix ? "请选择要修复的脚本" : "目标站点地址不能为空");
+        // 并发：同一时间仅允许一个进行中任务
+        ThrowUtils.throwIf(countActive() > 0,
                 ErrorCode.TOO_MANY_REQUEST_ERROR, "你有正在进行的开发任务，请稍后再试");
         ScriptDevTask task = new ScriptDevTask();
         task.setTaskNo(generateUniqueTaskNo());
-        task.setOwnerUserId(userId);
         task.setKind(kind.getValue());
-        task.setTargetUrl(targetUrl.trim());
+        task.setTargetUrl(StrUtil.trimToEmpty(targetUrl));
+        task.setSourceScriptName(StrUtil.trimToNull(sourceScriptName));
         task.setRequirement(StrUtil.trimToEmpty(requirement));
-        task.setVisibility((visibility == null ? ScriptVisibilityEnum.PRIVATE : visibility).getValue());
         task.setStatus(ScriptDevTaskStatusEnum.QUEUED.getValue());
         task.setStage(ScriptDevTaskStatusEnum.QUEUED.getValue());
         task.setRoundNo(0);
         scriptDevTaskMapper.insert(task);
-        log.info("script dev task created, taskNo={}, owner={}, kind={}", task.getTaskNo(), userId, kind.getValue());
+        log.info("script dev task created, taskNo={}, kind={}", task.getTaskNo(), kind.getValue());
         return task;
     }
 
@@ -91,11 +88,10 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     @Override
     @Transactional(readOnly = true)
-    public IPage<ScriptDevTask> pageByOwner(long userId, long current, long pageSize) {
+    public IPage<ScriptDevTask> page(long current, long pageSize) {
         return scriptDevTaskMapper.selectPage(
                 new Page<>(Math.max(current, 1), Math.min(pageSize, 50)),
                 new LambdaQueryWrapper<ScriptDevTask>()
-                        .eq(ScriptDevTask::getOwnerUserId, userId)
                         .orderByDesc(ScriptDevTask::getId));
     }
 
@@ -134,6 +130,17 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void markSucceededWithWarning(long id, String warningMessage) {
+        ScriptDevTask update = new ScriptDevTask();
+        update.setId(id);
+        update.setStatus(ScriptDevTaskStatusEnum.SUCCEEDED_WITH_WARNING.getValue());
+        update.setStage(ScriptDevTaskStatusEnum.SUCCEEDED_WITH_WARNING.getValue());
+        update.setErrorMessage(StrUtil.maxLength(StrUtil.trimToEmpty(warningMessage), ERROR_MESSAGE_MAX));
+        updateUnlessCanceled(update);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void markFailed(long id, String errorMessage) {
         ScriptDevTask update = new ScriptDevTask();
         update.setId(id);
@@ -167,18 +174,8 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     @Override
     @Transactional(readOnly = true)
-    public int countTodayByOwner(long userId) {
-        LocalDateTime start = LocalDate.now().atStartOfDay();
+    public int countActive() {
         return Math.toIntExact(scriptDevTaskMapper.selectCount(new LambdaQueryWrapper<ScriptDevTask>()
-                .eq(ScriptDevTask::getOwnerUserId, userId)
-                .ge(ScriptDevTask::getCreateTime, start)));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public int countActiveByOwner(long userId) {
-        return Math.toIntExact(scriptDevTaskMapper.selectCount(new LambdaQueryWrapper<ScriptDevTask>()
-                .eq(ScriptDevTask::getOwnerUserId, userId)
                 .in(ScriptDevTask::getStatus,
                         ScriptDevTaskStatusEnum.QUEUED.getValue(),
                         ScriptDevTaskStatusEnum.RUNNING.getValue())));
@@ -186,10 +183,9 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean cancel(long ownerUserId, long taskId) {
+    public boolean cancel(long taskId) {
         ScriptDevTask task = scriptDevTaskMapper.selectById(taskId);
-        // 水平越权防护：只能取消自己的任务
-        if (task == null || !Objects.equals(task.getOwnerUserId(), ownerUserId)) {
+        if (task == null) {
             return false;
         }
         ScriptDevTask update = new ScriptDevTask();
@@ -206,10 +202,9 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean retry(long ownerUserId, long taskId) {
+    public boolean retry(long taskId) {
         ScriptDevTask task = scriptDevTaskMapper.selectById(taskId);
-        // 水平越权防护：只能重跑自己的任务
-        if (task == null || !Objects.equals(task.getOwnerUserId(), ownerUserId)) {
+        if (task == null) {
             return false;
         }
         ScriptDevTask update = new ScriptDevTask();
@@ -236,7 +231,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
                 .taskNo(task.getTaskNo())
                 .kind(task.getKind())
                 .targetUrl(task.getTargetUrl())
-                .visibility(task.getVisibility())
+                .sourceScriptName(task.getSourceScriptName())
                 .status(task.getStatus())
                 .stage(task.getStage())
                 .roundNo(task.getRoundNo())

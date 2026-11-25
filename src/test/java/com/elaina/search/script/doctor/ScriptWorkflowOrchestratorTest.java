@@ -1,8 +1,21 @@
 package com.elaina.search.script.doctor;
+
 import com.elaina.search.script.doctor.generate.GeneratedScript;
 import com.elaina.search.script.doctor.generate.ScriptGenerator;
+import com.elaina.search.script.doctor.pipeline.FixTargetResolver;
 import com.elaina.search.script.doctor.pipeline.PipelineResult;
-import com.elaina.search.script.doctor.pipeline.ScriptDevelopmentPipeline;
+import com.elaina.search.script.doctor.pipeline.graph.WorkflowGraph;
+import com.elaina.search.script.doctor.pipeline.engine.PipelineRecorder;
+import com.elaina.search.script.doctor.pipeline.engine.ScriptPipelineConfiguration;
+import com.elaina.search.script.doctor.pipeline.engine.ScriptWorkflowOrchestrator;
+import com.elaina.search.script.doctor.pipeline.engine.StepExecutor;
+import com.elaina.search.script.doctor.pipeline.engine.WorkflowExecutor;
+import com.elaina.search.script.doctor.pipeline.step.AiReviewStep;
+import com.elaina.search.script.doctor.pipeline.step.GenerateStep;
+import com.elaina.search.script.doctor.pipeline.step.PaginationStep;
+import com.elaina.search.script.doctor.pipeline.step.QualityGateStep;
+import com.elaina.search.script.doctor.pipeline.step.SandboxTestStep;
+import com.elaina.search.script.doctor.pipeline.step.StaticCheckStep;
 import com.elaina.search.script.doctor.review.ReviewVerdict;
 import com.elaina.search.script.doctor.review.ScriptReviewer;
 
@@ -15,8 +28,11 @@ import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
 import com.elaina.search.script.analyze.ScriptStaticAnalyzer;
+import com.elaina.search.script.model.ScriptRegistry;
 import com.elaina.search.script.test.ScriptTestRunner;
 import com.elaina.search.script.test.ScriptTestValidator;
+import com.elaina.search.script.test.pagination.PaginationReport;
+import com.elaina.search.script.test.pagination.ScriptPaginationVerifier;
 import com.elaina.search.script.analyze.StaticAnalysisResult;
 import com.elaina.search.script.test.TestExecution;
 import com.elaina.search.script.test.TestReport;
@@ -24,6 +40,7 @@ import com.elaina.search.script.quality.QualityEvaluator;
 import com.elaina.search.script.quality.QualityReport;
 import com.elaina.search.service.script.ScriptDevTaskService;
 import com.elaina.search.service.script.ScriptRevisionService;
+import com.elaina.search.service.script.ScriptRevisionStepService;
 import com.elaina.search.service.script.ScriptSourceService;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -42,11 +59,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 脚本开发流水线测试（A4.1 §9.15）：mock 生成器/审核器/分析器/测试器/评估器，覆盖各分支
+ * 脚本开发工作流行为测试：覆盖成功、失败重试、轮次耗尽、取消和分页警告。
+ *
+ * 重构要求行为等价，因此这些用例锁住重构前的阶段推进、修订状态和任务终态。
  *
  * @author elaina
  */
-class ScriptDevelopmentPipelineTest {
+class ScriptWorkflowOrchestratorTest {
 
     private static final String VALID_SCRIPT = """
             /* nexus-script
@@ -70,13 +89,15 @@ class ScriptDevelopmentPipelineTest {
 
     private ScriptTestValidator testValidator;
 
+    private ScriptPaginationVerifier paginationVerifier;
+
     private QualityEvaluator qualityEvaluator;
 
     private ScriptDevTaskService devTaskService;
 
     private ScriptRevisionService revisionService;
 
-    private ScriptDevelopmentPipeline pipeline;
+    private ScriptWorkflowOrchestrator orchestrator;
 
     @BeforeEach
     void setUp() {
@@ -86,16 +107,31 @@ class ScriptDevelopmentPipelineTest {
         staticAnalyzer = mock(ScriptStaticAnalyzer.class);
         testRunner = mock(ScriptTestRunner.class);
         testValidator = mock(ScriptTestValidator.class);
+        paginationVerifier = mock(ScriptPaginationVerifier.class);
         qualityEvaluator = mock(QualityEvaluator.class);
         devTaskService = mock(ScriptDevTaskService.class);
         revisionService = mock(ScriptRevisionService.class);
+        ScriptRevisionStepService revisionStepService = mock(ScriptRevisionStepService.class);
         ScriptSourceService sourceService = mock(ScriptSourceService.class);
+        ScriptRegistry registry = mock(ScriptRegistry.class);
 
-        pipeline = new ScriptDevelopmentPipeline(properties, generator, reviewer, staticAnalyzer,
-                testRunner, testValidator, qualityEvaluator, devTaskService, revisionService, sourceService);
+        PipelineRecorder recorder = new PipelineRecorder(devTaskService, revisionService,
+                revisionStepService);
+        FixTargetResolver fixTargetResolver = new FixTargetResolver(sourceService, registry);
+        // 直接用生产配置装配工作流图，避免测试里再维护一份流程定义
+        WorkflowGraph graph = new ScriptPipelineConfiguration().scriptDevelopmentWorkflow(
+                new GenerateStep(generator, recorder),
+                new StaticCheckStep(staticAnalyzer, recorder),
+                new AiReviewStep(reviewer, recorder),
+                new SandboxTestStep(properties, testRunner, testValidator, recorder),
+                new PaginationStep(properties, paginationVerifier, recorder),
+                new QualityGateStep(qualityEvaluator, recorder));
+        WorkflowExecutor executor = new WorkflowExecutor(new StepExecutor(recorder), graph);
+        orchestrator = new ScriptWorkflowOrchestrator(properties, generator, executor, recorder,
+                devTaskService, fixTargetResolver);
 
         when(generator.available()).thenReturn(true);
-        when(devTaskService.getById(1L)).thenReturn(task("PRIVATE"));
+        when(devTaskService.getById(1L)).thenReturn(task());
         when(revisionService.create(any())).thenAnswer(invocation -> {
             ScriptRevision revision = invocation.getArgument(0);
             revision.setId(100L);
@@ -109,24 +145,28 @@ class ScriptDevelopmentPipelineTest {
                     List.of(Map.of("title", keyword, "url", "https://example.com/" + keyword))), null, 5L);
         });
         when(testValidator.validate(any(), any(), any())).thenReturn(TestReport.pass(1, 1));
+        when(paginationVerifier.verify(any(), anyString(), anyString(), any())).thenReturn(
+                PaginationReport.pass("kw", List.of(
+                        new PaginationReport.PageSnapshot(20, 1, 24),
+                        new PaginationReport.PageSnapshot(20, 2, 24)), List.of()));
         when(qualityEvaluator.evaluate(any(), any())).thenReturn(new QualityReport(true, 90, List.of("ok")));
     }
 
-    private ScriptDevTask task(String visibility) {
+    private ScriptDevTask task() {
         ScriptDevTask task = new ScriptDevTask();
         task.setId(1L);
-        task.setOwnerUserId(9L);
         task.setKind("NEW");
         task.setTargetUrl("https://example.com");
-        task.setVisibility(visibility);
         return task;
     }
 
     @Test
-    @DisplayName("全链路通过：私有源进入 READY_TO_APPLY，任务成功")
+    @DisplayName("全链路通过：修订进入 READY_TO_APPLY，任务成功")
     void should_succeed_private() {
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
-        PipelineResult result = pipeline.run(1L);
+
+        PipelineResult result = orchestrator.run(1L);
+
         assertTrue(result.success());
         assertEquals(100L, result.revisionId());
         verify(revisionService).updateStatus(100L, ScriptRevisionStatusEnum.READY_TO_APPLY);
@@ -134,60 +174,70 @@ class ScriptDevelopmentPipelineTest {
     }
 
     @Test
-    @DisplayName("公开源通过后进入 PENDING_ADMIN")
-    void should_pend_admin_for_public() {
-        when(devTaskService.getById(1L)).thenReturn(task("PUBLIC"));
+    @DisplayName("历史遗留可见性字段不影响流程，通过后直接 READY_TO_APPLY")
+    void should_ignore_legacy_visibility() {
+        when(devTaskService.getById(1L)).thenReturn(task());
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
-        pipeline.run(1L);
-        verify(revisionService).updateStatus(100L, ScriptRevisionStatusEnum.PENDING_ADMIN);
+
+        orchestrator.run(1L);
+
+        verify(revisionService).updateStatus(100L, ScriptRevisionStatusEnum.READY_TO_APPLY);
     }
 
     @Test
-    @DisplayName("静态扫描失败后带反馈修订，第二轮通过")
+    @DisplayName("静态扫描失败后重新生成，第二轮通过")
     void should_revise_after_static_failure() {
         when(staticAnalyzer.analyze(anyString()))
                 .thenReturn(StaticAnalysisResult.fail(List.of("bad")))
                 .thenReturn(StaticAnalysisResult.pass());
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
-        PipelineResult result = pipeline.run(1L);
+
+        PipelineResult result = orchestrator.run(1L);
+
         assertTrue(result.success());
         verify(generator, times(2)).generate(any());
     }
 
     @Test
-    @DisplayName("轮次耗尽仍失败：任务标记失败")
+    @DisplayName("轮次耗尽后任务失败")
     void should_fail_after_max_rounds() {
         properties.setDevMaxRounds(2);
         when(staticAnalyzer.analyze(anyString())).thenReturn(StaticAnalysisResult.fail(List.of("bad")));
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
-        PipelineResult result = pipeline.run(1L);
+
+        PipelineResult result = orchestrator.run(1L);
+
         assertFalse(result.success());
         verify(devTaskService).markFailed(eq(1L), anyString());
     }
 
     @Test
-    @DisplayName("生成模型不可用：快速失败")
+    @DisplayName("生成模型不可用时任务直接失败")
     void should_fail_when_generator_unavailable() {
         when(generator.available()).thenReturn(false);
-        PipelineResult result = pipeline.run(1L);
+
+        PipelineResult result = orchestrator.run(1L);
+
         assertFalse(result.success());
         verify(devTaskService).markFailed(1L, "生成模型不可用");
     }
 
     @Test
-    @DisplayName("任务已取消：不再启动生成，直接返回取消")
+    @DisplayName("任务在开始前已取消：不生成、不标记成功")
     void should_stop_when_canceled() {
-        ScriptDevTask canceled = task("PRIVATE");
+        ScriptDevTask canceled = task();
         canceled.setStatus(ScriptDevTaskStatusEnum.CANCELED.getValue());
         when(devTaskService.getById(1L)).thenReturn(canceled);
-        PipelineResult result = pipeline.run(1L);
+
+        PipelineResult result = orchestrator.run(1L);
+
         assertFalse(result.success());
         verify(generator, times(0)).generate(any());
         verify(devTaskService, times(0)).markSucceeded(1L);
     }
 
     @Test
-    @DisplayName("脚本声明 testKeywords：优先使用站点适配关键词做沙箱校验")
+    @DisplayName("脚本声明 testKeywords 时，优先使用站点适配关键词做沙箱实测")
     void should_use_meta_test_keywords() {
         String script = """
                 /* nexus-script
@@ -199,8 +249,46 @@ class ScriptDevelopmentPipelineTest {
                 }
                 """;
         when(generator.generate(any())).thenReturn(new GeneratedScript(script, "m", 1L));
-        pipeline.run(1L);
+
+        orchestrator.run(1L);
+
         verify(testRunner).execute(anyString(), anyString(), eq("alpha"));
         verify(testRunner).execute(anyString(), anyString(), eq("beta"));
+    }
+
+    @Test
+    @DisplayName("分页验收失败会进入下一轮，第二轮通过后成功")
+    void should_revise_after_pagination_failure() {
+        when(paginationVerifier.verify(any(), anyString(), anyString(), any()))
+                .thenReturn(PaginationReport.fail("kw",
+                        List.of(new PaginationReport.PageSnapshot(20, 1, 24),
+                                new PaginationReport.PageSnapshot(20, 2, 24)),
+                        22, 21, List.of("第 2 页前 22 条和第 1 页重复，响应从第 21 条开始"), List.of()))
+                .thenReturn(PaginationReport.pass("kw", List.of(
+                        new PaginationReport.PageSnapshot(20, 1, 24),
+                        new PaginationReport.PageSnapshot(20, 2, 24)), List.of()));
+        when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
+
+        PipelineResult result = orchestrator.run(1L);
+
+        assertTrue(result.success());
+        verify(generator, times(2)).generate(any());
+        verify(revisionService).updateStatus(100L, ScriptRevisionStatusEnum.PAGINATION_FAILED);
+        verify(devTaskService).markSucceeded(1L);
+    }
+
+    @Test
+    @DisplayName("分页无法验证时标记警告，但不阻断启用")
+    void should_mark_warning_when_pagination_skipped() {
+        when(paginationVerifier.verify(any(), anyString(), anyString(), any()))
+                .thenReturn(PaginationReport.skipped(List.of("试过的关键词都只有一页，已标记为未验证"), List.of()));
+        when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
+
+        PipelineResult result = orchestrator.run(1L);
+
+        assertTrue(result.success());
+        verify(devTaskService).markSucceededWithWarning(eq(1L), anyString());
+        verify(devTaskService, times(0)).markSucceeded(1L);
+        verify(revisionService).updateStatus(100L, ScriptRevisionStatusEnum.READY_TO_APPLY);
     }
 }

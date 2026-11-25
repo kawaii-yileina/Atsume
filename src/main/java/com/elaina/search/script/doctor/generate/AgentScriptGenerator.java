@@ -173,6 +173,14 @@ public class AgentScriptGenerator implements ScriptGenerator {
         if (StrUtil.isNotBlank(request.requirement())) {
             builder.append("用户需求: ").append(request.requirement()).append("\n");
         }
+        builder.append("\n分页要求（必读）：\n")
+                .append("- 每页条数由调用方通过 opts.filters.pageSize 传入，偏移量必须按这个值计算，")
+                .append("不能写死站点固定条数；\n")
+                .append("- page 是页码，不是偏移量，常见错误是把 page 直接当 offset 导致第 2 页与第 1 页重复；\n")
+                .append("- hasNext 必须诚实：确实还有下一页才返回 true，不能因为没看到总页数就判成末页；\n")
+                .append("- 禁止用 Load more / 加载更多 / 下一页 / 次へ 等按钮文案判断分页；\n")
+                .append("- 提交前调用 verifyPagination 检查第 1、2 页不重复、不缺条，")
+                .append("验收还会用 20 和 12 两组每页条数复测。\n");
         if (StrUtil.isNotBlank(request.previousContent())) {
             builder.append("\n上一轮脚本（请在此基础上修订）:\n```js\n")
                     .append(request.previousContent()).append("\n```\n");

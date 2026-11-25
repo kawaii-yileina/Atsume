@@ -5,7 +5,10 @@
   "displayName": "AGE动漫",
   "description": "AGE 番剧搜索与剧集列表",
   "requiresAuth": false,
-  "allowedHosts": ["www.agedm.io", "agedm.io", "jx.wuzhoupai.com"],
+  "allowedHosts": ["www.agedm.io", "agedm.io", "jx.wuzhoupai.com",
+    "*.ffzy-plays.com", "*.rrcdnbf5.com", "*.bfvvs.com", "*.cdnlz14.com",
+    "*.wlcdn88.com"],
+  "challengeIgnoreSelectors": ["#loginForm", "input[name=form-captcha]"],
   "filters": [],
   "testKeywords": ["葬送的芙莉莲", "海贼王"]
 }
@@ -86,9 +89,13 @@ function resolvePlay(html) {
 }
 
 function playDetail(url, html) {
-  var titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)
-    || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  var title = text(titleMatch ? titleMatch[1] : '');
+  // 播放页里第一个 h1 是登录弹窗的“登录 注册”，标题必须优先取 <title>，
+  // 再去掉站点后缀，否则详情摘要会变成登录框文字。
+  var titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    || html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  var title = text(titleMatch ? titleMatch[1] : '')
+    .replace(/\s*-\s*在线播放.*$/i, '')
+    .replace(/\s*-\s*AGE动漫\s*$/i, '');
   var media = resolvePlay(html);
   var episodeMatch = url.match(/\/play\/\d+\/\d+\/(\d+)/i);
   var index = episodeMatch ? Number(episodeMatch[1]) : 1;
@@ -118,14 +125,16 @@ function detail(url) {
   if (/\/play\//i.test(url)) {
     return playDetail(url, html);
   }
-  var titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)
-    || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  var title = text(titleMatch ? titleMatch[1] : '');
+  var titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    || html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  var title = text(titleMatch ? titleMatch[1] : '')
+    .replace(/\s*-\s*AGE动漫\s*$/i, '');
   var coverMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i)
     || html.match(/<img[^>]+class="[^"]*cover[^"]*"[^>]+src="([^"]+)"/i);
   var summaryMatch = html.match(/<meta[^>]+name="description"[^>]+content="([^"]*)"/i);
   var units = [];
   var seen = {};
+  var seenEpisode = {};
   var link = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
   var match;
   while ((match = link.exec(html)) !== null) {
@@ -133,6 +142,26 @@ function detail(url) {
     var label = text(match[2]);
     if (!label || seen[href] || /\/detail\//i.test(href)) continue;
     if (!/\/play\/|\/watch\//i.test(href)) {
+      continue;
+    }
+    // AGE 的播放页按线路区分：第 1 线路走 /vip/ 播放器，视频地址由 WASM 加密，
+    // 后端脚本拿不到直链；第 2 条起走 /m3u8/ 播放器，Vurl 就是 m3u8。
+    // 这里过滤掉第 1 线路，并按集数去重，避免同一集在选源弹窗里重复出现 6 次。
+    var playMatch = href.match(/\/play\/\d+\/(\d+)\/(\d+)/i);
+    if (playMatch) {
+      var line = Number(playMatch[1]);
+      var episode = Number(playMatch[2]);
+      if (line <= 1 || seenEpisode[episode]) {
+        continue;
+      }
+      seenEpisode[episode] = true;
+      seen[href] = true;
+      units.push({
+        type: 'EPISODE',
+        index: episode,
+        title: label,
+        url: href
+      });
       continue;
     }
     seen[href] = true;

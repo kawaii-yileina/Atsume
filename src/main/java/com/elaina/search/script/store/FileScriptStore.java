@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import com.elaina.search.config.script.ScriptProperties;
-import com.elaina.search.model.enums.ScriptVisibilityEnum;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +19,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 外部目录脚本存储（运维热修入口）：同名录覆盖内置由注册表冲突策略决定
- * 未配置目录时返回空集合。外部目录脚本视为公开（非用户归属）。
+ * 未配置目录时返回空集合。
  *
  * @author elaina
  */
@@ -52,7 +51,7 @@ public class FileScriptStore implements ScriptStore {
         try (Stream<Path> files = Files.list(path)) {
             for (Path file : files.filter(p -> p.toString().endsWith(".js")).toList()) {
                 String content = Files.readString(file, StandardCharsets.UTF_8);
-                scripts.add(new StoredScript(content, file.toString(), null, ScriptVisibilityEnum.PUBLIC));
+                scripts.add(new StoredScript(content, file.toString()));
             }
         } catch (IOException e) {
             log.warn("外部脚本目录读取失败（忽略）: {}", e.getMessage());

@@ -60,20 +60,40 @@ public class ScriptProperties {
     private long httpTimeoutMillis = 10_000L;
 
     /**
-     * 出站代理地址（danbooru/pixiv/telegraph 等源在国内直连不通时必填）；
-     * 空 = 直连。Docker 场景通常为 host.docker.internal
+     * 出站代理模式：`system` 跟随系统代理，`direct` 强制直连，`manual` 使用
+     * proxyHost/proxyPort。默认跟随系统，用户可在桌面设置里切换。
+     */
+    private String proxyMode = "system";
+
+    /**
+     * 手动代理地址（proxyMode=manual 时生效）；空时退回跟随系统代理。
      */
     private String proxyHost = "";
 
     /**
-     * 出站代理端口（proxyHost 非空时生效，如 Clash 7890）
+     * 手动代理端口（proxyMode=manual 且 proxyHost 非空时生效，如 Clash 7890）
      */
     private int proxyPort = 0;
 
     /**
      * 直连域名：即使配置了出站代理，这些域名也绕过代理。
+     *
+     * agedm.io 的浏览器回退会被代理节点返回 502；塔读和漫客栈是国内站点，
+     * 直连比走境外代理稳定；非凡资源的采集接口需要代理，但它的 m3u8 CDN
+     * 对代理节点返回 403，播放域名必须直连。三类来源按域名分别处理。
      */
-    private List<String> proxyBypassHosts = new ArrayList<>(List.of("agedm.io", "www.agedm.io"));
+    private List<String> proxyBypassHosts = new ArrayList<>(List.of(
+            "agedm.io", "www.agedm.io",
+            "tadu.com", "mkzhan.com", "mkzcdn.com",
+            "ffzy-online.com", "ffzy-online1.com", "ffzy-online2.com",
+            "ffzy-online3.com", "ffzy-online5.com", "ffzy-online6.com",
+            "ffzy-play.com", "ffzy-play2.com", "ffzy-play5.com",
+            "ffzy-play6.com", "ffzy-play9.com",
+            "ffzy-plays.com", "ffzy-plays50.com", "ffzy-bofang.com",
+            "ffzyread2.com", "feifei-play.com", "feifei-kan.com",
+            // B 站接口和弹幕 XML 直连可用，走本机代理会 TLS 握手失败。
+            "api.bilibili.com", "comment.bilibili.com", "www.bilibili.com",
+            "i0.hdslb.com", "i1.hdslb.com", "i2.hdslb.com", "s1.hdslb.com"));
 
     /**
      * 凭据加密密钥（Base64 编码的 16/24/32 字节 AES 密钥）；空 = 凭据功能关闭
@@ -81,6 +101,13 @@ public class ScriptProperties {
      */
     @lombok.ToString.Exclude
     private String credentialKey = "";
+
+    /**
+     * 本地凭据密钥文件路径；credentialKey 为空时从中读取，不存在则自动生成。
+     * 桌面版用它保存 API Key 和用户 Cookie，避免第一次使用还需要手工配置环境变量。
+     */
+    @lombok.ToString.Exclude
+    private String credentialKeyFile = "";
 
     /**
      * 图片代理总开关（§9.8：为 i.pximg.net 等校验 Referer/Cookie 的源注入看图人凭据）
@@ -98,6 +125,22 @@ public class ScriptProperties {
     private String imageProxyUrlPrefix = "/api";
 
     /**
+     * 视频流代理总开关：让播放地址与页面同源，满足 Anime4K WebGPU 的纹理读取要求，
+     * 同时支持 Range 和 m3u8 分片改写。
+     */
+    private boolean mediaProxyEnabled = true;
+
+    /**
+     * 视频代理地址前缀（默认 /api，和图片代理保持一致）
+     */
+    private String mediaProxyUrlPrefix = "/api";
+
+    /**
+     * m3u8 播放列表最大读取字节数，防止异常源返回超大文本
+     */
+    private int mediaPlaylistMaxBytes = 2 * 1024 * 1024;
+
+    /**
      * 需凭据注入的图片主机 → 凭据所属站点主机映射（如 i.pximg.net → www.pixiv.net）
  * 命中映射的图片走服务端代理：注入"看图人"该站点凭据与站点 Referer，解决前端裂图。
      */
@@ -106,7 +149,7 @@ public class ScriptProperties {
     /**
      * 脚本开发流水线最大轮次（§9.5 MAX_ROUNDS）
      */
-    private int devMaxRounds = 3;
+    private int devMaxRounds = 4;
 
     /**
      * 单用户每日开发任务配额

@@ -28,8 +28,6 @@ public class ScriptDevTask implements Serializable {
      */
     private String taskNo;
 
-    private Long ownerUserId;
-
     /**
      * 任务类型：NEW / FIX
      */
@@ -41,14 +39,14 @@ public class ScriptDevTask implements Serializable {
     private String targetUrl;
 
     /**
+     * 修复任务对应的原脚本名；本地版按名称直接读取原脚本，不再区分归属可见性
+     */
+    private String sourceScriptName;
+
+    /**
      * 用户需求描述
      */
     private String requirement;
-
-    /**
-     * 目标可见性：PRIVATE / PUBLIC
-     */
-    private String visibility;
 
     /**
      * QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELED

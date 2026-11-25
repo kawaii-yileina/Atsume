@@ -29,7 +29,7 @@ public interface ScriptRevisionService {
      */
     ScriptRevision getLatestByTask(long taskId);
 
-    IPage<ScriptRevision> pageByOwner(long userId, long current, long pageSize);
+    IPage<ScriptRevision> page(long current, long pageSize);
 
     IPage<ScriptRevision> adminPage(long current, long pageSize, String status);
 
@@ -57,6 +57,11 @@ public interface ScriptRevisionService {
      * 追加审计事件（每步一行）
      */
     void appendEvent(ScriptRevisionEvent event);
+
+    /**
+     * 更新一条已存在的审计事件（用于把 RUNNING 推进到终态，保持同一行，便于时间线原地刷新）
+     */
+    void updateEvent(ScriptRevisionEvent event);
 
     List<ScriptRevisionEvent> listEvents(long revisionId);
 
