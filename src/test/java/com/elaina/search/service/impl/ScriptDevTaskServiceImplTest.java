@@ -7,7 +7,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.mapper.script.ScriptDevTaskMapper;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 
@@ -29,7 +28,7 @@ class ScriptDevTaskServiceImplTest {
     @BeforeEach
     void setUp() {
         scriptDevTaskMapper = mock(ScriptDevTaskMapper.class);
-        service = new ScriptDevTaskServiceImpl(scriptDevTaskMapper, new ScriptProperties());
+        service = new ScriptDevTaskServiceImpl(scriptDevTaskMapper);
     }
 
     @Test
