@@ -16,10 +16,18 @@ import 'data/discover_cache.dart';
 import 'data/discover_repository.dart';
 import 'model/discover_filter.dart';
 import 'model/discover_models.dart';
-import 'widgets/discover_anime_card.dart';
+import 'widgets/discover_anime_grid.dart';
 import 'widgets/discover_continue_row.dart';
-import 'widgets/discover_drama_card.dart';
+import 'widgets/discover_drama_category_tabs.dart';
+import 'widgets/discover_drama_grid.dart';
+import 'widgets/discover_empty_block.dart';
+import 'widgets/discover_error_state.dart';
 import 'widgets/discover_filter_panel.dart';
+import 'widgets/discover_header.dart';
+import 'widgets/discover_notice.dart';
+import 'widgets/discover_section_tabs.dart';
+import 'widgets/discover_selected_tag_chip.dart';
+import 'widgets/discover_skeleton.dart';
 import 'widgets/discover_week_strip.dart';
 
 /// 发现页：番剧放送表、本季热门和继续观看。
@@ -260,7 +268,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         return const Center(child: CircularProgressIndicator(strokeWidth: 2));
       }
       if (_controller.dramaFeed == null && _controller.dramaError != null) {
-        return _FullErrorState(
+        return DiscoverFullErrorState(
           message: _controller.dramaError!,
           onRetry: () => unawaited(_controller.ensureDramaLoaded()),
         );
@@ -268,7 +276,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     } else {
       if (_controller.phase == DiscoverPhase.failed &&
           _controller.feed == null) {
-        return _FullErrorState(
+        return DiscoverFullErrorState(
           message: _controller.loadError ?? '本地服务没有返回发现页数据。',
           onRetry: () => unawaited(_controller.initialize()),
         );
@@ -302,7 +310,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _Header(
+              DiscoverHeader(
                 contentType: _controller.contentType,
                 onSelectContentType: _switchContentType,
                 refreshing: _controller.refreshing,
@@ -310,18 +318,18 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ),
               if (error != null) ...<Widget>[
                 const SizedBox(height: 14),
-                _Notice(
+                DiscoverNotice(
                   message: error,
                   actionLabel: '重试',
                   onAction: () => unawaited(_controller.refresh()),
                 ),
               ] else if (stale) ...<Widget>[
                 const SizedBox(height: 14),
-                _Notice(message: '数据可能不是最新的，正在后台尝试更新。'),
+                DiscoverNotice(message: '数据可能不是最新的，正在后台尝试更新。'),
               ],
               if (_controller.actionError != null) ...<Widget>[
                 const SizedBox(height: 10),
-                _Notice(
+                DiscoverNotice(
                   message: '刷新失败：${_controller.actionError}',
                   actionLabel: '知道了',
                   onAction: _controller.clearActionError,
@@ -331,7 +339,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   !isArchive &&
                   _controller.updateError != null) ...<Widget>[
                 const SizedBox(height: 10),
-                _Notice(
+                DiscoverNotice(
                   message: '暂时没能更新榜单，先显示上次的内容。',
                   actionLabel: '重试',
                   onAction: () => unawaited(_controller.initialize()),
@@ -348,7 +356,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ],
               const SizedBox(height: 24),
               if (isDrama)
-                _DramaCategoryTabs(
+                DiscoverDramaCategoryTabs(
                   category: _controller.dramaCategory,
                   counts: <DramaCategory, int>{
                     DramaCategory.all: dramaFeed?.items.length ?? 0,
@@ -368,7 +376,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
                     Expanded(
-                      child: _SectionTabs(
+                      child: DiscoverSectionTabs(
                         section: _controller.section,
                         onSelect: _switchSection,
                       ),
@@ -390,7 +398,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               else if (_controller.section == DiscoverFeedSection.archive)
                 _buildArchive(context, colors)
               else if (feed == null)
-                const _DiscoverSkeleton()
+                const DiscoverSkeleton()
               else if (_controller.section == DiscoverFeedSection.today)
                 _buildToday(context, feed, colors)
               else
@@ -488,7 +496,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final tags = filter.selectedOf(group).toList()..sort();
       for (final tag in tags) {
         children.add(
-          _SelectedTagChip(
+          DiscoverSelectedTagChip(
             key: ValueKey<String>('filter-selected-${group.name}-$tag'),
             groupLabel: group.label,
             tag: tag,
@@ -504,7 +512,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       final years = _controller.archiveYears.toList()..sort();
       for (final year in years) {
         children.add(
-          _SelectedTagChip(
+          DiscoverSelectedTagChip(
             key: ValueKey<String>('filter-selected-year-$year'),
             groupLabel: '年份',
             tag: '$year',
@@ -566,32 +574,26 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     // 热门缓存先到时，放送表可能还没回来；不要误报“这一天没有番剧”。
     if (feed.week.isEmpty && _controller.showingCachedAnime) {
       if (_controller.updateError != null) {
-        return _EmptyBlock(
+        return DiscoverEmptyBlock(
           title: '暂时没拿到今日放送',
           message: '本季热门已经可以看，网络恢复后再刷新一次即可。',
           actionLabel: '看本季热门',
-          onAction: () =>
-              _controller.switchSection(DiscoverFeedSection.hot),
+          onAction: () => _controller.switchSection(DiscoverFeedSection.hot),
         );
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            '正在更新今日放送',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
+          Text('正在更新今日放送', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 7),
           Text(
             '本季热门已经显示，放送表还在加载，几秒后会自己出现。',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontSize: 11.5,
-              color: colors.muted,
-            ),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(fontSize: 11.5, color: colors.muted),
           ),
           const SizedBox(height: 18),
           for (var index = 0; index < 3; index++) ...<Widget>[
-            _SkeletonBar(width: 240, height: 12),
+            DiscoverSkeletonBar(width: 240, height: 12),
             const SizedBox(height: 10),
           ],
         ],
@@ -608,7 +610,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         (sum, day) => sum + day.items.where(_controller.filter.matches).length,
       );
       final others = matchesThisWeek - items.length;
-      content = _EmptyBlock(
+      content = DiscoverEmptyBlock(
         title: '这一天没有符合筛选的番剧',
         message: others > 0
             ? '本周还有 $others 部符合条件，可以换一天看看，或清除筛选。'
@@ -617,14 +619,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         onAction: _clearFilter,
       );
     } else if (items.isEmpty) {
-      content = _EmptyBlock(
+      content = DiscoverEmptyBlock(
         title: '这一天没有放送的番剧',
         message: '可以切到其它日期，或看看本季热门。',
         actionLabel: '看本季热门',
         onAction: () => _controller.switchSection(DiscoverFeedSection.hot),
       );
     } else {
-      content = _AnimeGrid(
+      content = DiscoverAnimeGrid(
         items: items,
         isWatching: (anime) => feed.watchingKeys.contains(anime.detailUrl),
         onOpen: _openAnime,
@@ -652,7 +654,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   ) {
     final all = _controller.rawHot;
     if (all.isEmpty) {
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: '还没有本季热门数据',
         message: '榜单需要先获取一次放送表；检查网络或代理后重试。',
         actionLabel: '重试',
@@ -661,7 +663,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     }
     final ranked = _controller.hotItems;
     if (ranked.isEmpty) {
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: '本季没有符合筛选的番剧',
         message: '可以少选几个条件，或清除筛选后看看全部。',
         actionLabel: '清除筛选',
@@ -679,7 +681,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ?.copyWith(fontSize: 11.5, color: colors.muted),
         ),
         const SizedBox(height: 14),
-        _AnimeGrid(
+        DiscoverAnimeGrid(
           items: visible,
           isWatching: (anime) => feed.watchingKeys.contains(anime.detailUrl),
           onOpen: _openAnime,
@@ -712,7 +714,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget _buildArchive(BuildContext context, NexusColors colors) {
     final years = _controller.archiveYears;
     if (years.isEmpty) {
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: '还没有选择年份',
         message: '往季番剧一次只加载选中的年份。打开筛选选择年份，或先看上一年。',
         actionLabel: '看 ${_controller.defaultArchiveYear}',
@@ -727,7 +729,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
         );
       }
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: '往季番剧没有加载出来',
         message: _controller.archiveError ?? '检查网络或代理后重试。',
         actionLabel: '重试',
@@ -737,14 +739,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final items = _controller.archiveItems;
     if (items.isEmpty) {
       if (_controller.filter.isNotEmpty) {
-        return _EmptyBlock(
+        return DiscoverEmptyBlock(
           title: '这些年份里没有符合筛选的番剧',
           message: '可以少选几个题材或地区，或者清除筛选后看看全部。',
           actionLabel: '清除筛选',
           onAction: _clearFilter,
         );
       }
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: '这些年份暂时没有可显示的番剧',
         message: '可能是接口没有返回数据，稍后再刷新试试。',
         actionLabel: '刷新',
@@ -760,7 +762,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ?.copyWith(fontSize: 11.5, color: colors.muted),
         ),
         const SizedBox(height: 14),
-        _AnimeGrid(
+        DiscoverAnimeGrid(
           items: items,
           showYear: true,
           isWatching: (anime) =>
@@ -793,7 +795,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget _buildDrama(BuildContext context, NexusColors colors) {
     final feed = _controller.dramaFeed;
     if (feed == null) {
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: '还没有最近的影视数据',
         message: '需要先连接非凡资源；检查网络或代理后重试。',
         actionLabel: '重试',
@@ -803,7 +805,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final items = _controller.dramaItems;
     if (items.isEmpty) {
       final filtered = _controller.dramaCategory != DramaCategory.all;
-      return _EmptyBlock(
+      return DiscoverEmptyBlock(
         title: filtered ? '这个分类下暂时没有内容' : '还没有最近的影视数据',
         message: filtered ? '可以切回「全部」看看其它电影和连续剧。' : '资源站最近没有返回影视条目，稍后再刷新试试。',
         actionLabel: filtered ? '看全部' : '刷新',
@@ -823,7 +825,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ?.copyWith(fontSize: 11.5, color: colors.muted),
         ),
         const SizedBox(height: 14),
-        _DramaGrid(items: visible, onOpen: _openDrama),
+        DiscoverDramaGrid(items: visible, onOpen: _openDrama),
         if (remaining > 0) ...<Widget>[
           const SizedBox(height: 22),
           Center(
@@ -856,683 +858,5 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     }
     String two(int value) => value.toString().padLeft(2, '0');
     return '${parsed.month}-${two(parsed.day)} ${two(parsed.hour)}:${two(parsed.minute)}';
-  }
-}
-
-class _SelectedTagChip extends StatelessWidget {
-  const _SelectedTagChip({
-    super.key,
-    required this.groupLabel,
-    required this.tag,
-    required this.onRemove,
-  });
-
-  final String groupLabel;
-  final String tag;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Semantics(
-      label: '$groupLabel：$tag',
-      child: Container(
-        padding: const EdgeInsets.only(left: 10, right: 2),
-        decoration: BoxDecoration(
-          color: colors.accent.withValues(alpha: 0.08),
-          borderRadius: NexusRadii.sm,
-          border: Border.all(color: colors.accent.withValues(alpha: 0.22)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              tag,
-              style: textTheme.labelMedium?.copyWith(
-                fontSize: 11.5,
-                color: colors.accent,
-              ),
-            ),
-            const SizedBox(width: 2),
-            Tooltip(
-              message: '移除「$tag」',
-              child: InkWell(
-                onTap: onRemove,
-                borderRadius: NexusRadii.sm,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 13,
-                    color: colors.accent,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.contentType,
-    required this.onSelectContentType,
-    required this.refreshing,
-    required this.onRefresh,
-  });
-
-  final DiscoverContentType contentType;
-  final ValueChanged<DiscoverContentType> onSelectContentType;
-  final bool refreshing;
-  final VoidCallback onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                '发现',
-                style: textTheme.displaySmall?.copyWith(
-                  fontSize: 20,
-                  height: 1.3,
-                ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: refreshing ? null : onRefresh,
-              icon: refreshing
-                  ? const SizedBox(
-                      width: 13,
-                      height: 13,
-                      child: CircularProgressIndicator(strokeWidth: 1.6),
-                    )
-                  : const Icon(Icons.refresh, size: 16),
-              label: Text(refreshing ? '更新中' : '刷新'),
-              style: TextButton.styleFrom(
-                foregroundColor: colors.accent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _ContentTypeTabs(
-          contentType: contentType,
-          onSelect: onSelectContentType,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          contentType == DiscoverContentType.anime
-              ? '番剧 · 放送表、当季热门与往季番剧'
-              : '影视 · 最近上架的电影与剧集',
-          style: textTheme.labelSmall?.copyWith(
-            fontSize: 11.5,
-            color: colors.muted,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 一级内容类型切换：番剧 / 影视。
-///
-/// 用低透明度强调色胶囊表示选中，和页签保持同一套语义；
-/// 不做巨大标题或图标，免得和下方的放送表/分类抢注意力。
-class _ContentTypeTabs extends StatelessWidget {
-  const _ContentTypeTabs({required this.contentType, required this.onSelect});
-
-  final DiscoverContentType contentType;
-  final ValueChanged<DiscoverContentType> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: colors.ground,
-        borderRadius: NexusRadii.pill,
-        border: Border.all(color: colors.hairline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          for (final type in DiscoverContentType.values)
-            InkWell(
-              key: ValueKey<String>('content-type-${type.name}'),
-              onTap: () => onSelect(type),
-              borderRadius: NexusRadii.pill,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                curve: Curves.easeOut,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: type == contentType
-                      ? colors.accent.withValues(alpha: 0.12)
-                      : Colors.transparent,
-                  borderRadius: NexusRadii.pill,
-                ),
-                child: Text(
-                  type.label,
-                  style: textTheme.labelMedium?.copyWith(
-                    fontSize: 13,
-                    fontWeight: type == contentType
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                    color: type == contentType ? colors.accent : colors.muted,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 影视分类：全部 / 电影 / 连续剧。
-class _DramaCategoryTabs extends StatelessWidget {
-  const _DramaCategoryTabs({
-    required this.category,
-    required this.counts,
-    required this.onSelect,
-  });
-
-  final DramaCategory category;
-  final Map<DramaCategory, int> counts;
-  final ValueChanged<DramaCategory> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Row(
-      children: <Widget>[
-        for (final item in DramaCategory.values) ...<Widget>[
-          if (item != DramaCategory.values.first) const SizedBox(width: 6),
-          InkWell(
-            key: ValueKey<String>('drama-category-${item.name}'),
-            onTap: () => onSelect(item),
-            borderRadius: NexusRadii.md,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: item == category
-                    ? colors.accent.withValues(alpha: 0.10)
-                    : Colors.transparent,
-                borderRadius: NexusRadii.md,
-              ),
-              child: Text.rich(
-                TextSpan(
-                  children: <InlineSpan>[
-                    TextSpan(text: item.label),
-                    TextSpan(
-                      text: ' ${counts[item] ?? 0}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: item == category
-                            ? colors.accent.withValues(alpha: 0.78)
-                            : colors.muted.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  ],
-                ),
-                style: textTheme.labelMedium?.copyWith(
-                  fontSize: 12.5,
-                  color: item == category ? colors.accent : colors.muted,
-                  fontWeight: item == category
-                      ? FontWeight.w600
-                      : FontWeight.w400,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _SectionTabs extends StatelessWidget {
-  const _SectionTabs({required this.section, required this.onSelect});
-
-  final DiscoverFeedSection section;
-  final ValueChanged<DiscoverFeedSection> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Row(
-      children: <Widget>[
-        for (final item in DiscoverFeedSection.values) ...<Widget>[
-          if (item != DiscoverFeedSection.values.first)
-            const SizedBox(width: 6),
-          InkWell(
-            key: ValueKey<String>('feed-section-${item.name}'),
-            onTap: () => onSelect(item),
-            borderRadius: NexusRadii.md,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: item == section
-                    ? colors.accent.withValues(alpha: 0.10)
-                    : Colors.transparent,
-                borderRadius: NexusRadii.md,
-              ),
-              child: Text(
-                item.label,
-                style: textTheme.labelMedium?.copyWith(
-                  fontSize: 12.5,
-                  color: item == section ? colors.accent : colors.muted,
-                  fontWeight: item == section
-                      ? FontWeight.w600
-                      : FontWeight.w400,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// 首次启动、还没有本地榜单时的占位。
-///
-/// 只有真正没有内容可展示时才出现；有本地快照时直接渲染榜单，不出现任何加载态。
-/// 这里刻意不做循环动画：静态骨架 + 一句说明足以表达“正在准备”，也不会制造焦虑。
-class _DiscoverSkeleton extends StatelessWidget {
-  const _DiscoverSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: colors.accent.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text('正在准备本季榜单', style: textTheme.titleSmall),
-          ],
-        ),
-        const SizedBox(height: 7),
-        Text(
-          '第一次启动需要多等一会儿，之后就快了；下次会直接显示上次的榜单。',
-          style: textTheme.labelSmall?.copyWith(
-            fontSize: 11.5,
-            color: colors.muted,
-          ),
-        ),
-        const SizedBox(height: 20),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final columns = width >= 1240
-                ? 7
-                : width >= 1060
-                ? 6
-                : width >= 880
-                ? 5
-                : width >= 700
-                ? 4
-                : width >= 520
-                ? 3
-                : 2;
-            const spacing = 20.0;
-            final itemWidth = (width - spacing * (columns - 1)) / columns;
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: EdgeInsets.zero,
-              itemCount: columns * 2,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                crossAxisSpacing: spacing,
-                mainAxisSpacing: 24,
-                mainAxisExtent: itemWidth * 1.5 + 106,
-              ),
-              itemBuilder: (context, index) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    AspectRatio(
-                      aspectRatio: 2 / 3,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.panel,
-                          borderRadius: NexusRadii.md,
-                          border: Border.all(color: colors.hairline),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _SkeletonBar(width: itemWidth * 0.72),
-                    const SizedBox(height: 8),
-                    _SkeletonBar(width: itemWidth * 0.45, height: 9),
-                  ],
-                );
-              },
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-/// 骨架里的一条占位文字。
-class _SkeletonBar extends StatelessWidget {
-  const _SkeletonBar({required this.width, this.height = 11});
-
-  final double width;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: colors.panel,
-        borderRadius: BorderRadius.circular(height / 2),
-        border: Border.all(color: colors.hairline),
-      ),
-    );
-  }
-}
-
-/// 自适应列数的番剧网格；列数按可用宽度决定，避免窄窗口挤成一条。
-class _AnimeGrid extends StatelessWidget {
-  const _AnimeGrid({
-    required this.items,
-    required this.isWatching,
-    required this.onOpen,
-    this.showYear = false,
-  });
-
-  final List<DiscoverAnime> items;
-  final bool Function(DiscoverAnime anime) isWatching;
-  final ValueChanged<DiscoverAnime> onOpen;
-
-  /// 往季卡片在元信息前加年份；当季全是同一年，加了只是噪音。
-  final bool showYear;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final columns = width >= 1240
-            ? 7
-            : width >= 1060
-            ? 6
-            : width >= 880
-            ? 5
-            : width >= 700
-            ? 4
-            : width >= 520
-            ? 3
-            : 2;
-        const spacing = 20.0;
-        final itemWidth = (width - spacing * (columns - 1)) / columns;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          itemCount: items.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: spacing,
-            mainAxisSpacing: 24,
-            mainAxisExtent: itemWidth * 1.5 + 106,
-          ),
-          itemBuilder: (context, index) {
-            final anime = items[index];
-            return DiscoverAnimeCard(
-              anime: anime,
-              watching: isWatching(anime),
-              showYear: showYear,
-              onTap: () => onOpen(anime),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-/// 自适应列数的影视网格，列数规则与番剧保持一致。
-class _DramaGrid extends StatelessWidget {
-  const _DramaGrid({required this.items, required this.onOpen});
-
-  final List<DiscoverDrama> items;
-  final ValueChanged<DiscoverDrama> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final columns = width >= 1240
-            ? 7
-            : width >= 1060
-            ? 6
-            : width >= 880
-            ? 5
-            : width >= 700
-            ? 4
-            : width >= 520
-            ? 3
-            : 2;
-        const spacing = 20.0;
-        final itemWidth = (width - spacing * (columns - 1)) / columns;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          itemCount: items.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: spacing,
-            mainAxisSpacing: 24,
-            // 标题两行 + 元信息一行 + 年份/地区与更新时间一行
-            mainAxisExtent: itemWidth * 1.5 + 106,
-          ),
-          itemBuilder: (context, index) {
-            final drama = items[index];
-            return DiscoverDramaCard(drama: drama, onTap: () => onOpen(drama));
-          },
-        );
-      },
-    );
-  }
-}
-
-class _Notice extends StatelessWidget {
-  const _Notice({required this.message, this.actionLabel, this.onAction});
-
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
-        color: colors.panel,
-        borderRadius: NexusRadii.md,
-        border: Border.all(color: colors.hairline),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.info_outline, size: 16, color: colors.muted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: textTheme.bodySmall?.copyWith(
-                fontSize: 12,
-                color: colors.ink,
-              ),
-            ),
-          ),
-          if (actionLabel != null && onAction != null) ...<Widget>[
-            const SizedBox(width: 12),
-            TextButton(
-              onPressed: onAction,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.accent,
-                minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(actionLabel!),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptyBlock extends StatelessWidget {
-  const _EmptyBlock({
-    required this.title,
-    required this.message,
-    required this.actionLabel,
-    required this.onAction,
-  });
-
-  final String title;
-  final String message;
-  final String actionLabel;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
-      decoration: BoxDecoration(
-        borderRadius: NexusRadii.lg,
-        border: Border.all(color: colors.hairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(title, style: textTheme.titleMedium?.copyWith(fontSize: 14)),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            style: textTheme.bodySmall?.copyWith(
-              fontSize: 12,
-              color: colors.muted,
-            ),
-          ),
-          const SizedBox(height: 14),
-          OutlinedButton(
-            onPressed: onAction,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: colors.accent,
-              side: BorderSide(color: colors.strong),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            ),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FullErrorState extends StatelessWidget {
-  const _FullErrorState({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(Icons.cloud_off_outlined, size: 26, color: colors.muted),
-            const SizedBox(height: 14),
-            Text(
-              '发现页没有加载出来',
-              style: textTheme.titleMedium?.copyWith(fontSize: 15),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: textTheme.bodySmall?.copyWith(
-                fontSize: 12,
-                color: colors.muted,
-              ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: onRetry,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: colors.accent,
-                side: BorderSide(color: colors.strong),
-              ),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

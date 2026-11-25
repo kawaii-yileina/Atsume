@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
 import '../../../design/tokens.dart';
+import '../../shared/nexus_cover.dart';
 import '../model/work_models.dart';
 
 /// 索引结果的一格。
@@ -38,6 +38,15 @@ class CatalogResultRow extends StatelessWidget {
       if (item.sourceScore.isNotEmpty) '评分 ${item.sourceScore}',
       if (item.sourceName.isNotEmpty) item.sourceName,
     ];
+    // 没有封面时用作品类型兜底，比一个通用图标更能说明这一格是什么。
+    final coverFallback = Container(
+      color: colors.panel,
+      alignment: Alignment.center,
+      child: Text(
+        item.type.label,
+        style: textTheme.labelSmall?.copyWith(color: colors.muted),
+      ),
+    );
 
     return InkWell(
       onTap: onTap,
@@ -58,7 +67,12 @@ class CatalogResultRow extends StatelessWidget {
                     border: Border.all(color: colors.hairline),
                     borderRadius: NexusRadii.md,
                   ),
-                  child: _Cover(item: item),
+                  child: NexusCover(
+                    url: item.coverUrl,
+                    placeholder: coverFallback,
+                    emptyWidget: coverFallback,
+                    errorWidget: coverFallback,
+                  ),
                 ),
               ),
             ),
@@ -126,37 +140,6 @@ class CatalogResultRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Cover extends StatelessWidget {
-  const _Cover({required this.item});
-
-  final WorkItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    final fallback = Container(
-      color: colors.panel,
-      alignment: Alignment.center,
-      child: Text(
-        item.type.label,
-        style: textTheme.labelSmall?.copyWith(color: colors.muted),
-      ),
-    );
-
-    if (item.coverUrl.isEmpty) {
-      return fallback;
-    }
-
-    return NexusImage(
-      item.coverUrl,
-      placeholder: fallback,
-      errorWidget: fallback,
     );
   }
 }

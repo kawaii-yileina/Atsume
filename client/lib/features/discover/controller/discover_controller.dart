@@ -7,31 +7,13 @@ import '../data/discover_repository.dart';
 import '../model/discover_filter.dart';
 import '../model/discover_models.dart';
 
+// 页面和测试一直从 controller 取这两个展示枚举；统一放在 model 后，
+// 由这里转发，避免每个调用方都改 import。
+export '../model/discover_models.dart'
+    show DiscoverContentType, DiscoverFeedSection;
+
 /// 发现页的加载状态。
 enum DiscoverPhase { loading, ready, failed }
-
-/// 番剧区的三个视图：今日放送、本季热门和往季番剧。
-///
-/// 三个内容量都很大，放在同一页会互相挤占；分成页签后各自都能占满首屏。
-enum DiscoverFeedSection {
-  today('今日放送'),
-  hot('本季热门'),
-  archive('往季番剧');
-
-  const DiscoverFeedSection(this.label);
-
-  final String label;
-}
-
-/// 发现页的一级内容类型。第一版只有番剧和影视，小说/漫画后续续在这一排。
-enum DiscoverContentType {
-  anime('番剧'),
-  drama('影视');
-
-  const DiscoverContentType(this.label);
-
-  final String label;
-}
 
 /// 开发期直达发现页某个内容类型（`--discover=drama`），用于截图和走查。
 final Provider<DiscoverContentType> discoverInitialContentTypeProvider =

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/tokens.dart';
+import '../shared/nexus_pager.dart';
 import '../shared/site_top_bar.dart';
 import 'controller/catalog_search_controller.dart';
 import 'data/catalog_repository.dart';
@@ -378,7 +379,7 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
             },
           ),
           const SizedBox(height: 14),
-          _Pager(
+          NexusPager(
             current: _controller.current,
             hasPrevious: _controller.hasPrevious,
             hasNext: _controller.hasNext,
@@ -394,53 +395,6 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
       );
     }
     return const SizedBox.shrink();
-  }
-}
-
-class _Pager extends StatelessWidget {
-  const _Pager({
-    required this.current,
-    required this.hasPrevious,
-    required this.hasNext,
-    required this.onPrevious,
-    required this.onNext,
-  });
-
-  final int current;
-  final bool hasPrevious;
-  final bool hasNext;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    Widget action(String label, bool enabled, VoidCallback onTap) {
-      return TextButton(
-        onPressed: enabled ? onTap : null,
-        style: TextButton.styleFrom(
-          foregroundColor: colors.ink,
-          disabledForegroundColor: colors.muted.withValues(alpha: 0.4),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: textTheme.bodySmall,
-        ),
-        child: Text(label),
-      );
-    }
-
-    return Row(
-      children: <Widget>[
-        action('← 上一页', hasPrevious, onPrevious),
-        const SizedBox(width: 6),
-        Text('第 $current 页', style: textTheme.labelSmall),
-        const SizedBox(width: 6),
-        action('下一页 →', hasNext, onNext),
-      ],
-    );
   }
 }
 

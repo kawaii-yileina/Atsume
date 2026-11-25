@@ -133,6 +133,29 @@ class DiscoverAnime {
   }
 }
 
+/// 番剧区的三个视图：今日放送、本季热门和往季番剧。
+///
+/// 三个内容量都很大，放在同一页会互相挤占；分成页签后各自都能占满首屏。
+enum DiscoverFeedSection {
+  today('今日放送'),
+  hot('本季热门'),
+  archive('往季番剧');
+
+  const DiscoverFeedSection(this.label);
+
+  final String label;
+}
+
+/// 发现页的一级内容类型。第一版只有番剧和影视，小说/漫画后续续在这一排。
+enum DiscoverContentType {
+  anime('番剧'),
+  drama('影视');
+
+  const DiscoverContentType(this.label);
+
+  final String label;
+}
+
 /// 影视最近更新的分类。
 enum DramaCategory {
   all('全部'),

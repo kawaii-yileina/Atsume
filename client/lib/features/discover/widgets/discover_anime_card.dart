@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
 import '../../../design/tokens.dart';
+import '../../shared/nexus_cover.dart';
 import '../model/discover_models.dart';
 
 /// 发现页的一张番剧卡片。
@@ -93,7 +93,12 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: <Widget>[
-                            _Cover(url: anime.coverUrl),
+                            NexusCover(
+                              url: anime.coverUrl,
+                              placeholder: ColoredBox(color: colors.panel),
+                              emptyWidget: const NexusCoverUnavailable(),
+                              errorWidget: const NexusCoverUnavailable(),
+                            ),
                             if (widget.watching)
                               Positioned(
                                 top: 8,
@@ -193,37 +198,5 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
       return;
     }
     setState(() => _hovered = value);
-  }
-}
-
-class _Cover extends StatelessWidget {
-  const _Cover({required this.url});
-
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    if (url.isEmpty) {
-      return _placeholder(colors);
-    }
-    return NexusImage(
-      url,
-      placeholder: ColoredBox(color: colors.panel),
-      errorWidget: _placeholder(colors),
-    );
-  }
-
-  Widget _placeholder(NexusColors colors) {
-    return ColoredBox(
-      color: colors.panel,
-      child: Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          size: 20,
-          color: colors.muted,
-        ),
-      ),
-    );
   }
 }

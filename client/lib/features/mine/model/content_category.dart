@@ -17,7 +17,10 @@ enum ContentCategory {
   ///
   /// 小说/漫画没有内置阅读器，入口先隐藏；历史数据仍可在「全部」里看到。
   static List<ContentCategory> get visible => values
-      .where((item) => item != ContentCategory.novel && item != ContentCategory.comic)
+      .where(
+        (item) =>
+            item != ContentCategory.novel && item != ContentCategory.comic,
+      )
       .toList(growable: false);
 
   /// 接口参数值；空字符串表示全部，不传该参数。

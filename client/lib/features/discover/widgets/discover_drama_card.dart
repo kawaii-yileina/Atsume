@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
 import '../../../design/tokens.dart';
+import '../../shared/nexus_cover.dart';
 import '../model/discover_models.dart';
 
 /// 发现页的一张影视卡片。
@@ -77,7 +77,12 @@ class _DiscoverDramaCardState extends State<DiscoverDramaCard> {
                           ),
                           borderRadius: NexusRadii.md,
                         ),
-                        child: _Cover(url: drama.coverUrl),
+                        child: NexusCover(
+                          url: drama.coverUrl,
+                          placeholder: ColoredBox(color: colors.panel),
+                          emptyWidget: const NexusCoverUnavailable(),
+                          errorWidget: const NexusCoverUnavailable(),
+                        ),
                       ),
                     ),
                   ),
@@ -150,37 +155,5 @@ class _DiscoverDramaCardState extends State<DiscoverDramaCard> {
       return;
     }
     setState(() => _hovered = value);
-  }
-}
-
-class _Cover extends StatelessWidget {
-  const _Cover({required this.url});
-
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
-    if (url.isEmpty) {
-      return _placeholder(colors);
-    }
-    return NexusImage(
-      url,
-      placeholder: ColoredBox(color: colors.panel),
-      errorWidget: _placeholder(colors),
-    );
-  }
-
-  Widget _placeholder(NexusColors colors) {
-    return ColoredBox(
-      color: colors.panel,
-      child: Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          size: 20,
-          color: colors.muted,
-        ),
-      ),
-    );
   }
 }
