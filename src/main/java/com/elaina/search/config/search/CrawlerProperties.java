@@ -78,8 +78,10 @@ public class CrawlerProperties {
 
         /**
          * 代理绕过列表，分号分隔，例如 agedm.io;*.agedm.io。
+         * 塔读、漫客栈是国内内容站，浏览器回退也必须直连。
          */
-        private String proxyBypassList = "agedm.io;*.agedm.io";
+        private String proxyBypassList = "agedm.io;*.agedm.io;tadu.com;*.tadu.com;"
+                + "mkzhan.com;*.mkzhan.com;mkzcdn.com;*.mkzcdn.com";
 
         /**
          * 持久化 profile 目录，为空时使用用户目录下的 .nexus/browser-profiles。

@@ -86,7 +86,7 @@ public interface DataSource<T> {
      *
      * @param context 当前用户上下文
      */
-    default List<SourceOption> listSources(SearchContext context) {
+    default List<SourceOption> listSources() {
         return List.of();
     }
 }

@@ -40,7 +40,7 @@ class WorkDataSourceTest {
             Files.writeString(tempDir.resolve("s" + i + ".js"), scripts[i], StandardCharsets.UTF_8);
         }
         ScriptRegistry registry = new ScriptRegistry(new GalleryScriptEngine(properties),
-                List.of(new FileScriptStore(properties)));
+                List.of(new FileScriptStore(properties)), null);
         registry.load();
         return registry;
     }
@@ -179,7 +179,7 @@ class WorkDataSourceTest {
                 """, "");
         WorkDataSource dataSource = dataSource(registry(alpha, beta));
 
-        IPage<WorkItem> page = dataSource.doSearch("x", 1, 10, SearchContext.anonymous(),
+        IPage<WorkItem> page = dataSource.doSearch("x", 1, 10, SearchContext.empty(),
                 List.of("beta"), null);
 
         assertEquals(1, page.getRecords().size());
@@ -199,7 +199,7 @@ class WorkDataSourceTest {
         SearchFilters filters = new SearchFilters();
         filters.setTagsInclude(List.of("tagx"));
 
-        IPage<WorkItem> page = dataSource.doSearch("x", 1, 10, SearchContext.anonymous(), null, filters);
+        IPage<WorkItem> page = dataSource.doSearch("x", 1, 10, SearchContext.empty(), null, filters);
 
         String title = page.getRecords().get(0).getTitle();
         assertTrue(title.contains("\"tagsInclude\":[\"tagx\"]"), title);

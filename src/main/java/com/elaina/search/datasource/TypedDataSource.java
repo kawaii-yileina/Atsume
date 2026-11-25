@@ -1,5 +1,4 @@
 package com.elaina.search.datasource;
-import com.elaina.search.model.enums.SearchTypeEnum;
 
 /**
  * 带类型标识的数据源细化接口（接口隔离原则）

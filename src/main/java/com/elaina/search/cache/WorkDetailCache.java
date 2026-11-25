@@ -12,21 +12,20 @@ import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.work.WorkDetailVO;
 import com.elaina.search.utils.text.JsonUtils;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 作品详情与来源聚合的 Redis 共享缓存。
+ * 作品详情与来源聚合的本地缓存。
+ * 桌面版只有一个进程，使用 Caffeine 替代原来的 Redis 共享缓存。
  *
  * @author elaina
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class WorkDetailCache {
 
     private static final String DETAIL_PREFIX = "nexus:search:work:detail:";
@@ -35,73 +34,85 @@ public class WorkDetailCache {
 
     private static final String SOURCE_GROUP_PREFIX = "nexus:search:work:source:";
 
-    private final StringRedisTemplate redisTemplate;
+    private final Cache<String, String> detailCache;
 
-    private final WorkProperties properties;
+    private final Cache<String, String> groupCache;
+
+    private final Cache<String, String> sourceGroupCache;
+
+    public WorkDetailCache(WorkProperties properties) {
+        this.detailCache = buildCache(properties.getDetailCacheTtlSeconds());
+        this.groupCache = buildCache(properties.getGroupCacheTtlSeconds());
+        this.sourceGroupCache = buildCache(properties.getSourceCacheTtlSeconds());
+    }
 
     public WorkDetailVO getDetail(String url, SearchContext context) {
         if (url == null || url.isBlank()) {
             return null;
         }
-        return read(DETAIL_PREFIX + key(url, scope(context)), WorkDetailVO.class);
+        return read(detailCache, DETAIL_PREFIX + key(url, scope(context)), WorkDetailVO.class);
     }
 
     public void putDetail(String url, SearchContext context, WorkDetailVO detail) {
         if (url == null || url.isBlank() || detail == null) {
             return;
         }
-        write(DETAIL_PREFIX + key(url, scope(context)), detail,
-                properties.getDetailCacheTtlSeconds());
+        write(detailCache, DETAIL_PREFIX + key(url, scope(context)), detail);
     }
 
     public void evictDetail(String url, SearchContext context) {
         if (url == null || url.isBlank()) {
             return;
         }
-        try {
-            redisTemplate.delete(DETAIL_PREFIX + key(url, scope(context)));
-        } catch (DataAccessException e) {
-            log.warn("evict work detail cache failed, reason={}", e.getClass().getSimpleName());
-        }
+        detailCache.invalidate(DETAIL_PREFIX + key(url, scope(context)));
     }
 
     public WorkItem getGroup(String type, String title, SearchContext context) {
-        return read(GROUP_PREFIX + groupKey(type, title, context), WorkItem.class);
+        return read(groupCache, GROUP_PREFIX + groupKey(type, title, context), WorkItem.class);
     }
 
     public void putGroup(String type, String title, SearchContext context, WorkItem item) {
         if (item != null) {
-            write(GROUP_PREFIX + groupKey(type, title, context), item,
-                    properties.getGroupCacheTtlSeconds());
+            write(groupCache, GROUP_PREFIX + groupKey(type, title, context), item);
         }
     }
 
     public WorkItem getSourceGroup(String type, String title, SearchContext context) {
-        return read(SOURCE_GROUP_PREFIX + groupKey(type, title, context), WorkItem.class);
+        return read(sourceGroupCache, SOURCE_GROUP_PREFIX + groupKey(type, title, context), WorkItem.class);
     }
 
     public void putSourceGroup(String type, String title, SearchContext context, WorkItem item) {
         if (item != null) {
-            write(SOURCE_GROUP_PREFIX + groupKey(type, title, context), item,
-                    properties.getSourceCacheTtlSeconds());
+            write(sourceGroupCache, SOURCE_GROUP_PREFIX + groupKey(type, title, context), item);
         }
     }
 
-    private <T> T read(String key, Class<T> type) {
+    private Cache<String, String> buildCache(long ttlSeconds) {
+        return Caffeine.newBuilder()
+                .maximumSize(2_000)
+                .expireAfterWrite(Duration.ofSeconds(Math.max(1, ttlSeconds)))
+                .build();
+    }
+
+    private <T> T read(Cache<String, String> cache, String key, Class<T> type) {
+        String json = cache.getIfPresent(key);
+        if (json == null) {
+            return null;
+        }
         try {
-            String json = redisTemplate.opsForValue().get(key);
-            return json == null ? null : JsonUtils.fromJson(json, type);
-        } catch (DataAccessException e) {
+            return JsonUtils.fromJson(json, type);
+        } catch (RuntimeException e) {
+            // 缓存内容损坏时直接丢弃，下一次请求会回源重建
+            cache.invalidate(key);
             log.warn("read work cache failed, reason={}", e.getClass().getSimpleName());
             return null;
         }
     }
 
-    private void write(String key, Object value, long ttlSeconds) {
+    private void write(Cache<String, String> cache, String key, Object value) {
         try {
-            redisTemplate.opsForValue().set(key, JsonUtils.toJson(value),
-                    Duration.ofSeconds(Math.max(1, ttlSeconds)));
-        } catch (DataAccessException e) {
+            cache.put(key, JsonUtils.toJson(value));
+        } catch (RuntimeException e) {
             log.warn("write work cache failed, reason={}", e.getClass().getSimpleName());
         }
     }
@@ -118,10 +129,8 @@ public class WorkDetailCache {
     }
 
     private String scope(SearchContext context) {
-        if (context == null || context.isAnonymous()) {
-            return "anon";
-        }
-        return "u:" + context.userId() + ':' + context.admin();
+        // 桌面版只有一份缓存，不再按用户区分。
+        return "local";
     }
 
     private String sha256(String value) {

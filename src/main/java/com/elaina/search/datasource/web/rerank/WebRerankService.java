@@ -13,7 +13,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import com.elaina.search.ai.proxy.AiPyClient;
+import com.elaina.search.ai.llm.LlmProvider;
+import com.elaina.search.ai.llm.LlmProviderRegistry;
+import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.search.RerankProperties;
 import com.elaina.search.datasource.web.WebResult;
@@ -24,19 +26,21 @@ import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.dto.search.WebRerankRequest;
 import com.elaina.search.model.vo.rerank.WebRerankItemVO;
 import com.elaina.search.model.vo.rerank.WebRerankVO;
-import com.elaina.search.utils.http.SsrfUtils;
+import com.elaina.search.utils.http.policy.UrlMessages;
+import com.elaina.search.utils.http.policy.UrlPolicy;
+import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.utils.text.HtmlTextExtractor;
 import com.elaina.search.utils.text.JsonUtils;
+import com.elaina.search.utils.text.PromptSafety;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 /**
- * 网页 AI 重排：收集多引擎候选，按 META/CONTENT 级别调用 Python reranker。
+ * 网页 AI 排序：收集候选、按需抓取正文，再交给本地 LLM 打分排序。
+ * 模型通过 reranker 角色解析，失败时明确报错，不做假排序。
  *
  * @author elaina
  */
@@ -49,9 +53,22 @@ public class WebRerankService {
 
     private static final String LEVEL_CONTENT = "CONTENT";
 
+    /**
+     * 正文抓取策略：任意公网 http/https 地址，禁止内网和保留地址。
+     */
+    private static final UrlPolicy CONTENT_POLICY =
+            UrlPolicy.builder(UrlMessages.of("页面地址")).build();
+
+    private static final String RERANK_SYSTEM = """
+            你是搜索结果排序器。请根据用户查询判断每个网页候选的展示价值。
+            只返回 JSON，格式为：
+            {"scores":[{"index":0,"relevance":0-100,"adRisk":0-100,"intentMatch":0-100,"pageQuality":0-100,"reason":"简短理由"}]}
+            不要省略任何候选；无法判断时也必须返回该候选并给出保守分值。
+            """;
+
     private final WebSearchDataSource webSearchDataSource;
 
-    private final AiPyClient aiPyClient;
+    private final LlmProviderRegistry llmProviderRegistry;
 
     private final RerankProperties properties;
 
@@ -59,16 +76,16 @@ public class WebRerankService {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
-    public WebRerankVO rerank(WebRerankRequest request, Long userId, boolean admin) {
-        ThrowUtils.throwIf(!properties.isEnabled(), ErrorCode.OPERATION_ERROR, "AI 重排未启用");
+    public WebRerankVO rerank(WebRerankRequest request) {
+        ThrowUtils.throwIf(!properties.isEnabled(), ErrorCode.OPERATION_ERROR, "AI 排序未启用");
         String searchText = request.getSearchText() == null ? "" : request.getSearchText().trim();
-        ThrowUtils.throwIf(searchText.isBlank(), ErrorCode.PARAMS_ERROR, "重排查询词不能为空");
+        ThrowUtils.throwIf(searchText.isBlank(), ErrorCode.PARAMS_ERROR, "排序查询词不能为空");
         String level = normalizeLevel(request.getLevel());
-        SearchContext context = userId == null ? SearchContext.anonymous() : SearchContext.of(userId, admin);
+        SearchContext context = SearchContext.empty();
         List<WebResult> candidates = webSearchDataSource.collectRerankCandidates(
                 searchText, Math.max(1, request.getCurrent()), context);
         if (candidates == null || candidates.isEmpty()) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "未获取到可重排的网页结果");
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "未获取到可排序的网页结果");
         }
 
         int contentFetched = 0;
@@ -104,37 +121,18 @@ public class WebRerankService {
             }
         }
 
-        List<Map<String, Object>> payloadCandidates = new ArrayList<>(candidates.size());
-        for (int i = 0; i < candidates.size(); i++) {
-            WebResult item = candidates.get(i);
-            Map<String, Object> payload = new java.util.LinkedHashMap<>();
-            payload.put("index", i);
-            payload.put("title", item.title());
-            payload.put("snippet", item.snippet());
-            payload.put("url", item.url());
-            payload.put("source", item.source());
-            if (LEVEL_CONTENT.equals(level)) {
-                payload.put("content", contents.get(i));
-            }
-            payloadCandidates.add(payload);
+        LlmProvider provider = llmProviderRegistry.get(LlmRole.RERANKER);
+        ThrowUtils.throwIf(provider == null || !provider.available(), ErrorCode.OPERATION_ERROR,
+                "AI 排序模型未配置，请先在“模型配置”里启用 reranker 角色");
+        String raw;
+        try {
+            raw = provider.complete(RERANK_SYSTEM, buildPrompt(searchText, level, candidates, contents));
+        } catch (RuntimeException e) {
+            log.warn("rerank model call failed, reason={}", e.getMessage());
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 排序失败，请稍后重试");
         }
-        Map<String, Object> body = new java.util.LinkedHashMap<>();
-        body.put("searchText", searchText);
-        body.put("level", level);
-        body.put("candidates", payloadCandidates);
 
-        ResponseEntity<String> response = aiPyClient.exchange(HttpMethod.POST, "/api/ai-py/rerank",
-                JsonUtils.toJson(body), userId, admin);
-        if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
-            log.warn("python rerank failed, status={}, body={}", response.getStatusCode(),
-                    response.getBody() == null ? "" : response.getBody());
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 重排服务不可用");
-        }
-        JsonNode data = JsonUtils.readTree(response.getBody()).path("data");
-        JsonNode scores = data.path("scores");
-        if (!scores.isArray() || scores.isEmpty()) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 重排未返回有效结果");
-        }
+        JsonNode scores = parseScores(raw);
         Map<Integer, JsonNode> byIndex = new HashMap<>();
         for (JsonNode score : scores) {
             int index = score.path("index").asInt(-1);
@@ -142,46 +140,91 @@ public class WebRerankService {
                 byIndex.putIfAbsent(index, score);
             }
         }
-        List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < candidates.size(); i++) {
-            order.add(i);
+        if (byIndex.isEmpty()) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 排序未返回有效结果");
         }
-        order.sort(Comparator
-                .comparingInt((Integer index) -> byIndex.getOrDefault(index,
-                        JsonUtils.readTree("{}")).path("score").asInt(0))
-                .reversed()
-                .thenComparingInt(index -> index));
-        int topN = Math.min(Math.max(1, properties.getTopN()), order.size());
+
+        List<ScoredCandidate> scored = new ArrayList<>();
+        for (Map.Entry<Integer, JsonNode> entry : byIndex.entrySet()) {
+            JsonNode score = entry.getValue();
+            int relevance = clamp(score.path("relevance").asInt(0));
+            int adRisk = clamp(score.path("adRisk").asInt(0));
+            int intent = clamp(score.path("intentMatch").asInt(0));
+            int quality = clamp(score.path("pageQuality").asInt(0));
+            int total = clamp((int) Math.round(relevance * 0.55 + intent * 0.25
+                    + quality * 0.2 - adRisk * 0.35));
+            scored.add(new ScoredCandidate(entry.getKey(), relevance, adRisk, intent, quality, total,
+                    score.path("reason").asText("")));
+        }
+        scored.sort(Comparator.comparingInt(ScoredCandidate::score).reversed()
+                .thenComparingInt(ScoredCandidate::index));
+
+        int topN = Math.min(Math.max(1, properties.getTopN()), scored.size());
         List<WebRerankItemVO> items = new ArrayList<>(topN);
-        for (Integer index : order.subList(0, topN)) {
-            WebResult item = candidates.get(index);
-            JsonNode score = byIndex.getOrDefault(index, JsonUtils.readTree("{}"));
-            int relevance = score.path("relevance").asInt(0);
-            int adRisk = score.path("adRisk").asInt(0);
-            int intent = score.path("intentMatch").asInt(0);
-            int quality = score.path("pageQuality").asInt(0);
-            int total = score.path("score").asInt(0);
+        for (ScoredCandidate candidate : scored.subList(0, topN)) {
+            WebResult item = candidates.get(candidate.index());
             items.add(new WebRerankItemVO(item.title(), item.snippet(), item.url(), item.source(),
-                    relevance, adRisk, intent, quality, total,
-                    score.path("reason").asText(""), riskLabel(relevance, adRisk, quality)));
+                    candidate.relevance(), candidate.adRisk(), candidate.intentMatch(),
+                    candidate.pageQuality(), candidate.score(), candidate.reason(),
+                    riskLabel(candidate.relevance(), candidate.adRisk(), candidate.pageQuality())));
         }
-        return new WebRerankVO(items, data.path("degraded").asBoolean(false),
-                candidates.size(), contentFetched, data.path("model").asText(""), List.of());
+        return new WebRerankVO(items, byIndex.size() < candidates.size(),
+                candidates.size(), contentFetched, provider.modelName(), List.of());
+    }
+
+    private String buildPrompt(String searchText, String level, List<WebResult> candidates,
+                               List<String> contents) {
+        StringBuilder builder = new StringBuilder();
+        builder.append("查询：").append(searchText).append('\n');
+        builder.append("级别：").append(level).append('\n');
+        builder.append("候选：\n");
+        for (int i = 0; i < candidates.size(); i++) {
+            WebResult item = candidates.get(i);
+            StringBuilder detail = new StringBuilder();
+            detail.append("标题：").append(item.title()).append('\n');
+            detail.append("摘要：").append(item.snippet()).append('\n');
+            detail.append("URL：").append(item.url());
+            String content = contents.get(i);
+            if (content != null && !content.isBlank()) {
+                detail.append("\n正文：").append(content);
+            }
+            builder.append('[').append(i).append("] 来源：").append(item.source()).append('\n');
+            builder.append(PromptSafety.wrapUntrusted("candidate_" + i, detail.toString())).append('\n');
+        }
+        return builder.toString();
+    }
+
+    /**
+     * 从模型输出中截取第一个完整 JSON 对象，容忍前后包裹的说明文字或代码块。
+     */
+    private JsonNode parseScores(String raw) {
+        if (raw == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 排序未返回内容");
+        }
+        int start = raw.indexOf('{');
+        int end = raw.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 排序返回格式不正确");
+        }
+        try {
+            JsonNode scores = JsonUtils.readTree(raw.substring(start, end + 1)).path("scores");
+            return scores.isArray() ? scores : JsonUtils.readTree("[]");
+        } catch (RuntimeException e) {
+            log.warn("rerank output parse failed, reason={}", e.getMessage());
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 排序返回格式不正确");
+        }
     }
 
     private String normalizeLevel(String level) {
         String value = level == null || level.isBlank() ? LEVEL_META : level.trim().toUpperCase();
         ThrowUtils.throwIf(!LEVEL_META.equals(value) && !LEVEL_CONTENT.equals(value),
-                ErrorCode.PARAMS_ERROR, "重排级别只能是 META 或 CONTENT");
+                ErrorCode.PARAMS_ERROR, "排序级别只能是 META 或 CONTENT");
         return value;
     }
 
     private String fetchContent(String url) {
         try {
-            URI uri = URI.create(url);
-            if (uri.getHost() == null || !SsrfUtils.isPublicAddress(uri.getHost())) {
-                return null;
-            }
+            URI uri = UrlSafety.require(url, CONTENT_POLICY);
             HttpRequest request = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofMillis(Math.max(1000, properties.getContentTimeoutMillis())))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
@@ -199,6 +242,10 @@ public class WebRerankService {
         }
     }
 
+    private int clamp(int value) {
+        return Math.max(0, Math.min(100, value));
+    }
+
     private String riskLabel(int relevance, int adRisk, int quality) {
         if (adRisk >= 60) {
             return "AD";
@@ -211,5 +258,11 @@ public class WebRerankService {
         }
         return "";
     }
-}
 
+    /**
+     * 单个候选的模型打分结果。
+     */
+    private record ScoredCandidate(int index, int relevance, int adRisk, int intentMatch,
+                                   int pageQuality, int score, String reason) {
+    }
+}

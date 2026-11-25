@@ -35,6 +35,13 @@ import okhttp3.Protocol;
  */
 public final class SafeHttpClientFactory {
 
+    /**
+     * 统一的浏览器 UA。脚本探测、视频代理等要模拟真实浏览器访问的入口都复用它，
+     * 避免探测被站点按非浏览器 UA 拒绝、播放却能用。
+     */
+    public static final String BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
     private static final Object SSL_LOCK = new Object();
 
     private static volatile SSLSocketFactory sslSocketFactory;
@@ -52,6 +59,18 @@ public final class SafeHttpClientFactory {
 
     public static OkHttpClient create(long timeoutMillis, String proxyHost, int proxyPort,
                                       Collection<String> proxyBypassHosts) {
+        return create(timeoutMillis, "system", proxyHost, proxyPort, proxyBypassHosts);
+    }
+
+    /**
+     * 按代理模式构造客户端。
+     *
+     * `direct` 强制直连，`manual` 使用指定 HTTP 代理，其余情况跟随系统代理。
+     * 直连列表对所有模式都生效，保证 agedm.io 这类“只能直连”的站点不被代理节点挡住。
+     */
+    public static OkHttpClient create(long timeoutMillis, String proxyMode,
+                                      String proxyHost, int proxyPort,
+                                      Collection<String> proxyBypassHosts) {
         long timeout = Math.max(50L, timeoutMillis);
         OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .dns(new PinnedDns())
@@ -62,12 +81,25 @@ public final class SafeHttpClientFactory {
                 .connectTimeout(Duration.ofMillis(timeout))
                 .readTimeout(Duration.ofMillis(timeout))
                 .writeTimeout(Duration.ofMillis(timeout))
-                .callTimeout(Duration.ofMillis(timeout));
-        if (StrUtil.isNotBlank(proxyHost) && proxyPort > 0) {
-            builder.proxySelector(new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts));
-        }
+                .callTimeout(Duration.ofMillis(timeout))
+                .proxySelector(selector(proxyMode, proxyHost, proxyPort, proxyBypassHosts));
         configureSsl(builder);
         return builder.build();
+    }
+
+    /**
+     * 统一的代理选择器；所有出网客户端都必须经过这里，避免某个入口写死直连或写死代理。
+     */
+    public static ProxySelector selector(String proxyMode, String proxyHost, int proxyPort,
+                                         Collection<String> proxyBypassHosts) {
+        String mode = proxyMode == null ? "system" : proxyMode.trim().toLowerCase(Locale.ROOT);
+        if ("direct".equals(mode)) {
+            return ProxySelector.of(null);
+        }
+        if ("manual".equals(mode) && StrUtil.isNotBlank(proxyHost) && proxyPort > 0) {
+            return new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts);
+        }
+        return new SystemProxySelector(proxyBypassHosts);
     }
 
     public static ProxySelector createProxySelector(String proxyHost, int proxyPort,
@@ -76,6 +108,14 @@ public final class SafeHttpClientFactory {
             return null;
         }
         return new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts);
+    }
+
+    /**
+     * 使用系统代理（Windows 的 WinINET 设置）并保留直连列表。
+     * 供 java.net.http.HttpClient 这类自带默认选择器的客户端使用。
+     */
+    public static ProxySelector systemProxySelector(Collection<String> proxyBypassHosts) {
+        return new SystemProxySelector(proxyBypassHosts);
     }
 
     public static SSLContext sslContext() {
@@ -215,7 +255,7 @@ public final class SafeHttpClientFactory {
         public List<Proxy> select(URI uri) {
             String host = uri == null || uri.getHost() == null
                     ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-            if (bypass(host)) {
+            if (hostBypassed(host, bypassHosts)) {
                 return List.of(Proxy.NO_PROXY);
             }
             return List.of(proxy);
@@ -225,17 +265,70 @@ public final class SafeHttpClientFactory {
         public void connectFailed(URI uri, SocketAddress address, IOException failure) {
             // 连接失败由调用方重试或降级处理
         }
+    }
 
-        private boolean bypass(String host) {
-            for (String pattern : bypassHosts) {
-                String normalized = pattern.startsWith("*.") ? pattern.substring(1) : pattern;
-                if (host.equals(normalized)
-                        || (pattern.startsWith("*.") && host.endsWith(normalized))
-                        || host.endsWith('.' + normalized)) {
-                    return true;
-                }
+    /**
+     * 把 JVM 的系统代理（Windows 的 WinINET 设置）包一层，保留直连列表。
+     * 没有配置系统代理时等价于直连。
+     */
+    private static final class SystemProxySelector extends ProxySelector {
+
+        private final List<String> bypassHosts;
+
+        private final ProxySelector delegate;
+
+        private SystemProxySelector(Collection<String> proxyBypassHosts) {
+            this.bypassHosts = normalizeHosts(proxyBypassHosts);
+            this.delegate = ProxySelector.getDefault();
+        }
+
+        @Override
+        public List<Proxy> select(URI uri) {
+            String host = uri == null || uri.getHost() == null
+                    ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            if (hostBypassed(host, bypassHosts) || delegate == null) {
+                return List.of(Proxy.NO_PROXY);
             }
+            try {
+                List<Proxy> proxies = delegate.select(uri);
+                return proxies == null || proxies.isEmpty() ? List.of(Proxy.NO_PROXY) : proxies;
+            } catch (RuntimeException ignored) {
+                return List.of(Proxy.NO_PROXY);
+            }
+        }
+
+        @Override
+        public void connectFailed(URI uri, SocketAddress address, IOException failure) {
+            if (delegate != null) {
+                delegate.connectFailed(uri, address, failure);
+            }
+        }
+    }
+
+    public static boolean hostBypassed(String host, Collection<String> patterns) {
+        if (host == null || host.isEmpty() || patterns == null) {
             return false;
         }
+        for (String pattern : patterns) {
+            if (StrUtil.isBlank(pattern)) {
+                continue;
+            }
+            String normalized = pattern.trim().toLowerCase(Locale.ROOT);
+            String suffix = normalized.startsWith("*.") ? normalized.substring(1) : normalized;
+            if (host.equals(suffix)
+                    || (normalized.startsWith("*.") && host.endsWith(suffix))
+                    || host.endsWith('.' + suffix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> normalizeHosts(Collection<String> hosts) {
+        return hosts == null ? List.of()
+                : hosts.stream()
+                        .filter(StrUtil::isNotBlank)
+                        .map(host -> host.trim().toLowerCase(Locale.ROOT))
+                        .toList();
     }
 }

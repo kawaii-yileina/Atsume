@@ -16,7 +16,6 @@ import com.elaina.search.model.entity.egress.EgressAllowlistEntity;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -49,23 +48,49 @@ public class EgressAllowlistService {
 
     private volatile Set<String> hostSet = Set.of();
 
-    @PostConstruct
+    private volatile boolean loaded = false;
+
+    private final Object loadLock = new Object();
+
+    /**
+     * 从数据库加载白名单；第一次判断出网或第一次修改前执行。
+     *
+     * 启动时不再自动加载：这一步会查一次数据库，只有脚本出网才用得到。
+     * 正常启动由后台预热完成。
+     */
     public void load() {
-        try {
-            EgressAllowlistEntity entity = allowlistMapper.selectById(CONFIG_ID);
-            if (entity == null || entity.getHosts() == null || entity.getHosts().isBlank()) {
-                replaceCache(scriptProperties.getAllowedHosts());
+        if (loaded) {
+            return;
+        }
+        synchronized (loadLock) {
+            if (loaded) {
                 return;
             }
-            replaceCache(objectMapper.readValue(entity.getHosts(), new TypeReference<List<String>>() {
-            }));
-        } catch (Exception e) {
-            log.warn("load egress allowlist failed, fallback to config: {}", e.getMessage());
-            replaceCache(scriptProperties.getAllowedHosts());
+            try {
+                EgressAllowlistEntity entity = allowlistMapper.selectById(CONFIG_ID);
+                if (entity == null || entity.getHosts() == null || entity.getHosts().isBlank()) {
+                    replaceCache(scriptProperties.getAllowedHosts());
+                } else {
+                    replaceCache(objectMapper.readValue(entity.getHosts(), new TypeReference<List<String>>() {
+                    }));
+                }
+            } catch (Exception e) {
+                log.warn("load egress allowlist failed, fallback to config: {}", e.getMessage());
+                replaceCache(scriptProperties.getAllowedHosts());
+            }
+            loaded = true;
         }
     }
 
+    /**
+     * 启动预热：后台读好白名单，第一次搜索不必再查库。
+     */
+    public void warmUp() {
+        load();
+    }
+
     public List<String> list() {
+        load();
         return hosts;
     }
 
@@ -73,11 +98,13 @@ public class EgressAllowlistService {
         if (host == null || host.isBlank()) {
             return false;
         }
+        load();
         return hostSet.contains(host.toLowerCase(Locale.ROOT));
     }
 
     @Transactional(rollbackFor = Exception.class)
     public List<String> update(List<String> input) {
+        load();
         ThrowUtils.throwIf(input == null, ErrorCode.PARAMS_ERROR, "白名单不能为空");
         LinkedHashSet<String> normalized = new LinkedHashSet<>();
         for (String raw : input) {

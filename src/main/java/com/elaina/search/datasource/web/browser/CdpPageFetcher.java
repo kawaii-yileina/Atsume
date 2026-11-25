@@ -49,7 +49,8 @@ public final class CdpPageFetcher {
     private CdpPageFetcher() {
     }
 
-    public static Document fetch(String chromePath, String url, String proxy, Path profile,
+    public static Document fetch(String chromePath, String url, String proxy, boolean direct,
+                                 Path profile,
                                  CrawlerProperties.Browser browser, long timeoutMillis) {
         Process process = null;
         WebSocket socket = null;
@@ -72,11 +73,15 @@ public final class CdpPageFetcher {
             command.add("--no-default-browser-check");
             command.add("--user-data-dir=" + profile);
             command.add("--lang=" + browser.getLanguage());
-            if (proxy != null && !proxy.isBlank()) {
-                command.add("--proxy-server=" + proxy);
-            }
-            if (browser.getProxyBypassList() != null && !browser.getProxyBypassList().isBlank()) {
-                command.add("--proxy-bypass-list=" + browser.getProxyBypassList());
+            if (direct) {
+                command.add("--no-proxy-server");
+            } else {
+                if (proxy != null && !proxy.isBlank()) {
+                    command.add("--proxy-server=" + proxy);
+                }
+                if (browser.getProxyBypassList() != null && !browser.getProxyBypassList().isBlank()) {
+                    command.add("--proxy-bypass-list=" + browser.getProxyBypassList());
+                }
             }
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.redirectError(ProcessBuilder.Redirect.DISCARD);

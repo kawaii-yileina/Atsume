@@ -16,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -29,12 +28,14 @@ import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.datasource.web.browser.BrowserProxyPool;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
-import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.captcha.CaptchaSessionVO;
 import com.elaina.search.script.engine.ScriptCookieStore;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptRegistry;
-import com.elaina.search.utils.http.SsrfUtils;
+import com.elaina.search.utils.http.policy.UrlMessages;
+import com.elaina.search.utils.http.policy.UrlPolicy;
+import com.elaina.search.utils.http.policy.UrlRejectedException;
+import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.utils.text.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -44,15 +45,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
- * 人工验证会话，复用无头 Chrome 和 CDP 截取验证码页面，验证成功后保存 Cookie。
+ * 人工验证会话：拉起本机可见的 Chrome/Edge，让用户直接在浏览器窗口里完成验证，
+ * 完成后由本服务通过 CDP 读取该站点的 Cookie 和 UA，写入脚本 Cookie 存储。
+ *
+ * 为什么用可见浏览器而不是无头截图：滑块、点选、Turnstile 等验证依赖真实渲染、
+ * 鼠标轨迹和 WebGL，截图回传很难通过；可见窗口由用户本人操作，成功率最高。
  *
  * @author elaina
  */
-@Service
 @Slf4j
+@Service
 public class CaptchaSessionService {
 
-    private static final long SESSION_TTL_MILLIS = 5 * 60_000L;
+    /**
+     * 用户过验证需要时间，给 10 分钟；超时自动关闭浏览器并释放占用。
+     */
+    private static final long SESSION_TTL_MILLIS = 10 * 60_000L;
 
     private static final Map<String, Set<String>> ENGINE_HOSTS = Map.of(
             "google", Set.of("www.google.com", "google.com", "www.google.com.hk", "consent.google.com"),
@@ -84,26 +92,27 @@ public class CaptchaSessionService {
         this.scriptRegistry = scriptRegistry;
     }
 
-    public CaptchaSessionVO start(String source, String url, Long userId) {
-        ThrowUtils.throwIf(userId == null, ErrorCode.NOT_LOGIN_ERROR, "登录后可使用人工验证");
+    /**
+     * 打开可见浏览器窗口并导航到验证页面。
+     */
+    public CaptchaSessionVO start(String source, String url) {
         ThrowUtils.throwIf(!browserPageFetcher.available(), ErrorCode.OPERATION_ERROR,
                 "浏览器验证未启用，请先安装 Chrome 或 Edge");
         String safeSource = source == null || source.isBlank() ? "script" : source.trim();
-        validateSource(safeSource, userId);
-        validateSourceHost(safeSource, url, userId);
+        String canonicalSource = resolveSource(safeSource);
+        String host = validateSourceHost(canonicalSource, url);
         validateUrl(url);
         cleanupExpired();
         ThrowUtils.throwIf(!browserPageFetcher.tryAcquireBrowserSlot(), ErrorCode.OPERATION_ERROR,
-                "服务器内存不足或浏览器并发已满，请稍后重试");
+                "浏览器并发已满，请稍后重试");
         String id = UUID.randomUUID().toString();
-        Session session = new Session(id, safeSource, url, userId,
+        Session session = new Session(id, canonicalSource, url, host,
                 Instant.now().plusMillis(SESSION_TTL_MILLIS), browserPageFetcher);
         try {
             session.start(browserPageFetcher, proxyPool);
             session.holdBrowserSlot = true;
             sessions.put(id, session);
-            return new CaptchaSessionVO(id, session.source, url, session.screenshot(), "PENDING",
-                    "验证页面已加载，请完成验证");
+            return session.view("PENDING", "已打开浏览器窗口，请在窗口中完成验证，然后点击“我已完成验证”");
         } catch (RuntimeException e) {
             if (session.holdBrowserSlot) {
                 session.close();
@@ -111,79 +120,76 @@ public class CaptchaSessionService {
                 browserPageFetcher.releaseBrowserSlot();
             }
             log.error("start captcha session failed, source={}, reason={}", source, e.getMessage(), e);
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "验证码会话创建失败");
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "浏览器窗口启动失败");
         }
     }
 
-    public CaptchaSessionVO click(String id, double xRatio, double yRatio, Long userId) {
-        Session session = requireSession(id, userId);
+    /**
+     * 用户确认已经完成验证：读取 Cookie 并保存，随后关闭浏览器。
+     */
+    public CaptchaSessionVO complete(String id) {
+        Session session = requireSession(id);
+        if (!session.alive()) {
+            removeAndClose(session);
+            return new CaptchaSessionVO(id, session.source, session.url,
+                    "EXPIRED", "浏览器窗口已关闭，请重新开始验证");
+        }
+        String cookies;
         try {
-            session.click(xRatio, yRatio);
-            return session.view("已点击验证页面，请继续完成验证");
-        } catch (Exception e) {
-            log.warn("click captcha failed, id={}, reason={}", id, e.getMessage());
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "验证页面点击失败");
+            cookies = session.cookies();
+        } catch (RuntimeException e) {
+            log.warn("read captcha cookies failed, id={}, reason={}", id, e.getMessage());
+            return session.view("PENDING", "读取站点 Cookie 失败，请确认浏览器仍打开后重试");
         }
-    }
-
-    public CaptchaSessionVO type(String id, String text, Long userId) {
-        Session session = requireSession(id, userId);
-        try {
-            session.type(text == null ? "" : text);
-            return session.view("已输入验证内容，请继续完成验证");
-        } catch (Exception e) {
-            log.warn("type captcha failed, id={}, reason={}", id, e.getMessage());
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "验证页面输入失败");
+        if (cookies.isBlank()) {
+            return session.view("PENDING", "还没有读取到该站点的 Cookie，请确认验证已通过后再点击一次");
         }
+        String userAgent = session.userAgent();
+        cookieStore.save(session.source, cookies, userAgent);
+        removeAndClose(session);
+        log.info("captcha verified, source={}, cookieCount={}",
+                session.source, cookies.split(";").length);
+        return new CaptchaSessionVO(id, session.source, session.url,
+                "VERIFIED", "验证通过，Cookie 已保存，可以重新搜索");
     }
 
-    public CaptchaSessionVO submit(String id, String code, Long userId) {
-        Session session = requireSession(id, userId);
-        try {
-            session.submit(code == null ? "" : code.trim());
-            boolean gone = session.waitChallengeGone(8_000);
-            String screenshot = session.screenshot();
-            if (!gone) {
-                return new CaptchaSessionVO(id, session.source, session.url, screenshot,
-                        "PENDING", "验证码尚未通过，请重新输入");
-            }
-            String cookies = session.cookies();
-            String userAgent = session.userAgent();
-            if (cookies == null || cookies.isBlank()) {
-                log.warn("captcha passed but no cookie captured, source={}, userId={}",
-                        session.source, session.userId);
-                return new CaptchaSessionVO(id, session.source, session.url, screenshot,
-                        "PENDING", "验证已通过，但未获取会话 Cookie，请重试");
-            }
-            cookieStore.save(session.source, session.userId, cookies, userAgent);
-            log.info("captcha verified, source={}, userId={}", session.source, session.userId);
-            return new CaptchaSessionVO(id, session.source, session.url, screenshot,
-                    "VERIFIED", "验证通过，正在重新搜索");
-        } catch (Exception e) {
-            log.warn("submit captcha failed, id={}, reason={}", id, e.getMessage());
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "验证码提交失败");
+    /**
+     * 轮询状态：浏览器被用户手动关闭时返回 EXPIRED，前端据此提示重新开始。
+     */
+    public CaptchaSessionVO status(String id) {
+        cleanupExpired();
+        Session session = sessions.get(id);
+        if (session == null) {
+            // 会话被超时清理时返回 EXPIRED 而不是报错，避免前端轮询反复弹出错误提示。
+            return new CaptchaSessionVO(id, "", "", "EXPIRED", "验证会话已过期，请重新开始验证");
         }
+        if (!session.alive()) {
+            removeAndClose(session);
+            return new CaptchaSessionVO(id, session.source, session.url,
+                    "EXPIRED", "浏览器窗口已关闭，请重新开始验证");
+        }
+        String title = session.pageTitle();
+        String message = title.isBlank()
+                ? "浏览器窗口已打开，请完成验证后点击“我已完成验证”"
+                : "当前页面：" + title + "，完成验证后点击“我已完成验证”";
+        return session.view("PENDING", message);
     }
 
-    public CaptchaSessionVO status(String id, Long userId) {
-        Session session = requireSession(id, userId);
-        return new CaptchaSessionVO(id, session.source, session.url, session.screenshot(),
-                "PENDING", "等待验证");
+    public void cancel(String id) {
+        Session session = requireSession(id);
+        removeAndClose(session);
     }
 
-    public void cancel(String id, Long userId) {
-        Session session = requireSession(id, userId);
-        sessions.remove(id);
+    private void removeAndClose(Session session) {
+        sessions.remove(session.id);
         session.close();
     }
 
-    private Session requireSession(String id, Long userId) {
+    private Session requireSession(String id) {
         cleanupExpired();
         Session session = sessions.get(id);
         ThrowUtils.throwIf(session == null || session.expiresAt.isBefore(Instant.now()),
                 ErrorCode.PARAMS_ERROR, "验证会话不存在或已过期");
-        ThrowUtils.throwIf(!Objects.equals(session.userId, userId), ErrorCode.NO_AUTH_ERROR,
-                "无权访问该验证会话");
         return session;
     }
 
@@ -198,21 +204,30 @@ public class CaptchaSessionService {
         });
     }
 
-    private void validateSource(String source, Long userId) {
-        if (scriptRegistry == null) {
-            return;
+    /**
+     * 把脚本名或展示名统一成脚本名。
+     *
+     * 搜索结果的来源字段是展示名（如“AGE动漫”），验证弹窗可能直接把它传进来；
+     * Cookie 必须按脚本名保存，否则后续脚本 HTTP 读不到刚完成的验证。
+     */
+    private String resolveSource(String source) {
+        if (scriptRegistry == null || ENGINE_HOSTS.containsKey(source)) {
+            return source;
         }
-        boolean engineSource = ENGINE_HOSTS.containsKey(source);
-        boolean scriptSource = scriptRegistry.getAccessibleDefinitions(SearchContext.of(userId))
-                .stream().anyMatch(definition -> source.equals(definition.meta().getName()));
-        ThrowUtils.throwIf(!engineSource && !scriptSource, ErrorCode.PARAMS_ERROR,
-                "验证来源不受支持");
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
+            String name = definition.meta().getName();
+            String displayName = definition.meta().getDisplayName();
+            if (source.equals(name) || (displayName != null && source.equals(displayName))) {
+                return name;
+            }
+        }
+        throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证来源不受支持");
     }
 
-    private void validateSourceHost(String source, String url, Long userId) {
-        if (scriptRegistry == null) {
-            return;
-        }
+    /**
+     * 校验验证地址确实属于该来源，返回规范化后的主机名供 Cookie 过滤使用。
+     */
+    private String validateSourceHost(String source, String url) {
         String host;
         try {
             host = URI.create(url).getHost();
@@ -223,37 +238,39 @@ public class CaptchaSessionService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证地址不合法");
         }
         String normalizedHost = host.toLowerCase(Locale.ROOT);
+        if (scriptRegistry == null) {
+            return normalizedHost;
+        }
         Set<String> engineHosts = ENGINE_HOSTS.get(source);
         if (engineHosts != null) {
             ThrowUtils.throwIf(engineHosts.stream().noneMatch(item -> item.equalsIgnoreCase(normalizedHost)),
                     ErrorCode.PARAMS_ERROR, "验证地址与来源不匹配");
-            return;
+            return normalizedHost;
         }
-        for (ScriptDefinition definition : scriptRegistry.getAccessibleDefinitions(SearchContext.of(userId))) {
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             if (!source.equals(definition.meta().getName())) {
                 continue;
             }
             List<String> allowedHosts = definition.meta().getAllowedHosts();
-            ThrowUtils.throwIf(allowedHosts == null || allowedHosts.stream()
-                            .noneMatch(item -> item != null && item.equalsIgnoreCase(normalizedHost)),
+            ThrowUtils.throwIf(allowedHosts == null
+                            || !com.elaina.search.utils.http.NetUtils.hostAllowed(
+                                    normalizedHost, allowedHosts),
                     ErrorCode.PARAMS_ERROR, "验证地址与脚本来源不匹配");
-            return;
+            return normalizedHost;
         }
         throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证来源不受支持");
     }
 
     private void validateUrl(String url) {
-        URI uri;
+        UrlPolicy policy = UrlPolicy.builder(UrlMessages.of("验证地址")
+                        .withScheme("验证地址不安全")
+                        .withMissingHost("验证地址不安全")
+                        .withPrivateAddress("验证地址不安全"))
+                .build();
         try {
-            uri = URI.create(url);
-        } catch (RuntimeException e) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证地址非法");
-        }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        String host = uri.getHost();
-        if (!("http".equals(scheme) || "https".equals(scheme)) || host == null
-                || !SsrfUtils.isPublicAddress(host)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证地址不安全");
+            UrlSafety.require(url, policy);
+        } catch (UrlRejectedException e) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, e.getMessage());
         }
     }
 
@@ -280,7 +297,10 @@ public class CaptchaSessionService {
 
         private final String url;
 
-        private final Long userId;
+        /**
+         * 目标站点主机，用于过滤掉浏览器里其他站点的 Cookie。
+         */
+        private final String host;
 
         private final Instant expiresAt;
 
@@ -298,37 +318,36 @@ public class CaptchaSessionService {
 
         private boolean holdBrowserSlot;
 
-        private Session(String id, String source, String url, Long userId, Instant expiresAt,
-                        BrowserPageFetcher browserPageFetcher) {
+        private Session(String id, String source, String url, String host,
+                        Instant expiresAt, BrowserPageFetcher browserPageFetcher) {
             this.id = id;
             this.source = source;
             this.url = url;
-            this.userId = userId;
+            this.host = host;
             this.expiresAt = expiresAt;
             this.browserPageFetcher = browserPageFetcher;
         }
 
+        /**
+         * 启动可见浏览器。不能加 headless 和 disable-gpu：验证组件依赖真实渲染和 GPU 能力。
+         */
         private void start(BrowserPageFetcher browser, BrowserProxyPool proxyPool) {
             Path profile = browser.profileRoot().resolve("captcha")
-                    .resolve(userId == null ? "anon" : String.valueOf(userId))
                     .resolve(safeName(source));
             try {
                 Files.createDirectories(profile);
                 int port = freePort();
                 List<String> command = new ArrayList<>();
                 command.add(browser.chromePath());
-                if (browser.browserOptions().getHeadlessFlag() != null
-                        && !browser.browserOptions().getHeadlessFlag().isBlank()) {
-                    command.add(browser.browserOptions().getHeadlessFlag());
-                }
                 command.add("--remote-debugging-port=" + port);
                 command.add("--remote-allow-origins=*");
-                command.add("--disable-gpu");
                 command.add("--no-sandbox");
                 command.add("--disable-dev-shm-usage");
                 command.add("--disable-blink-features=AutomationControlled");
                 command.add("--no-first-run");
                 command.add("--no-default-browser-check");
+                command.add("--hide-crash-restore-bubble");
+                command.add("--disable-session-crashed-bubble");
                 command.add("--window-size=1280,1000");
                 command.add("--lang=" + browser.browserOptions().getLanguage());
                 command.add("--user-data-dir=" + profile);
@@ -354,14 +373,16 @@ public class CaptchaSessionService {
                 send("Page.enable", Map.of());
                 send("Runtime.enable", Map.of());
                 send("Network.enable", Map.of());
-                send("Emulation.setDeviceMetricsOverride", Map.of(
-                        "width", 1280, "height", 1000, "deviceScaleFactor", 1, "mobile", false));
                 send("Page.navigate", Map.of("url", url));
                 waitReady();
             } catch (Exception e) {
                 close();
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "浏览器验证会话启动失败");
             }
+        }
+
+        private boolean alive() {
+            return process != null && process.isAlive() && webSocket != null;
         }
 
         private int freePort() throws IOException {
@@ -419,113 +440,36 @@ public class CaptchaSessionService {
             }
         }
 
-        private void submit(String code) {
-            String codeJson = JsonUtils.toJson(code);
-            String expression = """
-                    (function(){
-                      function q(x){try{return document.evaluate(x,document,null,
-                        XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;}catch(e){return null;}}
-                      var input=q('//input[contains(@name,"captcha") or contains(@id,"captcha") or contains(@placeholder,"验证码")]')
-                        || q('//input[@type="text"]');
-                      if(input){
-                        input.focus();
-                        var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-                        setter.call(input,%s);
-                        input.dispatchEvent(new Event('input',{bubbles:true}));
-                        input.dispatchEvent(new Event('change',{bubbles:true}));
-                      }
-                      var btn=q('//button[contains(.,"验证") or contains(.,"提交") or contains(.,"确认")]')
-                        || q('//input[@type="submit"]') || q('//button');
-                      if(btn){btn.click();}
-                      return !!input && !!btn;
-                    })()
-                    """.formatted(codeJson);
-            evaluate(expression);
-        }
-
-        private boolean waitChallengeGone(long timeoutMillis) throws Exception {
-            long deadline = System.currentTimeMillis() + timeoutMillis;
-            while (System.currentTimeMillis() < deadline) {
-                Object present = evaluate("""
-                        (function(){
-                          var t=(document.body&&document.body.innerText||'').toLowerCase();
-                          return /验证码|captcha|verify|安全验证/.test(t)
-                            || !!document.querySelector('img[src*="captcha"],input[name*="captcha"]');
-                        })()
-                        """);
-                if (!Boolean.TRUE.equals(present)) {
-                    return true;
-                }
-                Thread.sleep(400);
-            }
-            return false;
-        }
-
-        private void click(double xRatio, double yRatio) {
-            Object widthValue = evaluate("window.innerWidth");
-            Object heightValue = evaluate("window.innerHeight");
-            double width = widthValue instanceof Number number ? number.doubleValue() : 1280;
-            double height = heightValue instanceof Number number ? number.doubleValue() : 1800;
-            int x = (int) Math.round(Math.max(0, Math.min(1, xRatio)) * width);
-            int y = (int) Math.round(Math.max(0, Math.min(1, yRatio)) * height);
-            send("Input.dispatchMouseEvent", Map.of("type", "mouseMoved", "x", x, "y", y));
-            send("Input.dispatchMouseEvent", Map.of("type", "mousePressed", "x", x, "y", y,
-                    "button", "left", "clickCount", 1));
-            send("Input.dispatchMouseEvent", Map.of("type", "mouseReleased", "x", x, "y", y,
-                    "button", "left", "clickCount", 1));
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
-
-        private void type(String text) {
-            evaluate("""
-                    (function(){
-                      var el=document.activeElement;
-                      if(el && (el.tagName==='INPUT' || el.tagName==='TEXTAREA')){
-                        el.focus();
-                      }
-                      return document.activeElement && document.activeElement.tagName;
-                    })()
-                    """);
-            send("Input.insertText", Map.of("text", text));
-        }
-
-        private CaptchaSessionVO view(String message) {
-            return new CaptchaSessionVO(id, source, url, screenshot(), "PENDING", message);
-        }
-
-        private String screenshot() {
-            Map<String, Object> result = send("Page.captureScreenshot",
-                    Map.of("format", "png", "captureBeyondViewport", false));
-            Object data = result.get("data");
-            return data == null ? "" : "data:image/png;base64," + data;
-        }
-
+        /**
+         * 浏览器里所有 Cookie 中只保留与目标主机关联的部分，避免把无关站点会话写进脚本存储。
+         */
         private String cookies() {
-            Map<String, Object> result = send("Network.getCookies", Map.of("urls", List.of(url)));
-            Object value = result.get("cookies");
-            if (!(value instanceof List<?> list)) {
-                return "";
-            }
-            StringBuilder cookies = new StringBuilder();
-            for (Object item : list) {
-                if (!(item instanceof Map<?, ?> cookie)) {
-                    continue;
-                }
-                if (!cookies.isEmpty()) {
-                    cookies.append("; ");
-                }
-                cookies.append(cookie.get("name")).append('=').append(cookie.get("value"));
-            }
-            return cookies.toString();
+            Map<String, Object> result = send("Network.getCookies", Map.of());
+            JsonNode node = JsonUtils.readTree(JsonUtils.toJson(result.get("cookies")));
+            return CaptchaCookieCollector.toCookieHeader(node, host);
         }
 
         private String userAgent() {
             Object value = evaluate("navigator.userAgent");
             return value == null ? "" : String.valueOf(value);
+        }
+
+        /**
+         * 页面标题只用于状态提示，给较短的超时，避免浏览器卡住时阻塞状态轮询。
+         */
+        private String pageTitle() {
+            try {
+                Object value = send("Runtime.evaluate", Map.of(
+                                "expression", "document.title", "returnByValue", true), 3)
+                        .get("result");
+                if (value instanceof Map<?, ?> map && map.get("value") != null) {
+                    String title = String.valueOf(map.get("value")).trim();
+                    return title.length() > 80 ? title.substring(0, 80) : title;
+                }
+            } catch (RuntimeException e) {
+                log.debug("read captcha page title failed, reason={}", e.getMessage());
+            }
+            return "";
         }
 
         private Object evaluate(String expression) {
@@ -539,6 +483,10 @@ public class CaptchaSessionService {
         }
 
         private Map<String, Object> send(String method, Map<String, Object> params) {
+            return send(method, params, 20);
+        }
+
+        private Map<String, Object> send(String method, Map<String, Object> params, long timeoutSeconds) {
             long id = commandIds.incrementAndGet();
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("id", id);
@@ -548,7 +496,7 @@ public class CaptchaSessionService {
             pending.put(id, future);
             try {
                 webSocket.sendText(JsonUtils.toJson(payload), true).get(10, TimeUnit.SECONDS);
-                return future.get(20, TimeUnit.SECONDS);
+                return future.get(timeoutSeconds, TimeUnit.SECONDS);
             } catch (Exception e) {
                 pending.remove(id);
                 throw new IllegalStateException("CDP command failed: " + method, e);
@@ -619,6 +567,10 @@ public class CaptchaSessionService {
                 holdBrowserSlot = false;
                 browserPageFetcher.releaseBrowserSlot();
             }
+        }
+
+        private CaptchaSessionVO view(String status, String message) {
+            return new CaptchaSessionVO(id, source, url, status, message);
         }
 
         private String safeName(String value) {

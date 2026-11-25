@@ -67,7 +67,7 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
         long pageSize = query.pageSize();
         SearchContext context = query.context();
         List<String> sources = query.sources();
-        List<ScriptDefinition> definitions = scriptRegistry.getAccessibleDefinitions(context).stream()
+        List<ScriptDefinition> definitions = scriptRegistry.getDefinitions().stream()
                 .filter(definition -> definition.meta().getSearchType().equals(type))
                 .filter(definition -> sources == null || sources.isEmpty()
                         || sources.contains(definition.meta().getName()))
@@ -142,8 +142,8 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
     }
 
     @Override
-    public List<SourceOption> listSources(SearchContext context) {
-        return scriptRegistry.getAccessibleDefinitions(context).stream()
+    public List<SourceOption> listSources() {
+        return scriptRegistry.getDefinitions().stream()
                 .filter(definition -> definition.meta().getSearchType().equals(type))
                 .map(definition -> new SourceOption(definition.meta().getName(),
                         displayNameOf(definition)))

@@ -1,5 +1,4 @@
 package com.elaina.search.service.gallery;
-import com.elaina.search.model.entity.user.User;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;

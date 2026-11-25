@@ -2,25 +2,23 @@ package com.elaina.search.controller.work;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import com.elaina.search.annotation.RateLimit;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.model.context.SearchContext;
-import com.elaina.search.model.enums.UserRoleEnum;
-import com.elaina.search.model.vo.user.LoginUserVO;
-import com.elaina.search.model.vo.work.WorkDetailVO;
-import com.elaina.search.model.vo.work.WorkSourceStreamVO;
+import com.elaina.search.model.vo.animeVO.AnimeCharacterVO;
+import com.elaina.search.model.vo.animeVO.AnimeCommentPageVO;
 import com.elaina.search.model.vo.animeVO.AnimeMetaVO;
 import com.elaina.search.model.vo.animeVO.DanmakuResultVO;
-import com.elaina.search.service.user.UserService;
+import com.elaina.search.model.vo.work.WorkDetailVO;
+import com.elaina.search.model.vo.work.WorkSourceStreamVO;
 import com.elaina.search.service.work.AnimeMetadataService;
 import com.elaina.search.service.work.DanmakuService;
 import com.elaina.search.service.work.WorkDetailService;
 
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -47,30 +45,42 @@ public class WorkController {
 
     private final AnimeMetadataService animeMetadataService;
 
-    private final UserService userService;
-
-    @RateLimit(action = "work-detail")
     @GetMapping("/detail")
     public BaseResponse<WorkDetailVO> getWorkDetail(@RequestParam("url") String url,
                                                     @RequestParam(value = "title", required = false) String title,
-                                                    @RequestParam(value = "type", required = false) String type,
-                                                    HttpServletRequest request) {
+                                                    @RequestParam(value = "type", required = false) String type) {
         return ResultUtils.success(workDetailService.getWorkDetail(
-                url, title, type, searchContext(request)));
+                url, title, type, SearchContext.empty()));
     }
 
-    @RateLimit(action = "anime-meta", perSecond = 0.5)
     @GetMapping("/anime/meta")
-    public BaseResponse<AnimeMetaVO> animeMeta(@RequestParam("title") String title,
-                                               HttpServletRequest request) {
+    public BaseResponse<AnimeMetaVO> animeMeta(@RequestParam("title") String title) {
         return ResultUtils.success(animeMetadataService.getByTitle(title));
     }
 
-    @RateLimit(action = "work-source-probe", perSecond = 0.5)
+    /**
+     * 吐槽分页。详情页切到「吐槽」后按 20 条一页滚动加载，不在详情接口里带全量评论。
+     */
+    @GetMapping("/anime/comments")
+    public BaseResponse<AnimeCommentPageVO> animeComments(
+            @RequestParam("subjectId") long subjectId,
+            @RequestParam(value = "offset", defaultValue = "0") int offset,
+            @RequestParam(value = "limit", defaultValue = "20") int limit) {
+        return ResultUtils.success(animeMetadataService.getComments(subjectId, offset, limit));
+    }
+
+    /**
+     * 作品角色表。角色数量少，一次返回；前端在「角色」页签展示。
+     */
+    @GetMapping("/anime/characters")
+    public BaseResponse<List<AnimeCharacterVO>> animeCharacters(
+            @RequestParam("subjectId") long subjectId) {
+        return ResultUtils.success(animeMetadataService.getCharacters(subjectId));
+    }
+
     @GetMapping(value = "/sources/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamSources(@RequestParam("title") String title,
-                                    @RequestParam("type") String type,
-                                    HttpServletRequest request) {
+                                    @RequestParam("type") String type) {
         SseEmitter emitter = new SseEmitter(120_000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         emitter.onCompletion(() -> closed.set(true));
@@ -79,7 +89,7 @@ public class WorkController {
             emitter.complete();
         });
         emitter.onError(error -> closed.set(true));
-        SearchContext context = searchContext(request);
+        SearchContext context = SearchContext.empty();
         CompletableFuture.runAsync(() -> {
             try {
                 workDetailService.streamSources(title, type, context,
@@ -97,13 +107,11 @@ public class WorkController {
         return emitter;
     }
 
-    @RateLimit(action = "work-danmaku", perSecond = 0.5)
     @GetMapping("/danmaku")
     public BaseResponse<DanmakuResultVO> danmaku(
             @RequestParam("title") String title,
             @RequestParam("episode") int episode,
-            @RequestParam(value = "bangumiId", required = false) Long bangumiId,
-            HttpServletRequest request) {
+            @RequestParam(value = "bangumiId", required = false) Long bangumiId) {
         return ResultUtils.success(danmakuService.get(title, episode, bangumiId));
     }
 
@@ -117,14 +125,5 @@ public class WorkController {
             closed.set(true);
             throw new UncheckedIOException(e);
         }
-    }
-
-    private SearchContext searchContext(HttpServletRequest request) {
-        LoginUserVO loginUser = userService.getLoginUser(request);
-        if (loginUser == null) {
-            return SearchContext.anonymous();
-        }
-        boolean admin = UserRoleEnum.ADMIN.getValue().equals(loginUser.getUserRole());
-        return SearchContext.of(loginUser.getId(), admin);
     }
 }

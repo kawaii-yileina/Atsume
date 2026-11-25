@@ -30,6 +30,13 @@ public class WorkSource implements Serializable {
 
     private String detailUrl;
 
+    /**
+     * 该来源搜索到的作品名。
+     *
+     * 不同站点的译名可能和 Bangumi 不一致，选源时展示它让用户做二次确认。
+     */
+    private String title;
+
     private String latestUnit;
 
     private Long totalUnits;

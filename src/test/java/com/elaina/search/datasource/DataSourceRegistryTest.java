@@ -31,7 +31,7 @@ class DataSourceRegistryTest {
     @BeforeEach
     void setUp() {
         postSource = new StubDataSource("post");
-        userSource = new StubDataSource("user");
+        userSource = new StubDataSource("web");
         registry = new DataSourceRegistry(List.of(postSource, userSource));
         // 手动触发 @PostConstruct 语义
         registry.doInit();
@@ -42,7 +42,7 @@ class DataSourceRegistryTest {
     void should_get_data_source_by_registered_type() {
         assertNotNull(registry.getDataSourceByType("post"));
         assertEquals("post", registry.getDataSourceByType("post").getType());
-        assertEquals("user", registry.getDataSourceByType("user").getType());
+        assertEquals("web", registry.getDataSourceByType("web").getType());
     }
 
     @Test
@@ -74,7 +74,7 @@ class DataSourceRegistryTest {
     @DisplayName("isRegistered 双重校验：枚举与注册表同时存在才合法")
     void should_validate_type_with_enum() {
         // user 在枚举与注册表中均存在
-        assertEquals(true, registry.isRegistered("user"));
+        assertEquals(true, registry.isRegistered("web"));
         // stub 类型不在 SearchTypeEnum 中，即使注册表存在也不合法
         assertEquals(false, registry.isRegistered("video"));
     }

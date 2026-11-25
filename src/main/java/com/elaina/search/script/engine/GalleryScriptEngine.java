@@ -156,7 +156,29 @@ public class GalleryScriptEngine {
                 if (typeof globalThis.fetch !== 'function') {
                     globalThis.fetch = function (url, init) {
                         init = init || {};
-                        var raw = http.get(url, init.headers || null);
+                        var method = String(init.method || 'GET').toUpperCase();
+                        var headers = init.headers || null;
+                        var raw;
+                        if (method === 'POST') {
+                            var body = init.body == null ? '' : String(init.body);
+                            var isJson = false;
+                            if (headers) {
+                                for (var key in headers) {
+                                    if (String(key).toLowerCase() === 'content-type'
+                                            && String(headers[key]).toLowerCase().indexOf('json') >= 0) {
+                                        isJson = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            raw = isJson ? http.postJson(url, body, headers)
+                                    : http.post(url, body, headers);
+                        } else if (method === 'GET') {
+                            raw = http.get(url, headers);
+                        } else {
+                            return Promise.reject(new TypeError(
+                                    'fetch 只支持 GET/POST，收到: ' + method));
+                        }
                         var parsed = JSON.parse(raw);
                         return Promise.resolve({
                             ok: parsed.status >= 200 && parsed.status < 300,
@@ -171,11 +193,14 @@ public class GalleryScriptEngine {
             """;
 
     /**
-     * 共享 Engine：JS 优化编译结果跨 Context 复用，显著降低重复执行成本
+     * 共享 Engine：JS 优化编译结果跨 Context 复用，显著降低重复执行成本。
+     *
+     * 构建 Engine 要加载 Truffle 相关类，实测约 130ms；第一次访问 "js" bindings
+     * 还会触发 JS 语言初始化，约 250ms。这两笔都是一次性成本，如果放在启动路径上
+     * 会拖慢后端就绪，放在第一次搜索上会让用户多等半秒，所以改成懒初始化，
+     * 由 {@link #warmUp()} 在后台提前付掉。
      */
-    private final Engine sharedEngine = Engine.newBuilder()
-            .option("engine.WarnInterpreterOnly", "false")
-            .build();
+    private volatile Engine sharedEngine;
 
     /**
      * 沙箱执行专用线程池（与业务线程隔离；单线程内串行执行可安全 interrupt）
@@ -197,7 +222,9 @@ public class GalleryScriptEngine {
      * 共享 HTTP 客户端：HttpClient 每次构建都会启动 selector 线程且 Java 17 不可关闭，
      * 必须全局复用；per-execution 的请求计数/限速仍在 {@link ScriptHttpClient} 实例内维护
      */
-    private final HttpClient httpClient;
+    private final HttpClient injectedHttpClient;
+
+    private volatile HttpClient httpClient;
 
     private final BrowserPageFetcher browserPageFetcher;
 
@@ -222,30 +249,110 @@ public class GalleryScriptEngine {
                                ScriptCookieStore cookieStore,
                                EgressAllowlistService egressAllowlist,
                                ScriptCredentialService credentialService) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist, credentialService, null);
+    }
+
+    /**
+     * 包内可见的测试构造器：允许注入 HttpClient，避免测试真的出网。
+     * 生产环境走上面的构造器，由这里统一构建带代理和 TLS 配置的客户端。
+     */
+    GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                        ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
+                        ScriptCredentialService credentialService, HttpClient httpClient) {
         this.properties = properties;
         this.browserPageFetcher = browserPageFetcher;
         this.cookieStore = cookieStore;
         this.egressAllowlist = egressAllowlist;
         this.credentialService = credentialService;
         this.egressGuard = new ScriptEgressGuard(properties);
+        // 真正构建 HttpClient 会加载 TLS/代理相关类并启动 selector 线程；
+        // 启动阶段不搜索就先不建，交给后台预热或第一次脚本执行。
+        this.injectedHttpClient = httpClient;
+    }
+
+    /**
+     * 启动预热：在后台把一次性成本先付掉，第一次搜索不用再等。
+     *
+     * 1) 共享 HttpClient 会加载 TLS/代理相关类并启动 selector 线程；
+     * 2) 构建共享 Engine；
+     * 3) 用同一个 Engine 建一个一次性沙箱上下文并执行沙箱前缀，触发 JS 语言初始化和
+     *    前缀编译。之后每次真正执行脚本只需要 0～2ms 建上下文。
+     * 预热上下文用完立即关闭，不保留任何脚本状态。
+     */
+    public void warmUp() {
+        long startedAt = System.nanoTime();
+        httpClient();
+        long clientReadyAt = System.nanoTime();
+        try (Context context = Context.newBuilder("js").engine(engine()).build()){
+            context.getBindings("js");
+            context.eval("js", "1+1");
+        }
+        try (Context ignored = newSandboxContext(null, SearchContext.empty())) {
+            // 构造过程本身就是要预热的开销，不需要再执行脚本
+        }
+        log.info("脚本引擎预热完成：HTTP 客户端 {}ms，引擎与 JS 运行时 {}ms",
+                (clientReadyAt - startedAt) / 1_000_000,
+                (System.nanoTime() - clientReadyAt) / 1_000_000);
+    }
+
+    /**
+     * 共享引擎懒初始化。
+     *
+     * 后台预热和搜索请求可能同时到达，用双重检查锁保证只构建一个实例；
+     * polyglot Engine 构建完成后可被多线程共享。
+     */
+    private Engine engine() {
+        Engine current = sharedEngine;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            current = sharedEngine;
+            if (current == null) {
+                current = Engine.newBuilder()
+                        .option("engine.WarnInterpreterOnly", "false")
+                        .build();
+                sharedEngine = current;
+            }
+            return current;
+        }
+    }
+
+    /**
+     * 共享客户端延迟创建；测试构造器注入的实例直接复用。
+     */
+    private HttpClient httpClient() {
+        HttpClient current = httpClient;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            current = httpClient;
+            if (current == null) {
+                current = injectedHttpClient != null
+                        ? injectedHttpClient : buildHttpClient(properties);
+                httpClient = current;
+            }
+            return current;
+        }
+    }
+
+    private static HttpClient buildHttpClient(ScriptProperties properties) {
         HttpClient.Builder builder = HttpClient.newBuilder()
                 // 重定向必须回白名单复核，因此一律不自动跟随
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
-        // 可选出站代理：被墙源（danbooru/pixiv/telegraph）经由代理访问
-        ProxySelector selector = SafeHttpClientFactory.createProxySelector(
-                properties.getProxyHost(), properties.getProxyPort(),
-                properties.getProxyBypassHosts());
-        if (selector != null) {
-            builder.proxy(selector);
-            log.info("script http outbound proxy enabled: {}:{}, bypass={}",
-                    properties.getProxyHost(), properties.getProxyPort(),
-                    properties.getProxyBypassHosts());
-        }
+        // 出站代理：跟随系统 / 直连 / 手动，三种模式统一由 SafeHttpClientFactory 决定。
+        builder.proxy(SafeHttpClientFactory.selector(
+                properties.getProxyMode(), properties.getProxyHost(),
+                properties.getProxyPort(), properties.getProxyBypassHosts()));
+        log.info("script http outbound proxy mode={}, host={}:{}, bypass={}",
+                properties.getProxyMode(), properties.getProxyHost(),
+                properties.getProxyPort(), properties.getProxyBypassHosts());
         if (SafeHttpClientFactory.sslContext() != null) {
             builder.sslContext(SafeHttpClientFactory.sslContext());
         }
-        this.httpClient = builder.build();
+        return builder.build();
     }
 
     /**
@@ -257,12 +364,6 @@ public class GalleryScriptEngine {
      * @param opts       可选参数（如用户提供的登录凭据；可为 null）
      * @return 脚本返回对象转成的 Map（约定含 items 数组）
      */
-    public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
-                                            Map<String, Object> opts) {
-        return invokeSearch(definition, keyword, page, opts, SearchContext.anonymous());
-    }
-
-    @SuppressWarnings("unchecked")
     public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
                                             Map<String, Object> opts, SearchContext searchContext) {
         Object result = runInSandbox(definition, searchContext, context -> {
@@ -355,7 +456,7 @@ public class GalleryScriptEngine {
      * 统一超时中断 / 资源超限 / 异常分类包装
      */
     private Object runInSandbox(ScriptDefinition definition, SandboxTask task) {
-        return runInSandbox(definition, SearchContext.anonymous(), task);
+        return runInSandbox(definition, SearchContext.empty(), task);
     }
 
     private Object runInSandbox(ScriptDefinition definition, SearchContext searchContext,
@@ -431,6 +532,18 @@ public class GalleryScriptEngine {
      */
     public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
                                             long page, Map<String, Object> opts) {
+        return invokeSearch(buildDefinition(scriptName, content), keyword, page, opts,
+                SearchContext.empty());
+    }
+
+    /**
+     * 直接执行脚本原文的 detail(url)，用于脚本工坊试跑详情/播放解析。
+     */
+    public Map<String, Object> invokeDetail(String scriptName, String content, String url) {
+        return invokeDetail(buildDefinition(scriptName, content), url, SearchContext.empty());
+    }
+
+    private ScriptDefinition buildDefinition(String scriptName, String content) {
         Source source;
         try {
             source = Source.newBuilder("js", content, scriptName + ".js")
@@ -445,8 +558,7 @@ public class GalleryScriptEngine {
             meta = new ScriptMeta();
         }
         meta.setName(scriptName);
-        return invokeSearch(new ScriptDefinition(meta, source, "test:" + scriptName, content),
-                keyword, page, opts);
+        return new ScriptDefinition(meta, source, "test:" + scriptName, content);
     }
 
     /**
@@ -455,7 +567,7 @@ public class GalleryScriptEngine {
      */
     private Context newSandboxContext(ScriptDefinition definition, SearchContext searchContext) {
         Context.Builder builder = Context.newBuilder("js")
-                .engine(sharedEngine)
+                .engine(engine())
                 // 仅允许访问显式 @HostAccess.Export 的主机方法
                 .allowHostAccess(HostAccess.EXPLICIT)
                 // 禁止加载任何 Java 类（java/Packages 全部不可用）
@@ -478,13 +590,24 @@ public class GalleryScriptEngine {
                 ? "script" : definition.meta().getName();
         CaptchaChallengeCollector challengeCollector = searchContext == null
                 ? null : searchContext.challenges();
-        Long userId = searchContext == null ? null : searchContext.userId();
-        // 用户凭据注入：按脚本声明的 allowedHosts 逐个查凭据（如 pixiv Cookie），
+        // 本机凭据注入：按脚本声明的 allowedHosts 逐个查凭据（如 pixiv Cookie），
         // 命中的凭据作为该脚本本次执行的 Cookie 注入 http.get（图片代理同源同凭据）
-        String credentialCookie = resolveCredentialCookie(definition, userId);
-        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard, httpClient,
+        String credentialCookie = resolveCredentialCookie(definition);
+        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard, httpClient(),
                 scriptAllowedHosts, browserPageFetcher, sourceName, challengeCollector,
-                cookieStore, userId, egressAllowlist, credentialCookie));
+                cookieStore, egressAllowlist, credentialCookie,
+                definition == null || definition.meta() == null ? List.of()
+                        : definition.meta().getChallengeIgnoreSelectors(),
+                definition == null || definition.meta() == null ? List.of()
+                        : definition.meta().getChallengeIgnoreText()));
+        // 浏览器渲染按需使用，地址同样受 allowedHosts 与 SSRF 校验约束；
+        // 只在静态 HTML 拿不到视频地址时调用，避免每次搜索都启动 Chrome。
+        bindings.putMember("browser", new ScriptBrowser(browserPageFetcher, scriptAllowedHosts,
+                definition == null || definition.meta() == null ? List.of()
+                        : definition.meta().getChallengeIgnoreSelectors(),
+                definition == null || definition.meta() == null ? List.of()
+                        : definition.meta().getChallengeIgnoreText(),
+                challengeCollector, sourceName));
         bindings.putMember("console", new ScriptConsole());
         // 沙箱 polyfill：URL 构造器 + fetch（AI 生成脚本按浏览器习惯编写）
         context.eval("js", SANDBOX_PRELUDE_JS);
@@ -494,8 +617,8 @@ public class GalleryScriptEngine {
     /**
      * 按脚本 allowedHosts 顺序查当前用户的已存凭据（AES 加密存储，按需解密）
      */
-    private String resolveCredentialCookie(ScriptDefinition definition, Long userId) {
-        if (credentialService == null || userId == null
+    private String resolveCredentialCookie(ScriptDefinition definition) {
+        if (credentialService == null
                 || definition == null || definition.meta() == null) {
             return "";
         }
@@ -508,13 +631,13 @@ public class GalleryScriptEngine {
                 continue;
             }
             try {
-                String credential = credentialService.getCredential(userId, host.trim());
+                String credential = credentialService.getCredential(host.trim());
                 if (credential != null && !credential.isBlank()) {
                     return credential;
                 }
             } catch (RuntimeException e) {
-                log.warn("读取用户凭据失败, userId={}, host={}, reason={}",
-                        userId, host, e.getMessage());
+                log.warn("读取本机凭据失败, host={}, reason={}",
+                        host, e.getMessage());
             }
         }
         return "";
@@ -523,6 +646,12 @@ public class GalleryScriptEngine {
     @PreDestroy
     public void shutdown() {
         sandboxExecutor.shutdownNow();
-        sharedEngine.close();
+        // 与懒初始化共用同一把锁：避免关闭时后台预热正好在构建引擎
+        synchronized (this) {
+            if (sharedEngine != null) {
+                sharedEngine.close();
+                sharedEngine = null;
+            }
+        }
     }
 }

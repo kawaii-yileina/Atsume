@@ -1,5 +1,4 @@
 package com.elaina.search.quality.health;
-import com.elaina.search.model.entity.user.User;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,7 +18,10 @@ import java.util.concurrent.TimeoutException;
 
 import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.config.search.QualityProperties;
-import com.elaina.search.utils.http.SsrfUtils;
+import com.elaina.search.utils.http.policy.UrlMessages;
+import com.elaina.search.utils.http.policy.UrlPolicy;
+import com.elaina.search.utils.http.policy.UrlRejectedException;
+import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.utils.text.UrlNormalizer;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -47,6 +49,12 @@ public class DeadLinkChecker {
      * 参与探测的 URL 长度上限：超长地址直接视为无效，不进入 DNS 与 HTTP 调用
      */
     private static final int MAX_URL_LENGTH = 2048;
+
+    /**
+     * 死链探测策略：只允许 http/https 公网地址；端口限制在调用处单独判断。
+     */
+    private static final UrlPolicy DEAD_LINK_POLICY =
+            UrlPolicy.builder(UrlMessages.of("链接地址")).build();
 
     private final QualityProperties properties;
 
@@ -158,20 +166,16 @@ public class DeadLinkChecker {
         } catch (IllegalArgumentException e) {
             return false;
         }
-        String scheme = uri.getScheme();
-        // 防御纵深：只探测明确的 http/https，其他协议一律跳过
-        if (scheme == null || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+        // 协议和 SSRF 交给统一的 URL 安全组件
+        try {
+            UrlSafety.require(uri, DEAD_LINK_POLICY);
+        } catch (UrlRejectedException e) {
+            log.debug("skip dead-link check, unsafe url, reason={}", e.reason());
             return false;
         }
-        String host = uri.getHost();
         int port = uri.getPort();
         // 只探测标准端口，避免沦为端口扫描工具
-        if (host == null || (port != -1 && port != 80 && port != 443)) {
-            return false;
-        }
-        // SSRF：解析后的地址必须全部为公网
-        if (!SsrfUtils.isPublicAddress(host)) {
-            log.debug("skip dead-link check, non-public host");
+        if (port != -1 && port != 80 && port != 443) {
             return false;
         }
         try {

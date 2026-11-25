@@ -2,7 +2,6 @@ package com.elaina.search.controller.content;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.elaina.search.annotation.RateLimit;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
@@ -16,7 +15,6 @@ import com.elaina.search.model.enums.SearchTypeEnum;
 
 import java.util.List;
 
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,12 +42,10 @@ public class PictureController {
     /**
      * 图片分页搜索（爬虫类接口，限流 1 QPS/IP）
      */
-    @RateLimit(action = "picture-search")
     @GetMapping("/search/page")
     public BaseResponse<IPage<Picture>> searchPictures(@RequestParam("searchText") String searchText,
                                                        @RequestParam(defaultValue = "1") long current,
-                                                       @RequestParam(defaultValue = "10") long pageSize,
-                                                       HttpServletRequest request) {
+                                                       @RequestParam(defaultValue = "10") long pageSize) {
         ThrowUtils.throwIf(searchText == null || searchText.isBlank() || searchText.length() > 100,
                 ErrorCode.PARAMS_ERROR, "搜索词不合法");
         TypedDataSource<Picture> dataSource =

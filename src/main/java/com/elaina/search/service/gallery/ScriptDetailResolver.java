@@ -40,7 +40,7 @@ public class ScriptDetailResolver implements GalleryDetailResolver {
     @SuppressWarnings("unchecked")
     public GalleryDetailVO resolve(URI uri, SearchContext context) {
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-        for (ScriptDefinition definition : scriptRegistry.getAccessibleDefinitions(context)) {
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             if (!definition.declaresDetail()) {
                 continue;
             }

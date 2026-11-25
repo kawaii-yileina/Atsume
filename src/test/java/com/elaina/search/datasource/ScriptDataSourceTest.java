@@ -37,7 +37,7 @@ class ScriptDataSourceTest {
         ScriptProperties properties = new ScriptProperties();
         properties.setExternalDir(tempDir.toString());
         ScriptRegistry newRegistry = new ScriptRegistry(new GalleryScriptEngine(properties),
-                List.of(new FileScriptStore(properties)));
+                List.of(new FileScriptStore(properties)), null);
 
         Files.writeString(tempDir.resolve("s1.js"), """
                 /* nexus-script
@@ -154,7 +154,7 @@ class ScriptDataSourceTest {
         ScriptProperties properties = new ScriptProperties();
         properties.setExternalDir(tempDir.toString());
         ScriptRegistry registry = new ScriptRegistry(new GalleryScriptEngine(properties),
-                List.of(new FileScriptStore(properties)));
+                List.of(new FileScriptStore(properties)), null);
         Files.writeString(tempDir.resolve("alpha.js"), """
                 /* nexus-script
                 {"name":"alpha","searchType":"album","displayName":"甲","requiresAuth":false}

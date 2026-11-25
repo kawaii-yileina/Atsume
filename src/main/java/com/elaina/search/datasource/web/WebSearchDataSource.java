@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
+import com.elaina.search.model.captcha.CaptchaChallengeCollector;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.script.engine.ScriptCookieStore;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -165,14 +166,9 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
     }
 
     private WebEngineRequest engineRequest(WebEngineStrategy strategy, SearchContext context) {
-        Long userId = context == null ? null : context.userId();
-        if (userId == null) {
-            return new WebEngineRequest(null, "", "",
-                    context == null ? null : context.challenges());
-        }
+        CaptchaChallengeCollector challenges = context == null ? null : context.challenges();
         String engine = strategy.engine();
-        return new WebEngineRequest(userId, cookieStore.cookieHeader(engine, userId),
-                cookieStore.userAgent(engine, userId),
-                context == null ? null : context.challenges());
+        return new WebEngineRequest(cookieStore.cookieHeader(engine),
+                cookieStore.userAgent(engine), challenges);
     }
 }

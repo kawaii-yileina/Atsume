@@ -27,14 +27,14 @@ public record SearchQuery(String searchText, long pageNum, long pageSize,
      * 上下文若为空，很难定位是哪一层丢的，构造时就补上可以保证后续始终非空。
      */
     public SearchQuery {
-        context = context == null ? SearchContext.anonymous() : context;
+        context = context == null ? SearchContext.empty() : context;
     }
 
     /**
      * 只带关键词与分页的常用构造。
      */
     public static SearchQuery of(String searchText, long pageNum, long pageSize) {
-        return new SearchQuery(searchText, pageNum, pageSize, SearchContext.anonymous(), null, null);
+        return new SearchQuery(searchText, pageNum, pageSize, SearchContext.empty(), null, null);
     }
 
     /**

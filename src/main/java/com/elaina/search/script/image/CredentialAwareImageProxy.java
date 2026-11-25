@@ -1,5 +1,4 @@
 package com.elaina.search.script.image;
-import com.elaina.search.model.entity.user.User;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -21,11 +20,13 @@ import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
-import com.elaina.search.script.model.ScriptDefinition;
-import com.elaina.search.script.model.ScriptRegistry;
-import com.elaina.search.service.egress.EgressAllowlistService;
+import com.elaina.search.service.egress.EgressHostPolicy;
 import com.elaina.search.service.script.ScriptCredentialService;
-import com.elaina.search.utils.http.SsrfUtils;
+import com.elaina.search.utils.http.SafeHttpClientFactory;
+import com.elaina.search.utils.http.policy.UrlMessages;
+import com.elaina.search.utils.http.policy.UrlPolicy;
+import com.elaina.search.utils.http.policy.UrlRejectedException;
+import com.elaina.search.utils.http.policy.UrlSafety;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -52,26 +53,24 @@ public class CredentialAwareImageProxy implements ImageProxy {
 
     private final ScriptCredentialService credentialService;
 
-    private final ScriptRegistry scriptRegistry;
-
-    private final EgressAllowlistService egressAllowlist;
+    private final EgressHostPolicy egressHostPolicy;
 
     private final HttpClient httpClient;
 
     public CredentialAwareImageProxy(ScriptProperties properties,
                                      ScriptCredentialService credentialService,
-                                     ScriptRegistry scriptRegistry,
-                                     EgressAllowlistService egressAllowlist) {
+                                     EgressHostPolicy egressHostPolicy) {
         this.properties = properties;
         this.credentialService = credentialService;
-        this.scriptRegistry = scriptRegistry;
-        this.egressAllowlist = egressAllowlist;
+        this.egressHostPolicy = egressHostPolicy;
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
-        if (StrUtil.isNotBlank(properties.getProxyHost()) && properties.getProxyPort() > 0) {
-            builder.proxy(ProxySelector.of(
-                    new InetSocketAddress(properties.getProxyHost(), properties.getProxyPort())));
+        builder.proxy(SafeHttpClientFactory.selector(
+                properties.getProxyMode(), properties.getProxyHost(),
+                properties.getProxyPort(), properties.getProxyBypassHosts()));
+        if (SafeHttpClientFactory.sslContext() != null) {
+            builder.sslContext(SafeHttpClientFactory.sslContext());
         }
         this.httpClient = builder.build();
     }
@@ -146,38 +145,30 @@ public class CredentialAwareImageProxy implements ImageProxy {
     }
 
     @Override
-    public ImageProxyResult fetch(String sourceUrl, Long viewerUserId) {
-        return fetch(sourceUrl, viewerUserId, null);
+    public ImageProxyResult fetch(String sourceUrl) {
+        return fetch(sourceUrl, null);
     }
 
     @Override
-    public ImageProxyResult fetch(String sourceUrl, Long viewerUserId, String requestedCredentialHost) {
+    public ImageProxyResult fetch(String sourceUrl, String requestedCredentialHost) {
         ThrowUtils.throwIf(!properties.isImageProxyEnabled(), ErrorCode.OPERATION_ERROR, "图片代理未启用");
         ThrowUtils.throwIf(StrUtil.isBlank(sourceUrl), ErrorCode.PARAMS_ERROR, "图片地址不能为空");
 
         URI uri;
         try {
-            uri = URI.create(sourceUrl);
-        } catch (RuntimeException e) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "图片地址非法");
+            uri = UrlSafety.require(sourceUrl, imagePolicy());
+        } catch (UrlRejectedException e) {
+            throw new BusinessException(e.forbidden()
+                    ? ErrorCode.FORBIDDEN_ERROR : ErrorCode.PARAMS_ERROR, e.getMessage());
         }
-        String scheme = uri.getScheme();
-        ThrowUtils.throwIf(scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")),
-                ErrorCode.PARAMS_ERROR, "仅支持 http/https 图片地址");
-        String host = uri.getHost();
-        ThrowUtils.throwIf(host == null, ErrorCode.PARAMS_ERROR, "图片地址缺少主机");
-        // 出网范围：全局白名单、管理员实时白名单，或任一已装脚本声明的站点。
-        ThrowUtils.throwIf(!hostAllowed(host), ErrorCode.FORBIDDEN_ERROR, "图片主机不在白名单");
-        // SSRF 防护二：解析后地址必须为公网
-        ThrowUtils.throwIf(!SsrfUtils.isPublicAddress(host), ErrorCode.FORBIDDEN_ERROR, "图片主机地址非法");
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
 
         String credentialHost = StrUtil.isBlank(requestedCredentialHost)
                 ? properties.getCredentialImageHosts().getOrDefault(host, host)
                 : requestedCredentialHost.trim().toLowerCase(Locale.ROOT);
         ThrowUtils.throwIf(!hostAllowed(credentialHost),
                 ErrorCode.FORBIDDEN_ERROR, "图片 Referer 主机不在白名单");
-        String credential = viewerUserId == null ? null
-                : credentialService.getCredential(viewerUserId, credentialHost);
+        String credential = credentialService.getCredential(credentialHost);
 
         try {
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(uri)
@@ -211,33 +202,19 @@ public class CredentialAwareImageProxy implements ImageProxy {
     }
 
     private boolean hostAllowed(String host) {
-        if (host == null || host.isBlank()) {
-            return false;
-        }
-        String normalized = host.toLowerCase(Locale.ROOT);
-        if (properties.getAllowedHosts().stream()
-                .anyMatch(item -> normalized.equalsIgnoreCase(item))) {
-            return true;
-        }
-        if (egressAllowlist != null && egressAllowlist.isAllowed(normalized)) {
-            return true;
-        }
-        if (scriptRegistry == null) {
-            return false;
-        }
-        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
-            if (definition.meta() == null) {
-                continue;
-            }
-            List<String> hosts = definition.meta().getAllowedHosts();
-            if (hosts != null && hosts.stream().anyMatch(item -> normalized.equalsIgnoreCase(item))) {
-                return true;
-            }
-            if (parseImageProxyHosts(definition.meta().getImageProxyHosts()).containsKey(normalized)) {
-                return true;
-            }
-        }
-        return false;
+        return egressHostPolicy.isAllowed(host);
+    }
+
+    /**
+     * 图片出网策略：和视频代理共用同一份主机白名单，避免两处规则漂移。
+     */
+    private UrlPolicy imagePolicy() {
+        return UrlPolicy.builder(UrlMessages.of("图片地址")
+                        .withScheme("仅支持 http/https 图片地址")
+                        .withHostNotAllowed("图片主机不在白名单")
+                        .withPrivateAddress("图片主机地址非法"))
+                .hostRule(egressHostPolicy::isAllowed)
+                .build();
     }
 
     private Map<String, String> parseImageProxyHosts(List<String> entries) {

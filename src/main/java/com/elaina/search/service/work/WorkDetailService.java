@@ -1,5 +1,4 @@
 package com.elaina.search.service.work;
-import com.elaina.search.model.entity.user.User;
 
 import java.net.ProxySelector;
 import java.net.URI;
@@ -20,11 +19,19 @@ import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
-import com.elaina.search.utils.http.SsrfUtils;
+import com.elaina.search.utils.http.NetUtils;
+import com.elaina.search.utils.http.policy.RedirectPolicy;
+import com.elaina.search.utils.http.policy.RedirectRunner;
+import com.elaina.search.utils.http.policy.UrlMessages;
+import com.elaina.search.utils.http.policy.UrlPolicy;
+import com.elaina.search.utils.http.policy.UrlRejectedException;
+import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.cache.WorkDetailCache;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.manager.WorkGroupLookup;
+import com.elaina.search.model.captcha.CaptchaChallengeCollector;
 import com.elaina.search.model.context.SearchContext;
+import com.elaina.search.model.vo.captcha.CaptchaChallengeVO;
 import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.WorkResource;
 import com.elaina.search.model.WorkSource;
@@ -35,7 +42,10 @@ import com.elaina.search.model.vo.work.WorkSourceStreamVO;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.error.ScriptNoDetailException;
+import com.elaina.search.script.health.ScriptFailureKind;
+import com.elaina.search.script.health.ScriptHealthMonitor;
 import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.script.health.ScriptStage;
 import com.elaina.search.utils.text.UrlNormalizer;
 import com.elaina.search.utils.http.NetUtils;
 
@@ -61,6 +71,9 @@ public class WorkDetailService {
             SearchTypeEnum.ANIME.getValue(),
             SearchTypeEnum.DRAMA.getValue());
 
+    /** 播放地址探测最多跟随的跳转次数，与视频代理保持一致。 */
+    private static final int MAX_PROBE_REDIRECTS = 3;
+
     private final ScriptProperties scriptProperties;
 
     private final ScriptRegistry scriptRegistry;
@@ -71,19 +84,30 @@ public class WorkDetailService {
 
     private final AnimeMetadataService animeMetadataService;
 
+    private final ScriptHealthMonitor healthMonitor;
+
     public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry) {
-        this(scriptProperties, scriptRegistry, null, null, null);
+        this(scriptProperties, scriptRegistry, null, null, null, null);
+    }
+
+    public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry,
+                             WorkGroupLookup workGroupLookup, WorkDetailCache detailCache,
+                             AnimeMetadataService animeMetadataService) {
+        this(scriptProperties, scriptRegistry, workGroupLookup, detailCache,
+                animeMetadataService, null);
     }
 
     @Autowired
     public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry,
                              WorkGroupLookup workGroupLookup, WorkDetailCache detailCache,
-                             AnimeMetadataService animeMetadataService) {
+                             AnimeMetadataService animeMetadataService,
+                             ScriptHealthMonitor healthMonitor) {
         this.scriptProperties = scriptProperties;
         this.scriptRegistry = scriptRegistry;
         this.workGroupLookup = workGroupLookup;
         this.detailCache = detailCache;
         this.animeMetadataService = animeMetadataService;
+        this.healthMonitor = healthMonitor;
     }
 
     public WorkDetailVO getWorkDetail(String workUrl, SearchContext context) {
@@ -109,9 +133,9 @@ public class WorkDetailService {
                 return cached;
             }
         }
-        URI uri = checkUrl(workUrl, context);
+        URI uri = checkUrl(workUrl);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-        for (ScriptDefinition definition : scriptRegistry.getAccessibleDefinitions(context)) {
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             if (!WORK_TYPES.contains(definition.meta().getSearchType()) || !definition.declaresDetail()) {
                 continue;
             }
@@ -119,9 +143,10 @@ public class WorkDetailService {
             if (!NetUtils.hostAllowed(host, declaredHosts)) {
                 continue;
             }
+            CaptchaChallengeCollector challenges = new CaptchaChallengeCollector();
             try {
                 Map<String, Object> result = scriptRegistry.invokeDetail(
-                        definition.meta().getName(), uri.toString(), context);
+                        definition.meta().getName(), uri.toString(), withChallenges(context, challenges));
                 WorkDetailVO detail = toDetailVO(result, uri, definition);
                 if (detail != null) {
                     if (grouped != null && grouped.getSources() != null) {
@@ -136,6 +161,14 @@ public class WorkDetailService {
             } catch (ScriptNoDetailException e) {
                 log.debug("work script has no detail, script={}", definition.meta().getName());
             } catch (ScriptExecutionException e) {
+                // 详情/播放页被验证组件挡住时，不能退化成“暂不支持该作品站点”：
+                // 前端需要拿到明确的验证信号，才能把浏览器窗口交给用户。
+                if (requiresVerification(challenges, e.getMessage())) {
+                    log.info("work detail needs verification, script={}, url={}",
+                            definition.meta().getName(), NetUtils.maskUrl(uri.toString()));
+                    throw new BusinessException(ErrorCode.VERIFICATION_REQUIRED,
+                            "该来源需要人机验证，完成验证后再试");
+                }
                 log.warn("work detail failed, script={}, url={}, reason={}",
                         definition.meta().getName(), NetUtils.maskUrl(uri.toString()), e.getMessage());
             }
@@ -166,7 +199,10 @@ public class WorkDetailService {
         AnimeMetaVO meta = animeMetadataService == null ? null
                 : animeMetadataService.getBySubjectId(subjectId);
         if (meta == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "Bangumi 番剧信息不存在");
+            // 直连 Bangumi 时元数据失败通常不是条目不存在，而是网络、代理或镜像不可用；
+            // 若直接报“不存在”，用户会误以为作品下架。
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR,
+                    "没有获取到 Bangumi 番剧信息。请检查网络、代理或镜像设置后重试。");
         }
         WorkDetailVO detail = bangumiDetail(meta, workUrl, List.of());
         if (detailCache != null) {
@@ -297,6 +333,8 @@ public class WorkDetailService {
         if (definition == null) {
             return sourceEvent("FAILED", source, false, 0, "未找到对应脚本", List.of(), List.of());
         }
+        CaptchaChallengeCollector challenges = new CaptchaChallengeCollector();
+        SearchContext scriptContext = withChallenges(context, challenges);
         try {
             List<WorkUnit> units = List.of();
             List<WorkResource> resources = List.of();
@@ -310,32 +348,149 @@ public class WorkDetailService {
             }
             if (probeUrl == null) {
                 Map<String, Object> detail = scriptRegistry.invokeDetail(
-                        definition.meta().getName(), source.getDetailUrl(), context);
+                        definition.meta().getName(), source.getDetailUrl(), scriptContext);
                 units = toUnits(detail.get("units"));
                 resources = toResources(detail.get("resources"));
                 probeUrl = firstPlayableUrl(detail);
             }
             if (probeUrl == null) {
                 evictIfInvalid(source, context);
+                if (requiresVerification(challenges, null)) {
+                    notifyVerification(definition.meta().getName());
+                    return verificationEvent(source, definition, started, challenges);
+                }
+                notifyPlaybackFailure(definition.meta().getName(), ScriptFailureKind.PARSE,
+                        "详情已返回，但没有解析到可播放地址");
                 return sourceEvent("FAILED", source, false,
                         System.currentTimeMillis() - started, "未解析到剧集地址", units, resources);
             }
-            int status = probeHttp(probeUrl, definition);
+            int status = probeHttp(probeUrl, definition, probeReferer(source, probeUrl));
             boolean available = status == 200 || status == 206;
-            if (!available) {
+            if (available) {
+                notifyPlaybackSuccess(definition.meta().getName());
+            } else {
                 evictIfInvalid(source, context);
+                notifyPlaybackFailure(definition.meta().getName(), kindOfStatus(status),
+                        "播放地址不可用：HTTP " + status);
             }
             return sourceEvent(available ? "READY" : "FAILED", source, available,
                     System.currentTimeMillis() - started,
                     available ? "可用" : "HTTP " + status, units, resources);
         } catch (Exception e) {
             evictIfInvalid(source, context);
+            if (requiresVerification(challenges, e.getMessage())) {
+                log.info("source probe needs verification, source={}, detailUrl={}",
+                        source.getSourceName(), NetUtils.maskUrl(source.getDetailUrl()));
+                notifyVerification(definition.meta().getName());
+                return verificationEvent(source, definition, started, challenges);
+            }
+            // detail 调用失败已经由注册中心记为 DETAIL，避免同一异常在播放阶段重复计数
+            if (!(e instanceof ScriptExecutionException)) {
+                notifyPlaybackFailure(definition.meta().getName(), ScriptFailureKind.UNKNOWN,
+                        "播放探测失败：" + e.getMessage());
+            }
             log.warn("source probe failed, source={}, detailUrl={}, reason={}",
                     source.getSourceName(), source.getDetailUrl(),
                     e.getClass().getSimpleName() + ": " + e.getMessage());
             return sourceEvent("FAILED", source, false,
                     System.currentTimeMillis() - started, "探测失败", List.of(), List.of());
         }
+    }
+
+    /**
+     * 播放探测失败分类：只有明确的 HTTP 状态才归到站点/权限/限流，其余交给网络或未知。
+     */
+    private ScriptFailureKind kindOfStatus(int status) {
+        if (status == 429) {
+            return ScriptFailureKind.RATE_LIMIT;
+        }
+        if (status == 401 || status == 403) {
+            return ScriptFailureKind.AUTH;
+        }
+        if (status <= 0) {
+            return ScriptFailureKind.NETWORK;
+        }
+        return ScriptFailureKind.SITE;
+    }
+
+    private void notifyPlaybackSuccess(String scriptName) {
+        if (healthMonitor == null || scriptName == null || scriptName.isBlank()) {
+            return;
+        }
+        try {
+            healthMonitor.onSuccess(scriptName, ScriptStage.PLAYBACK);
+        } catch (RuntimeException e) {
+            log.warn("记录播放解析成功状态失败, script={}, reason={}", scriptName, e.getMessage());
+        }
+    }
+
+    private void notifyPlaybackFailure(String scriptName, ScriptFailureKind kind, String reason) {
+        if (healthMonitor == null || scriptName == null || scriptName.isBlank()) {
+            return;
+        }
+        try {
+            healthMonitor.onPlaybackUnavailable(scriptName, kind, reason);
+        } catch (RuntimeException e) {
+            log.warn("记录播放解析失败状态失败, script={}, reason={}", scriptName, e.getMessage());
+        }
+    }
+
+    private void notifyVerification(String scriptName) {
+        if (healthMonitor == null || scriptName == null || scriptName.isBlank()) {
+            return;
+        }
+        try {
+            healthMonitor.onVerification(scriptName);
+        } catch (RuntimeException e) {
+            log.warn("记录人机验证状态失败, script={}, reason={}", scriptName, e.getMessage());
+        }
+    }
+
+    /**
+     * 把当前请求的上下文复制一份并挂上本次探测专用的验证码收集器。
+     * 每次探测单独收集，避免上一个来源的验证记录污染当前结果。
+     */
+    private SearchContext withChallenges(SearchContext context, CaptchaChallengeCollector challenges) {
+        return SearchContext.withChallenges(challenges);
+    }
+
+    /**
+     * 判断本次失败是否由人机验证导致。
+     *
+     * 优先使用脚本层收集到的挑战；脚本 HTTP 客户端抛出“需要人工验证”时也能兜底，
+     * 这样匿名上下文（userId 为空、无法记录挑战）同样能标记出来。
+     */
+    private boolean requiresVerification(CaptchaChallengeCollector challenges, String message) {
+        if (challenges != null && !challenges.snapshot().isEmpty()) {
+            return true;
+        }
+        return message != null && message.contains("需要人工验证");
+    }
+
+    private WorkSourceStreamVO verificationEvent(WorkSource source, ScriptDefinition definition,
+                                                 long started,
+                                                 CaptchaChallengeCollector challenges) {
+        List<CaptchaChallengeVO> found = challenges == null ? List.of() : challenges.snapshot();
+        String url = source.getDetailUrl();
+        if (!found.isEmpty() && found.get(0).url() != null && !found.get(0).url().isBlank()) {
+            url = found.get(0).url();
+        }
+        return WorkSourceStreamVO.builder()
+                .stage("FAILED")
+                .sourceName(source.getSourceName() == null ? "未知来源" : source.getSourceName())
+                .scriptName(source.getScriptName())
+                .sourceUrl(source.getSourceUrl())
+                .detailUrl(source.getDetailUrl())
+                .workTitle(source.getTitle())
+                .available(false)
+                .latencyMs(System.currentTimeMillis() - started)
+                .message("该来源需要人机验证，完成验证后可重新探测")
+                .units(List.of())
+                .resources(List.of())
+                .requiresVerification(true)
+                .verificationUrl(url)
+                .verificationSource(definition.meta().getName())
+                .build();
     }
 
     private WorkSourceStreamVO sourceEvent(String stage, WorkSource source, Boolean available,
@@ -347,6 +502,7 @@ public class WorkDetailService {
                 .scriptName(source.getScriptName())
                 .sourceUrl(source.getSourceUrl())
                 .detailUrl(source.getDetailUrl())
+                .workTitle(source.getTitle())
                 .available(available)
                 .latencyMs(latencyMs)
                 .message(message)
@@ -357,7 +513,7 @@ public class WorkDetailService {
 
     private ScriptDefinition findDefinition(WorkSource source, String type, SearchContext context) {
         String host = hostOf(source.getDetailUrl());
-        for (ScriptDefinition definition : scriptRegistry.getAccessibleDefinitions(context)) {
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             if (!type.equals(definition.meta().getSearchType())) {
                 continue;
             }
@@ -416,47 +572,101 @@ public class WorkDetailService {
         return null;
     }
 
-    private int probeHttp(String url, ScriptDefinition definition) throws Exception {
-        validateProbeUrl(url, definition);
+    /**
+     * 探测播放地址是否可达。
+     *
+     * 很多站点的直链会先 302 到 CDN（例如 KVS 的 get_file → mediaN 域名），
+     * 只要跳转目标仍在脚本白名单内且是公网地址就可以继续，不能把 3xx 直接当失败。
+     * 重定向逐跳校验，避免借探测把请求打到内网或未授权站点。
+     */
+    private int probeHttp(String url, ScriptDefinition definition, String referer) throws Exception {
+        URI current = URI.create(url);
+        if (!probeTargetAllowed(current, definition)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "探测地址不合法或不在脚本白名单内");
+        }
+        HttpClient client = probeHttpClient();
+        RedirectRunner.Outcome<Void> outcome = RedirectRunner.follow(
+                current, RedirectPolicy.of(MAX_PROBE_REDIRECTS),
+                // 每一跳都回到同一个校验；只校验首跳会让重定向成为绕过白名单的手段
+                next -> {
+                    if (!probeTargetAllowed(next, definition)) {
+                        log.warn("probe redirect rejected, from={}, to={}",
+                                NetUtils.maskUrl(current.toString()), NetUtils.maskUrl(next.toString()));
+                        throw new BusinessException(ErrorCode.PARAMS_ERROR, "播放地址跳转到了白名单外的站点");
+                    }
+                    return next;
+                },
+                (uri, hop, previousStatus) -> {
+                    HttpResponse<Void> response = client.send(probeRequest(uri, referer),
+                            HttpResponse.BodyHandlers.discarding());
+                    return new RedirectRunner.Response<>(response.statusCode(),
+                            response.headers().firstValue("location").orElse(null), null);
+                });
+        // 跳转次数超限时保留最后一次 3xx，让上层按不可用处理，而不是误判成功
+        return outcome.response().status();
+    }
+
+    /** 探测用客户端；单独抽出来方便组件测试替换成直连客户端。 */
+    HttpClient probeHttpClient() {
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(4))
-                .followRedirects(HttpClient.Redirect.NEVER);
-        ProxySelector selector = SafeHttpClientFactory.createProxySelector(
-                scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
-        if (selector != null) {
-            builder.proxy(selector);
-        }
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .proxy(SafeHttpClientFactory.selector(
+                        scriptProperties.getProxyMode(),
+                        scriptProperties.getProxyHost(),
+                        scriptProperties.getProxyPort(),
+                        scriptProperties.getProxyBypassHosts()));
         if (SafeHttpClientFactory.sslContext() != null) {
             builder.sslContext(SafeHttpClientFactory.sslContext());
         }
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(4))
-                .header("Range", "bytes=0-0")
-                .header("User-Agent", "NexusSearch/1.0")
-                .GET()
-                .build();
-        HttpResponse<Void> response = builder.build().send(request,
-                HttpResponse.BodyHandlers.discarding());
-        return response.statusCode();
+        return builder.build();
     }
 
-    private void validateProbeUrl(String url, ScriptDefinition definition) {
-        URI uri;
+    private HttpRequest probeRequest(URI uri, String referer) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(4))
+                .header("Range", "bytes=0-0")
+                // 与视频代理使用同一套浏览器 UA，避免站点对探测 UA 返回 403。
+                .header("User-Agent", SafeHttpClientFactory.BROWSER_USER_AGENT);
+        if (referer != null && !referer.isBlank()) {
+            builder.header("Referer", referer);
+        }
+        return builder.GET().build();
+    }
+
+    /** 探测目标必须同时满足协议、脚本白名单和公网地址三项。 */
+    boolean probeTargetAllowed(URI uri, ScriptDefinition definition) {
+        if (uri == null || definition == null || definition.meta() == null) {
+            return false;
+        }
         try {
-            uri = URI.create(url);
+            UrlSafety.require(uri, probePolicy(definition));
+            return true;
+        } catch (UrlRejectedException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 播放探测策略：只允许脚本自己声明的主机，且必须是公网地址。
+     */
+    private UrlPolicy probePolicy(ScriptDefinition definition) {
+        return UrlPolicy.builder(UrlMessages.of("探测地址"))
+                .hostRule(host -> NetUtils.hostAllowed(host, definition.meta().getAllowedHosts()))
+                .build();
+    }
+
+    /** 探测时带的来源页：优先用条目详情页，缺失时退回播放地址自身站点根。 */
+    private String probeReferer(WorkSource source, String probeUrl) {
+        String detailUrl = source == null ? null : source.getDetailUrl();
+        if (detailUrl != null && UrlNormalizer.isHttpUrl(detailUrl)) {
+            return detailUrl;
+        }
+        try {
+            URI uri = URI.create(probeUrl);
+            return uri.getScheme() + "://" + uri.getAuthority() + "/";
         } catch (RuntimeException e) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "探测地址不合法");
-        }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        String host = uri.getHost();
-        if (!("http".equals(scheme) || "https".equals(scheme)) || host == null
-                || !SsrfUtils.isPublicAddress(host)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "探测地址不合法");
-        }
-        List<String> hosts = definition.meta().getAllowedHosts();
-        if (!NetUtils.hostAllowed(host, hosts)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "探测地址不在脚本白名单内");
+            return null;
         }
     }
 
@@ -477,14 +687,6 @@ public class WorkDetailService {
         return workGroupLookup.find(title, type, workUrl, context);
     }
 
-    private boolean containsSource(WorkItem item, String workUrl) {
-        if (workUrl == null || item.getSources() == null) {
-            return false;
-        }
-        return item.getSources().stream().anyMatch(source ->
-                workUrl.equals(source.getDetailUrl()) || workUrl.equals(source.getSourceUrl()));
-    }
-
     private String firstSourceUrl(WorkItem item) {
         if (item.getSources() != null) {
             for (WorkSource source : item.getSources()) {
@@ -496,44 +698,32 @@ public class WorkDetailService {
         return item.getDetailUrl();
     }
 
-    private String normalizeTitle(String title) {
-        return title == null ? "" : title.toLowerCase(Locale.ROOT)
-                .replaceAll("[\\s\\p{Punct}，。！？、：；（）【】《》·]+", "");
-    }
-
-    private URI checkUrl(String workUrl, SearchContext context) {
-        if (workUrl == null || workUrl.isBlank()) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品地址不能为空");
-        }
-        URI uri;
+    private URI checkUrl(String workUrl) {
         try {
-            uri = URI.create(workUrl.trim());
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品地址不合法");
+            return UrlSafety.require(workUrl, workDetailPolicy());
+        } catch (UrlRejectedException e) {
+            // 作品地址的校验失败统一按参数错误返回，和重构前保持一致
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, e.getMessage());
         }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-        if (!("http".equals(scheme) || "https".equals(scheme))) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品地址协议不合法");
-        }
-        if (host.isBlank()) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品地址不合法");
-        }
-        if (!SsrfUtils.isPublicAddress(host)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品来源不能是内网地址");
-        }
-        if (!isHostAllowed(host, context)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品来源不在白名单内");
-        }
-        return uri;
     }
 
-    private boolean isHostAllowed(String host, SearchContext context) {
+    /**
+     * 作品详情出网策略：http/https + 全局或作品类脚本声明的主机。
+     */
+    private UrlPolicy workDetailPolicy() {
+        return UrlPolicy.builder(UrlMessages.of("作品地址")
+                        .withPrivateAddress("作品来源不能是内网地址")
+                        .withHostNotAllowed("作品来源不在白名单内"))
+                .hostRule(this::isHostAllowed)
+                .build();
+    }
+
+    private boolean isHostAllowed(String host) {
         Set<String> allowed = new LinkedHashSet<>();
         for (String item : scriptProperties.getAllowedHosts()) {
             allowed.add(item.toLowerCase(Locale.ROOT));
         }
-        for (ScriptDefinition definition : scriptRegistry.getAccessibleDefinitions(context)) {
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             if (!WORK_TYPES.contains(definition.meta().getSearchType())
                     || definition.meta().getAllowedHosts() == null) {
                 continue;

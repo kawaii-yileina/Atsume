@@ -69,15 +69,15 @@ class WebSearchDataSourceTest {
     }
 
     @Test
-    @DisplayName("登录用户查询携带按引擎绑定的 Cookie 与 UA")
-    void should_pass_user_session_to_engine() {
+    @DisplayName("查询携带按引擎绑定的 Cookie 与 UA")
+    void should_pass_session_to_engine() {
         StubEngine engine = new StubEngine("e1", "r");
         ScriptCookieStore cookies = mock(ScriptCookieStore.class);
-        when(cookies.cookieHeader("e1", 7L)).thenReturn("sid=1");
-        when(cookies.userAgent("e1", 7L)).thenReturn("UA/1");
+        when(cookies.cookieHeader("e1")).thenReturn("sid=1");
+        when(cookies.userAgent("e1")).thenReturn("UA/1");
         WebSearchDataSource dataSource = dataSource(List.of(engine), cookies);
 
-        dataSource.doSearch("x", 1, 3, SearchContext.of(7L));
+        dataSource.doSearch("x", 1, 3, SearchContext.empty());
 
         assertTrue(engine.lastRequest.hasSession());
         assertEquals("sid=1", engine.lastRequest.cookieHeader());

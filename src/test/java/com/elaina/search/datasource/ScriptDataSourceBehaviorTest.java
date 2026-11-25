@@ -42,7 +42,7 @@ class ScriptDataSourceBehaviorTest {
             Files.writeString(tempDir.resolve("s" + i + ".js"), scripts[i], StandardCharsets.UTF_8);
         }
         ScriptRegistry registry = new ScriptRegistry(new GalleryScriptEngine(properties),
-                List.of(new FileScriptStore(properties)));
+                List.of(new FileScriptStore(properties)), null);
         registry.load();
         return registry;
     }
@@ -75,7 +75,7 @@ class ScriptDataSourceBehaviorTest {
         filters.setTagsInclude(List.of("tagx"));
 
         IPage<GalleryItem> page = dataSource.doSearch("x", 1, 10,
-                SearchContext.anonymous(), null, filters);
+                SearchContext.empty(), null, filters);
 
         String title = page.getRecords().get(0).getTitle();
         assertTrue(title.contains("\"tagsInclude\":[\"tagx\"]"), title);
@@ -204,7 +204,7 @@ class ScriptDataSourceBehaviorTest {
         }
 
         @Override
-        public ImageProxyResult fetch(String sourceUrl, Long viewerUserId) {
+        public ImageProxyResult fetch(String sourceUrl) {
             throw new UnsupportedOperationException();
         }
     }

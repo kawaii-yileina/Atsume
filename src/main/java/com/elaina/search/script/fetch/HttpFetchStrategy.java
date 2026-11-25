@@ -1,5 +1,4 @@
 package com.elaina.search.script.fetch;
-import com.elaina.search.model.entity.user.User;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -21,7 +20,11 @@ import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.service.egress.EgressAllowlistService;
-import com.elaina.search.utils.http.SsrfUtils;
+import com.elaina.search.utils.http.SafeHttpClientFactory;
+import com.elaina.search.utils.http.policy.UrlMessages;
+import com.elaina.search.utils.http.policy.UrlPolicy;
+import com.elaina.search.utils.http.policy.UrlRejectedException;
+import com.elaina.search.utils.http.policy.UrlSafety;
 
 import cn.hutool.core.util.StrUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -66,20 +69,68 @@ public class HttpFetchStrategy implements FetchStrategy {
     @Autowired
     public HttpFetchStrategy(ScriptProperties scriptProperties, FetchProperties fetchProperties,
                              EgressAllowlistService egressAllowlist) {
+        this(scriptProperties, fetchProperties, egressAllowlist, null);
+    }
+
+    /**
+     * 包内可见的测试构造器：允许注入 HttpClient，避免拒绝路径测试真的出网。
+     * 生产环境由上面的构造器统一构建带代理的客户端。
+     */
+    HttpFetchStrategy(ScriptProperties scriptProperties, FetchProperties fetchProperties,
+                      EgressAllowlistService egressAllowlist, HttpClient httpClient) {
         this.scriptProperties = scriptProperties;
         this.fetchProperties = fetchProperties;
         this.egressAllowlist = egressAllowlist;
         this.allowedHosts = scriptProperties.getAllowedHosts().stream()
                 .map(host -> host.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
+        this.httpClient = httpClient == null ? buildHttpClient() : httpClient;
+    }
+
+    /**
+     * 抓取地址校验：走统一的安全组件，规则差异全部收在 {@link #fetchPolicy()}。
+     */
+    private URI requireFetchUrl(String url) {
+        try {
+            return UrlSafety.require(url, fetchPolicy());
+        } catch (UrlRejectedException e) {
+            throw new BusinessException(e.forbidden()
+                    ? ErrorCode.FORBIDDEN_ERROR : ErrorCode.PARAMS_ERROR, e.getMessage());
+        }
+    }
+
+    /**
+     * 抓取策略：默认只允许静态白名单和实时白名单；开启全域抓取后跳过域名限制，
+     * 但 SSRF 检查始终保留。
+     */
+    private UrlPolicy fetchPolicy() {
+        return UrlPolicy.builder(UrlMessages.of("URL")
+                        .withMalformed("URL 非法")
+                        .withMissingHost("URL 缺少主机")
+                        .withHostNotAllowed("域名不在抓取白名单: {host}")
+                        .withPrivateAddress("目标主机地址非法"))
+                .hostRule(this::fetchHostAllowed)
+                .build();
+    }
+
+    private boolean fetchHostAllowed(String host) {
+        if (fetchProperties.isAllowAnyDomain()) {
+            return true;
+        }
+        return allowedHosts.contains(host)
+                || (egressAllowlist != null && egressAllowlist.isAllowed(host));
+    }
+
+    private HttpClient buildHttpClient() {
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofMillis(fetchProperties.getTimeoutMillis()));
-        if (StrUtil.isNotBlank(scriptProperties.getProxyHost()) && scriptProperties.getProxyPort() > 0) {
-            builder.proxy(ProxySelector.of(new InetSocketAddress(
-                    scriptProperties.getProxyHost(), scriptProperties.getProxyPort())));
-        }
-        this.httpClient = builder.build();
+        builder.proxy(SafeHttpClientFactory.selector(
+                scriptProperties.getProxyMode(),
+                scriptProperties.getProxyHost(),
+                scriptProperties.getProxyPort(),
+                scriptProperties.getProxyBypassHosts()));
+        return builder.build();
     }
 
     @Override
@@ -102,58 +153,76 @@ public class HttpFetchStrategy implements FetchStrategy {
 
     @Override
     public FetchResult fetch(String url, Map<String, String> headers) {
-        URI uri;
-        try {
-            uri = URI.create(url);
-        } catch (RuntimeException e) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "URL 非法");
-        }
+        return execute(url, "GET", null, headers);
+    }
+
+    @Override
+    public FetchResult post(String url, String body, Map<String, String> headers) {
+        return execute(url, "POST", body == null ? "" : body, headers);
+    }
+
+    /**
+     * GET 与 POST 共用同一套白名单、SSRF、体积和超时校验。
+     *
+     * @param method      GET / POST
+     * @param requestBody POST 请求体；GET 时忽略
+     */
+    private FetchResult execute(String url, String method, String requestBody,
+                                Map<String, String> headers) {
+        URI uri = requireFetchUrl(url);
         String host = uri.getHost();
-        ThrowUtils.throwIf(host == null, ErrorCode.PARAMS_ERROR, "URL 缺少主机");
-        // 域名管控：默认白名单，开启全域抓取后允许任意公网
-        if (!fetchProperties.isAllowAnyDomain()) {
-            String normalizedHost = host.toLowerCase(Locale.ROOT);
-            boolean allowed = allowedHosts.contains(normalizedHost)
-                    || (egressAllowlist != null && egressAllowlist.isAllowed(normalizedHost));
-            ThrowUtils.throwIf(!allowed,
-                    ErrorCode.FORBIDDEN_ERROR, "域名不在抓取白名单: " + host);
-        }
-        // SSRF 防护：解析后必须为公网
-        ThrowUtils.throwIf(!SsrfUtils.isPublicAddress(host), ErrorCode.FORBIDDEN_ERROR, "目标主机地址非法");
+
+        byte[] requestBytes = requestBody == null ? null
+                : requestBody.getBytes(StandardCharsets.UTF_8);
+        int max = fetchProperties.getMaxBodySize();
+        ThrowUtils.throwIf(requestBytes != null && requestBytes.length > max,
+                ErrorCode.PARAMS_ERROR, "请求体超过上限");
 
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofMillis(fetchProperties.getTimeoutMillis()))
                 .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/json,application/xml,*/*;q=0.8")
-                .GET();
+                .header("Accept", "text/html,application/json,application/xml,*/*;q=0.8");
+        boolean hasContentType = false;
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
                 String name = StrUtil.trim(entry.getKey());
                 if (StrUtil.isBlank(name) || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
-                if (entry.getValue() != null) {
+                if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                    if ("content-type".equalsIgnoreCase(name)) {
+                        hasContentType = true;
+                    }
                     builder.header(name, entry.getValue());
                 }
             }
+        }
+        if ("POST".equals(method)) {
+            if (!hasContentType) {
+                builder.header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+            }
+            builder.POST(HttpRequest.BodyPublishers.ofByteArray(
+                    requestBytes == null ? new byte[0] : requestBytes));
+        } else {
+            builder.GET();
         }
         try {
             HttpResponse<byte[]> response = httpClient.send(builder.build(),
                     HttpResponse.BodyHandlers.ofByteArray());
             String contentType = response.headers().firstValue("content-type").orElse("")
                     .split(";")[0].trim().toLowerCase(Locale.ROOT);
-            ThrowUtils.throwIf(response.statusCode() != 200, ErrorCode.OPERATION_ERROR,
-                    "抓取失败: HTTP " + response.statusCode());
+            ThrowUtils.throwIf(response.statusCode() < 200 || response.statusCode() >= 300,
+                    ErrorCode.OPERATION_ERROR, "抓取失败: HTTP " + response.statusCode());
             ThrowUtils.throwIf(!contentType.isEmpty() && !contentType.startsWith("text/")
                     && !ALLOWED_CONTENT_TYPES.contains(contentType),
                     ErrorCode.OPERATION_ERROR, "响应类型不允许: " + contentType);
             byte[] body = response.body();
-            int max = fetchProperties.getMaxBodySize();
             String text = body == null ? "" : new String(
-                    body.length > max ? java.util.Arrays.copyOf(body, max) : body, StandardCharsets.UTF_8);
+                    body.length > max ? java.util.Arrays.copyOf(body, max) : body,
+                    StandardCharsets.UTF_8);
             return new FetchResult(response.statusCode(), contentType, text, uri.toString());
         } catch (IOException e) {
-            log.warn("fetch failed, host={}, reason={}", host, e.getMessage());
+            log.warn("fetch failed, method={}, host={}, reason={}", method, host, e.getMessage());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "抓取失败");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

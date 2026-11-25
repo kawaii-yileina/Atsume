@@ -1,42 +1,36 @@
 package com.elaina.search.script.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 
+/**
+ * 人工验证 Cookie 本地缓存测试：读写、覆盖和脚本隔离。
+ */
 class ScriptCookieStoreTest {
+
+    private final ScriptCookieStore store = new ScriptCookieStore();
 
     @Test
     void saves_and_reads_cookie_state() {
-        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, String> operations = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(operations);
-        when(operations.get(anyString())).thenReturn("{\"cookie\":\"a=1\",\"userAgent\":\"ua\"}");
-
-        ScriptCookieStore store = new ScriptCookieStore(redisTemplate);
-        assertEquals("a=1", store.cookieHeader("age", 7L));
-        assertEquals("ua", store.userAgent("age", 7L));
+        store.save("age", "a=1", "ua");
+        assertEquals("a=1", store.cookieHeader("age"));
+        assertEquals("ua", store.userAgent("age"));
     }
 
     @Test
-    void writes_with_ttl() {
-        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, String> operations = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(operations);
+    void latest_cookie_replaces_previous_state() {
+        store.save("age", "a=1", "ua-1");
+        store.save("age", "a=2", "ua-2");
+        assertEquals("a=2", store.cookieHeader("age"));
+        assertEquals("ua-2", store.userAgent("age"));
+    }
 
-        new ScriptCookieStore(redisTemplate).save("age", 7L, "a=1", "ua");
-
-        verify(operations).set(anyString(), anyString(), eq(Duration.ofMinutes(10)));
+    @Test
+    void different_sources_do_not_share_cookie() {
+        store.save("age", "a=7", "ua-7");
+        store.save("pixiv", "a=8", "ua-8");
+        assertEquals("a=7", store.cookieHeader("age"));
+        assertEquals("a=8", store.cookieHeader("pixiv"));
     }
 }

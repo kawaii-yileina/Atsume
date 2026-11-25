@@ -15,22 +15,15 @@ import com.elaina.search.datasource.SourceOption;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.WebSearchDataSource;
-import com.elaina.search.datasource.community.PostDataSource;
-import com.elaina.search.datasource.community.UserDataSource;
 import com.elaina.search.exception.ThrowUtils;
-import com.elaina.search.model.dto.post.PostQueryRequest;
+import com.elaina.search.model.dto.search.SearchFilters;
 import com.elaina.search.model.dto.search.SearchRequest;
-import com.elaina.search.model.dto.user.UserQueryRequest;
 import com.elaina.search.model.entity.content.Picture;
 import com.elaina.search.model.enums.SearchTypeEnum;
-import com.elaina.search.model.vo.content.PostVO;
 import com.elaina.search.model.vo.search.SearchQualityVO;
 import com.elaina.search.model.vo.search.SearchVO;
 import com.elaina.search.model.vo.search.SourceHealthVO;
-import com.elaina.search.model.vo.user.UserVO;
 import com.elaina.search.quality.health.SourceHealthService;
-import com.elaina.search.service.content.PostService;
-import com.elaina.search.service.user.UserService;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -55,19 +48,11 @@ public class SearchFacade {
 
     private final DataSourceRegistry dataSourceRegistry;
 
-    private final PostDataSource postDataSource;
-
-    private final UserDataSource userDataSource;
-
     private final WebSearchDataSource webSearchDataSource;
 
     private final SearchProperties searchProperties;
 
     private final SensitiveWordManager sensitiveWordManager;
-
-    private final PostService postService;
-
-    private final UserService userService;
 
     private final Executor searchQueryExecutor;
 
@@ -76,24 +61,16 @@ public class SearchFacade {
     private final SourceHealthService sourceHealthService;
 
     public SearchFacade(DataSourceRegistry dataSourceRegistry,
-                        PostDataSource postDataSource,
-                        UserDataSource userDataSource,
                         WebSearchDataSource webSearchDataSource,
                         SearchProperties searchProperties,
                         SensitiveWordManager sensitiveWordManager,
-                        PostService postService,
-                        UserService userService,
                         @Qualifier("searchQueryExecutor") Executor searchQueryExecutor,
                         SearchResultProcessor searchResultProcessor,
                         SourceHealthService sourceHealthService) {
         this.dataSourceRegistry = dataSourceRegistry;
-        this.postDataSource = postDataSource;
-        this.userDataSource = userDataSource;
         this.webSearchDataSource = webSearchDataSource;
         this.searchProperties = searchProperties;
         this.sensitiveWordManager = sensitiveWordManager;
-        this.postService = postService;
-        this.userService = userService;
         this.searchQueryExecutor = searchQueryExecutor;
         this.searchResultProcessor = searchResultProcessor;
         this.sourceHealthService = sourceHealthService;
@@ -106,7 +83,7 @@ public class SearchFacade {
      * @return 分区聚合结果
      */
     public SearchVO searchAll(SearchRequest searchRequest) {
-        return searchAll(searchRequest, SearchContext.anonymous());
+        return searchAll(searchRequest, SearchContext.empty());
     }
 
     /**
@@ -125,23 +102,7 @@ public class SearchFacade {
                         searchQueryExecutor);
 
         // ---- 任务二：帖子（走 ES，查询池）----
-        CompletableFuture<IPage<PostVO>> postTask = CompletableFuture.supplyAsync(() -> {
-            PostQueryRequest queryRequest = new PostQueryRequest();
-            queryRequest.setSearchText(searchText);
-            queryRequest.setCurrent(1);
-            queryRequest.setPageSize(pageSize);
-            return postService.getPostVOPage(postService.searchFromEs(queryRequest));
-        }, searchQueryExecutor);
-
         // ---- 任务三：用户（走 MySQL，查询池）----
-        CompletableFuture<IPage<UserVO>> userTask = CompletableFuture.supplyAsync(() -> {
-            UserQueryRequest queryRequest = new UserQueryRequest();
-            queryRequest.setUserName(searchText);
-            queryRequest.setCurrent(1);
-            queryRequest.setPageSize(pageSize);
-            return userService.getUserVOPage(userService.pageUsers(queryRequest, null));
-        }, searchQueryExecutor);
-
         // ---- 任务四：图片（实时爬必应，图片数据源内部为慢 IO）----
         CompletableFuture<IPage<Picture>> pictureTask = CompletableFuture.supplyAsync(() -> {
             TypedDataSource<Picture> pictureDataSource =
@@ -151,31 +112,21 @@ public class SearchFacade {
 
         // ---- 聚合：单源超时/异常一律降级空集合，不向外抛 ----
         IPage<WebResult> webPage = waitWithFallback(webTask, "web", timeoutMillis);
-        IPage<PostVO> postPage = waitWithFallback(postTask, "post", timeoutMillis);
-        IPage<UserVO> userPage = waitWithFallback(userTask, "user", timeoutMillis);
         IPage<Picture> picturePage = waitWithFallback(pictureTask, "picture", timeoutMillis);
 
-        // ---- 质量处理：去重 + 死链过滤（单源清洗互不影响）----
+        // ---- 统一后处理：去重 + 死链过滤（各源清洗互不影响）----
         SearchResultProcessor.ProcessedResult<WebResult> web = searchResultProcessor
                 .processWithStats(SearchTypeEnum.WEB.getValue(), webPage.getRecords());
-        SearchResultProcessor.ProcessedResult<PostVO> post = searchResultProcessor
-                .processWithStats(SearchTypeEnum.POST.getValue(), postPage.getRecords());
-        SearchResultProcessor.ProcessedResult<UserVO> user = searchResultProcessor
-                .processWithStats(SearchTypeEnum.USER.getValue(), userPage.getRecords());
         SearchResultProcessor.ProcessedResult<Picture> picture = searchResultProcessor
                 .processWithStats(SearchTypeEnum.PICTURE.getValue(), picturePage.getRecords());
 
         SearchVO searchVO = new SearchVO();
         searchVO.setWebList(web.items());
-        searchVO.setPostList(post.items());
-        searchVO.setUserList(user.items());
         searchVO.setPictureList(picture.items());
         searchVO.setQuality(buildQuality(
-                web.stats().getDuplicateRemoved() + post.stats().getDuplicateRemoved()
-                        + user.stats().getDuplicateRemoved() + picture.stats().getDuplicateRemoved(),
-                web.stats().getDeadLinkRemoved() + post.stats().getDeadLinkRemoved()
-                        + user.stats().getDeadLinkRemoved() + picture.stats().getDeadLinkRemoved(),
-                sourceHealthService.degradedSources(context)));
+                web.stats().getDuplicateRemoved() + picture.stats().getDuplicateRemoved(),
+                web.stats().getDeadLinkRemoved() + picture.stats().getDeadLinkRemoved(),
+                sourceHealthService.degradedSources()));
         return searchVO;
     }
 
@@ -184,7 +135,7 @@ public class SearchFacade {
  * 新增数据源后本方法与 searchAll 无需任何修改即可支持新类型。
      */
     public SearchVO searchByType(SearchRequest searchRequest) {
-        return searchByType(searchRequest, SearchContext.anonymous());
+        return searchByType(searchRequest, SearchContext.empty());
     }
 
     /**
@@ -192,7 +143,8 @@ public class SearchFacade {
      */
     public SearchVO searchByType(SearchRequest searchRequest, SearchContext context) {
         String type = searchRequest.getType();
-        String searchText = sanitize(searchRequest.getSearchText());
+        String searchText = sanitizeForTypeSearch(
+                searchRequest.getSearchText(), searchRequest.getFilters());
         // 双重校验：类型必须在枚举与注册表中同时存在
         ThrowUtils.throwIf(!dataSourceRegistry.isRegistered(type),
                 ErrorCode.PARAMS_ERROR, "搜索类型不合法");
@@ -217,17 +169,17 @@ public class SearchFacade {
         searchVO.setTotal(page.getTotal());
         searchVO.setQuality(buildQuality(processed.stats().getDuplicateRemoved(),
                 processed.stats().getDeadLinkRemoved(),
-                sourceHealthService.degradedSources(type, context)));
+                sourceHealthService.degradedSources(type)));
         return searchVO;
     }
 
     /**
      * 列出某类型下可选来源（搜索源筛选用）；无来源概念的类型返回空列表
      */
-    public List<SourceOption> listSources(String type, SearchContext context) {
+    public List<SourceOption> listSources(String type) {
         ThrowUtils.throwIf(!dataSourceRegistry.isRegistered(type),
                 ErrorCode.PARAMS_ERROR, "搜索类型不合法");
-        return dataSourceRegistry.getDataSourceByType(type).listSources(context);
+        return dataSourceRegistry.getDataSourceByType(type).listSources();
     }
 
     // ==================== 私有方法 ====================
@@ -264,5 +216,26 @@ public class SearchFacade {
         ThrowUtils.throwIf(searchText == null || searchText.isBlank(),
                 ErrorCode.PARAMS_ERROR, "搜索词不能为空");
         return sensitiveWordManager.desensitize(searchText.trim());
+    }
+
+    /**
+     * 分类搜索的搜索词清洗。
+     *
+     * 标签筛选可以不依赖关键字（例如 `/search/type` 只传 filters.tagsInclude），
+     * 这时允许搜索词为空；只要传了关键字仍然走同一套去空与脱敏规则。
+     */
+    private String sanitizeForTypeSearch(String searchText, SearchFilters filters) {
+        boolean blankKeyword = searchText == null || searchText.isBlank();
+        if (blankKeyword && hasTagFilter(filters)) {
+            return "";
+        }
+        return sanitize(searchText);
+    }
+
+    private boolean hasTagFilter(SearchFilters filters) {
+        return filters != null
+                && filters.getTagsInclude() != null
+                && filters.getTagsInclude().stream()
+                .anyMatch(tag -> tag != null && !tag.isBlank());
     }
 }

@@ -2,6 +2,7 @@ package com.elaina.search.datasource.web.browser;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -87,7 +88,11 @@ public class BrowserPageFetcher {
     }
 
     public String fetchHtml(String url) {
-        Document document = fetch(url);
+        return fetchHtml(url, null, null);
+    }
+
+    public String fetchHtml(String url, List<String> ignoreSelectors, List<String> ignoreText) {
+        Document document = fetch(url, ignoreSelectors, ignoreText);
         return document == null ? null : document.outerHtml();
     }
 
@@ -123,6 +128,10 @@ public class BrowserPageFetcher {
     }
 
     public Document fetch(String url) {
+        return fetch(url, null, null);
+    }
+
+    public Document fetch(String url, List<String> ignoreSelectors, List<String> ignoreText) {
         lastChallenge.set(false);
         if (!available()) {
             return null;
@@ -135,7 +144,7 @@ public class BrowserPageFetcher {
                     ? Math.min(Math.max(1, browser.getMaxAttempts()), proxyPool.size()) : 1;
             for (int attempt = 1; attempt <= attempts; attempt++) {
                 String proxy = resolveProxy();
-                Document document = fetchOnce(url, proxy);
+                Document document = fetchOnce(url, proxy, ignoreSelectors, ignoreText);
                 if (document != null) {
                     return document;
                 }
@@ -149,12 +158,39 @@ public class BrowserPageFetcher {
     }
 
     private long availableMemoryBytes() {
-        Long cgroupAvailable = cgroupAvailableMemory();
+        Runtime runtime = Runtime.getRuntime();
+        long heapHeadroom = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+        return chooseAvailableMemory(cgroupAvailableMemory(), systemFreeMemoryBytes(), heapHeadroom);
+    }
+
+    /**
+     * 选择“可用内存”的判定口径。
+     *
+     * Linux 容器里用 cgroup 限额；Windows 和 macOS 没有 cgroup，必须用系统空闲内存。
+     * 早期实现退回到 JVM 堆余量，但桌面版 `-Xmx160m` 时堆余量永远小于 256MB 的阈值，
+     * 结果浏览器抓取被永久跳过，需要渲染的源（AGE、GiriGiriLove）就搜不出任何结果。
+     */
+    static long chooseAvailableMemory(Long cgroupAvailable, long systemFreeBytes, long heapHeadroomBytes) {
         if (cgroupAvailable != null) {
             return cgroupAvailable;
         }
-        Runtime runtime = Runtime.getRuntime();
-        return runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+        if (systemFreeBytes > 0) {
+            return systemFreeBytes;
+        }
+        return Math.max(0, heapHeadroomBytes);
+    }
+
+    /** 系统空闲内存；精简 JRE 不提供扩展信息时返回 -1。 */
+    private long systemFreeMemoryBytes() {
+        try {
+            java.lang.management.OperatingSystemMXBean bean = ManagementFactory.getOperatingSystemMXBean();
+            if (bean instanceof com.sun.management.OperatingSystemMXBean extended) {
+                return extended.getFreeMemorySize();
+            }
+        } catch (RuntimeException ignored) {
+            // 取不到就退回堆余量，避免因为统计信息缺失而阻断抓取
+        }
+        return -1;
     }
 
     private Long cgroupAvailableMemory() {
@@ -176,11 +212,12 @@ public class BrowserPageFetcher {
         }
     }
 
-    private Document rejectChallenge(Document document) {
+    private Document rejectChallenge(Document document, List<String> ignoreSelectors,
+                                     List<String> ignoreText) {
         if (document == null) {
             return null;
         }
-        if (BrowserChallengeDetector.isChallenge(document)) {
+        if (BrowserChallengeDetector.isChallenge(document, ignoreSelectors, ignoreText)) {
             lastChallenge.set(true);
             log.warn("browser challenge page detected, host={}", safeHost(document.location()));
             return null;
@@ -188,24 +225,30 @@ public class BrowserPageFetcher {
         return document;
     }
 
-    private Document fetchOnce(String url, String proxy) {
+    private Document fetchOnce(String url, String proxy, List<String> ignoreSelectors,
+                               List<String> ignoreText) {
         Path workDir = null;
         ProfileLease profileLease = null;
         Process process = null;
+        // 直连列表里的站点（默认包含 agedm.io）必须明确关闭浏览器代理。
+        // 只传 --proxy-bypass-list 在“未显式指定代理、浏览器改用系统代理”时不生效，
+        // 会表现为搜索页被代理节点返回 502。
+        boolean direct = shouldBypassProxy(url);
         try {
             if (browser.getRemoteDebuggingUrl() != null
                     && !browser.getRemoteDebuggingUrl().isBlank()) {
                 Document rendered = CdpPageFetcher.fetchRemote(
                         browser.getRemoteDebuggingUrl(), url, browser.getTimeoutMillis());
-                return rejectChallenge(rendered);
+                return rejectChallenge(rendered, ignoreSelectors, ignoreText);
             }
             workDir = Files.createTempDirectory("nexus-chrome-");
             Path output = workDir.resolve("page.html");
             profileLease = acquireProfile(url, workDir);
             if (browser.getHeadlessFlag() == null || browser.getHeadlessFlag().isBlank()) {
-                Document rendered = CdpPageFetcher.fetch(chromePath, url, proxy,
+                Document rendered = CdpPageFetcher.fetch(chromePath, url,
+                        direct ? null : proxy, direct,
                         profileLease.profile(), browser, browser.getTimeoutMillis());
-                return rejectChallenge(rendered);
+                return rejectChallenge(rendered, ignoreSelectors, ignoreText);
             }
             Path stealthExtension = createStealthExtension(workDir);
 
@@ -230,12 +273,16 @@ public class BrowserPageFetcher {
             command.add("--disable-extensions-except=" + stealthExtension);
             command.add("--load-extension=" + stealthExtension);
             command.add("--user-agent=" + crawlerProperties.getUserAgent());
-            if (proxy != null && !proxy.isBlank()) {
-                command.add("--proxy-server=" + proxy);
-            }
-            if (browser.getProxyBypassList() != null
-                    && !browser.getProxyBypassList().isBlank()) {
-                command.add("--proxy-bypass-list=" + browser.getProxyBypassList());
+            if (direct) {
+                command.add("--no-proxy-server");
+            } else {
+                if (proxy != null && !proxy.isBlank()) {
+                    command.add("--proxy-server=" + proxy);
+                }
+                if (browser.getProxyBypassList() != null
+                        && !browser.getProxyBypassList().isBlank()) {
+                    command.add("--proxy-bypass-list=" + browser.getProxyBypassList());
+                }
             }
             command.add("--virtual-time-budget=" + browser.getVirtualTimeBudgetMillis());
             command.add("--dump-dom");
@@ -265,7 +312,7 @@ public class BrowserPageFetcher {
                 bytes = in.readNBytes(crawlerProperties.getMaxBodySize());
             }
             Document document = Jsoup.parse(new String(bytes, StandardCharsets.UTF_8), url);
-            return rejectChallenge(document);
+            return rejectChallenge(document, ignoreSelectors, ignoreText);
         } catch (IOException e) {
             log.warn("browser fetch failed, host={}, reason={}", safeHost(url), e.getMessage());
             return null;
@@ -377,6 +424,48 @@ public class BrowserPageFetcher {
         } catch (IOException e) {
             log.debug("close browser profile channel failed, reason={}", e.getMessage());
         }
+    }
+
+    /**
+     * 判断当前页面是否必须绕过代理。
+     *
+     * 支持 `example.com`、`*.example.com`、`*example.com` 和 `<local>`。
+     */
+    private boolean shouldBypassProxy(String url) {
+        String list = browser.getProxyBypassList();
+        if (list == null || list.isBlank()) {
+            return false;
+        }
+        String host;
+        try {
+            host = URI.create(url).getHost();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        String normalized = host.toLowerCase(Locale.ROOT);
+        for (String raw : list.split("[;,]")) {
+            String pattern = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+            if (pattern.isEmpty()) {
+                continue;
+            }
+            if ("<local>".equals(pattern)) {
+                if (!normalized.contains(".")) {
+                    return true;
+                }
+                continue;
+            }
+            String suffix = pattern.replaceFirst("^\\*\\.?", "");
+            if (suffix.isEmpty()) {
+                continue;
+            }
+            if (normalized.equals(suffix) || normalized.endsWith("." + suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String resolveProxy() {

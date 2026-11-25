@@ -2,10 +2,8 @@ package com.elaina.search.controller.admin;
 
 import java.util.List;
 
-import com.elaina.search.annotation.AuthCheck;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ResultUtils;
-import com.elaina.search.model.enums.UserRoleEnum;
 import com.elaina.search.service.egress.EgressAllowlistService;
 
 import lombok.RequiredArgsConstructor;
@@ -16,14 +14,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 管理员实时维护出网白名单。
+ * 本机维护出网白名单。
  *
  * @author elaina
  */
 @RestController
 @RequestMapping("/admin/egress")
 @RequiredArgsConstructor
-@AuthCheck(mustRole = UserRoleEnum.ADMIN)
 public class EgressAllowlistController {
 
     private final EgressAllowlistService allowlistService;
