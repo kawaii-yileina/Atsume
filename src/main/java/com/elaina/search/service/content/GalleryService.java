@@ -18,11 +18,4 @@ public interface GalleryService {
      * @param context    当前用户上下文（私有脚本源需归属者/管理员才可执行 detail）
      */
     GalleryDetailVO getGalleryDetail(String galleryUrl, SearchContext context);
-
-    /**
-     * 匿名上下文重载（兼容旧调用）
-     */
-    default GalleryDetailVO getGalleryDetail(String galleryUrl) {
-        return getGalleryDetail(galleryUrl, SearchContext.anonymous());
-    }
 }

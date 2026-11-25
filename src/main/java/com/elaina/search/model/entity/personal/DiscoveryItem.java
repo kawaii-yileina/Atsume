@@ -24,8 +24,6 @@ public class DiscoveryItem implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long userId;
-
     /**
      * 内容类型（album/illustration）
      */

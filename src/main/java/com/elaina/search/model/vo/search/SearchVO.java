@@ -1,7 +1,4 @@
 package com.elaina.search.model.vo.search;
-import com.elaina.search.model.vo.content.PostVO;
-import com.elaina.search.model.vo.user.UserVO;
-
 import java.util.List;
 
 import com.elaina.search.datasource.web.WebResult;
@@ -23,10 +20,6 @@ public class SearchVO {
      * 网页搜索结果（多引擎聚合）
      */
     private List<WebResult> webList;
-
-    private List<PostVO> postList;
-
-    private List<UserVO> userList;
 
     private List<Picture> pictureList;
 

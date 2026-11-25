@@ -25,8 +25,6 @@ public class TasteProfile implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long userId;
-
     /**
      * 偏好标签 JSON：[{"tag":"...","weight":3}]（权重带衰减，上限 999）
      */

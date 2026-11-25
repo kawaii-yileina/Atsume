@@ -7,9 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.elaina.search.mapper.ai.ChatSessionMapper;
 import com.elaina.search.mapper.personal.TasteProfileMapper;
-import com.elaina.search.model.entity.ai.ChatSession;
 import com.elaina.search.model.entity.personal.TasteProfile;
 import com.elaina.search.model.vo.personal.TasteProfileVO;
 
@@ -30,8 +28,6 @@ class TasteProfileServiceImplTest {
 
     private TasteProfileMapper mapper;
 
-    private ChatSessionMapper chatSessionMapper;
-
     private TasteProfileServiceImpl service;
 
     private TasteProfile stored;
@@ -39,15 +35,13 @@ class TasteProfileServiceImplTest {
     @BeforeEach
     void setUp() {
         mapper = mock(TasteProfileMapper.class);
-        chatSessionMapper = mock(ChatSessionMapper.class);
-        service = new TasteProfileServiceImpl(mapper, chatSessionMapper);
+        service = new TasteProfileServiceImpl(mapper);
         stored = null;
     }
 
     private void givenExistingProfile() {
         stored = new TasteProfile();
         stored.setId(1L);
-        stored.setUserId(9L);
         stored.setTagsJson("[]");
         stored.setKeywordsJson("[]");
         when(mapper.selectOne(any())).thenReturn(stored);
@@ -58,11 +52,11 @@ class TasteProfileServiceImplTest {
     @DisplayName("首次记录：建行并写入权重 3")
     void should_record_first_keyword() {
         givenExistingProfile();
-        service.recordSearchKeyword(9L, "elaina");
+        service.recordSearchKeyword("elaina");
 
         ArgumentCaptor<TasteProfile> captor = ArgumentCaptor.forClass(TasteProfile.class);
         org.mockito.Mockito.verify(mapper).updateById(captor.capture());
-        TasteProfileVO profile = service.getMyProfile(9L);
+        TasteProfileVO profile = service.getMyProfile();
         assertEquals(1, profile.getKeywords().size());
         assertEquals("elaina", profile.getKeywords().get(0).getKeyword());
         assertEquals(3, profile.getKeywords().get(0).getWeight());
@@ -73,10 +67,10 @@ class TasteProfileServiceImplTest {
     @DisplayName("衰减语义：第二次记录其他词，旧词 ×0.9")
     void should_decay_other_entries() {
         givenExistingProfile();
-        service.recordSearchKeyword(9L, "a");
-        service.recordSearchKeyword(9L, "b");
+        service.recordSearchKeyword("a");
+        service.recordSearchKeyword("b");
 
-        TasteProfileVO profile = service.getMyProfile(9L);
+        TasteProfileVO profile = service.getMyProfile();
         assertEquals(2, profile.getKeywords().size());
         // a: 3*0.9=2（int 取整），b: 3
         TasteProfileVO.KeywordWeight a = profile.getKeywords().stream()
@@ -91,9 +85,9 @@ class TasteProfileServiceImplTest {
     @DisplayName("收藏标签记录进 tags 列；空白/超长条目被忽略")
     void should_record_tags_and_skip_invalid() {
         givenExistingProfile();
-        service.recordFavoriteTags(9L, List.of("elaina", "  ", "x".repeat(31)));
+        service.recordFavoriteTags(List.of("elaina", "  ", "x".repeat(31)));
 
-        TasteProfileVO profile = service.getMyProfile(9L);
+        TasteProfileVO profile = service.getMyProfile();
         assertEquals(1, profile.getTags().size());
         assertEquals("elaina", profile.getTags().get(0).getTag());
     }
@@ -102,10 +96,10 @@ class TasteProfileServiceImplTest {
     @DisplayName("信号治理：来源名等噪声词（bing/baidu/类型名）不入库")
     void should_reject_noise_words() {
         givenExistingProfile();
-        service.recordFavoriteTags(9L, List.of("bing", "Baidu", "picture"));
-        service.recordSearchKeyword(9L, "elaina");
+        service.recordFavoriteTags(List.of("bing", "Baidu", "picture"));
+        service.recordSearchKeyword("elaina");
 
-        TasteProfileVO profile = service.getMyProfile(9L);
+        TasteProfileVO profile = service.getMyProfile();
         assertTrue(profile.getTags().isEmpty());
         // 真实偏好正常沉淀
         assertEquals(1, profile.getKeywords().size());
@@ -117,22 +111,10 @@ class TasteProfileServiceImplTest {
     void should_clear_profile() {
         givenExistingProfile();
         when(mapper.delete(any())).thenReturn(1);
-        assertTrue(service.clearMyProfile(9L));
+        assertTrue(service.clearMyProfile());
         when(mapper.selectOne(any())).thenReturn(null);
-        TasteProfileVO profile = service.getMyProfile(9L);
+        TasteProfileVO profile = service.getMyProfile();
         assertTrue(profile.getTags().isEmpty());
         assertTrue(profile.getKeywords().isEmpty());
-    }
-
-    @Test
-    @DisplayName("会话解析：命中返回 userId，未命中返回 null")
-    void should_resolve_user_from_session() {
-        ChatSession session = new ChatSession();
-        session.setSessionKey("s-1");
-        session.setUserId(42L);
-        when(chatSessionMapper.selectOne(any())).thenReturn(session);
-        assertEquals(42L, service.resolveUserIdFromSession("s-1"));
-        when(chatSessionMapper.selectOne(any())).thenReturn(null);
-        assertEquals(null, service.resolveUserIdFromSession("ghost"));
     }
 }

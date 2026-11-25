@@ -36,6 +36,11 @@ public class FavoriteAddRequest implements Serializable {
     private String detailUrl;
 
     /**
+     * 收藏状态：wish / watching / watched；为空按“想看”处理。
+     */
+    private String status;
+
+    /**
      * 统一标签（前端传原始 tag，服务端归一脱敏）
      */
     private List<String> tags;

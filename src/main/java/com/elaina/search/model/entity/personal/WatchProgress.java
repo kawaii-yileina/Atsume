@@ -25,8 +25,6 @@ public class WatchProgress implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long userId;
-
     /**
      * novel / comic / anime / drama
      */

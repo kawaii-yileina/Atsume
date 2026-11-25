@@ -32,6 +32,11 @@ public class FavoriteItemVO implements Serializable {
 
     private String detailUrl;
 
+    /**
+     * 收藏分类：wish / watching / watched
+     */
+    private String status;
+
     private List<String> tags;
 
     private LocalDateTime createTime;

@@ -24,8 +24,6 @@ public class Subscription implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long userId;
-
     /**
      * 数据源类型（album/illustration/picture/web）
      */

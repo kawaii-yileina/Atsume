@@ -1,18 +1,19 @@
 package com.elaina.search.service.impl.personal;
 
 import java.util.List;
+import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.app.SubscriptionProperties;
 import com.elaina.search.exception.BusinessException;
+import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.manager.SubscriptionUpdateManager;
 import com.elaina.search.mapper.personal.SubscriptionMapper;
 import com.elaina.search.model.dto.subscription.SubscriptionAddRequest;
 import com.elaina.search.model.entity.personal.Subscription;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.model.vo.personal.SubscriptionVO;
-import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.service.personal.SubscriptionService;
 import com.elaina.search.service.personal.TasteProfileService;
 
@@ -22,12 +23,11 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
-import java.util.Set;
-
 /**
- * 订阅更新流实现（用户侧操作）
+ * 订阅更新流实现（用户侧操作）。
+ *
  * 巡检/diff 引擎在 manager 层（{@link SubscriptionUpdateManager}），
- * 本类只做用户态：订阅增删查、红点读写、权限与限流校验。
+ * 本类只做订阅增删查和红点读写。
  *
  * @author elaina
  */
@@ -63,7 +63,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     @Override
-    public long addSubscription(SubscriptionAddRequest addRequest, long userId) {
+    public long addSubscription(SubscriptionAddRequest addRequest) {
         String type = StringUtils.trimToEmpty(addRequest.getSearchType()).toLowerCase();
         if (!SUBSCRIBABLE_TYPES.contains(type)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "该数据源不支持订阅");
@@ -72,14 +72,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (keyword.isEmpty() || keyword.length() > 60) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "关键词无效");
         }
-        Long count = subscriptionMapper.selectCount(
-                new LambdaQueryWrapper<Subscription>().eq(Subscription::getUserId, userId));
-        if (count != null && count >= properties.getMaxPerUser()) {
+        Long count = subscriptionMapper.selectCount(new LambdaQueryWrapper<>());
+        if (count != null && count >= properties.getMaxCount()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR,
-                    "订阅数量已达上限（" + properties.getMaxPerUser() + "）");
+                    "订阅数量已达上限（" + properties.getMaxCount() + "）");
         }
         Subscription subscription = new Subscription();
-        subscription.setUserId(userId);
         subscription.setSearchType(type);
         subscription.setKeyword(keyword);
         subscription.setNewCount(0);
@@ -87,12 +85,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         try {
             subscriptionMapper.insert(subscription);
             // 口味画像沉淀（旁路增强，失败静默）：订阅是长线偏好信号
-            tasteProfileService.recordSearchKeyword(userId, keyword);
+            tasteProfileService.recordSearchKeyword(keyword);
             return subscription.getId();
         } catch (DuplicateKeyException e) {
             // uk 幂等兜底：重复订阅返回已有 id
             Subscription existing = subscriptionMapper.selectOne(new LambdaQueryWrapper<Subscription>()
-                    .eq(Subscription::getUserId, userId)
                     .eq(Subscription::getSearchType, type)
                     .eq(Subscription::getKeyword, keyword));
             if (existing == null) {
@@ -103,23 +100,22 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     @Override
-    public List<SubscriptionVO> listMine(long userId) {
+    public List<SubscriptionVO> listMine() {
         return subscriptionMapper.selectList(new LambdaQueryWrapper<Subscription>()
-                        .eq(Subscription::getUserId, userId)
                         .orderByDesc(Subscription::getNewCount)
                         .orderByDesc(Subscription::getUpdateTime))
                 .stream().map(this::toVO).toList();
     }
 
     @Override
-    public boolean removeSubscription(long id, long userId) {
-        Subscription subscription = mustGetOwned(id, userId);
+    public boolean removeSubscription(long id) {
+        Subscription subscription = mustGet(id);
         return subscriptionMapper.deleteById(subscription.getId()) > 0;
     }
 
     @Override
-    public boolean markRead(long id, long userId) {
-        Subscription subscription = mustGetOwned(id, userId);
+    public boolean markRead(long id) {
+        Subscription subscription = mustGet(id);
         if (subscription.getNewCount() == null || subscription.getNewCount() == 0) {
             return true;
         }
@@ -130,17 +126,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     @Override
-    public SubscriptionVO checkNow(long id, long userId) {
-        Subscription subscription = mustGetOwned(id, userId);
+    public SubscriptionVO checkNow(long id) {
+        Subscription subscription = mustGet(id);
         // 巡检引擎在 manager 层执行（含拉取 + diff + 落库）
         subscriptionUpdateManager.pollOne(subscription);
         return toVO(subscriptionMapper.selectById(id));
     }
 
     @Override
-    public long unreadCount(long userId) {
+    public long unreadCount() {
         return subscriptionMapper.selectList(new LambdaQueryWrapper<Subscription>()
-                        .eq(Subscription::getUserId, userId)
                         .gt(Subscription::getNewCount, 0))
                 .size();
     }
@@ -150,12 +145,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         subscriptionUpdateManager.pollDueSubscriptions();
     }
 
-    /**
-     * 水平越权防护：只能操作自己的订阅
-     */
-    private Subscription mustGetOwned(long id, long userId) {
+    private Subscription mustGet(long id) {
         Subscription subscription = subscriptionMapper.selectById(id);
-        if (subscription == null || subscription.getUserId() == null || subscription.getUserId() != userId) {
+        if (subscription == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "订阅不存在");
         }
         return subscription;

@@ -1,5 +1,4 @@
 package com.elaina.search.model.enums;
-import com.elaina.search.datasource.media.VideoDataSource;
 
 import java.util.Arrays;
 
@@ -17,14 +16,8 @@ import lombok.Getter;
 @Getter
 public enum SearchTypeEnum {
 
-    POST("post", "帖子"),
-    USER("user", "用户"),
     PICTURE("picture", "图片"),
     WEB("web", "网页"),
-    /**
-     * 视频源：OCP 自证演示值（演示"新增数据源仅枚举加一行"），随 VideoDataSource 桩接入
-     */
-    VIDEO("video", "视频"),
     /**
      * 插画源（A2 脚本化多源：danbooru.js + pixiv.js，结果合并展示）
      */

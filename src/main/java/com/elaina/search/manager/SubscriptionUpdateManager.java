@@ -1,5 +1,6 @@
 package com.elaina.search.manager;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -18,12 +19,11 @@ import com.elaina.search.model.entity.personal.Subscription;
 import com.elaina.search.utils.text.JsonUtils;
 
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.crypto.digest.DigestUtil;
-import cn.hutool.json.JSONUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.util.DigestUtils;
 
 /**
  * 订阅巡检管理器（创新特性②的引擎部分）
@@ -126,7 +126,10 @@ public class SubscriptionUpdateManager {
             return webResult.url();
         }
         String json = JsonUtils.toJson(item);
-        return json.length() > 300 ? DigestUtil.md5Hex(json) : json;
+        // 超长 JSON 用 MD5 摘要压缩键长度；Spring 自带实现，避免为这一个方法引入 hutool-crypto
+        return json.length() > 300
+                ? DigestUtils.md5DigestAsHex(json.getBytes(StandardCharsets.UTF_8))
+                : json;
     }
 
     private Set<String> parseSeenKeys(String json) {

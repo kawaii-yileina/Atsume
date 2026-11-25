@@ -6,8 +6,6 @@ import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.entity.content.Picture;
-import com.elaina.search.model.vo.content.PostVO;
-import com.elaina.search.model.vo.user.UserVO;
 
 /**
  * 收藏内容键提取器：跨模型统一"内容唯一键"（与前端卡片 content-key 严格对齐）
@@ -31,12 +29,6 @@ public final class FavoriteKeyUtils {
         }
         if (item instanceof Picture picture) {
             return picture.getUrl();
-        }
-        if (item instanceof PostVO postVO) {
-            return String.valueOf(postVO.getId());
-        }
-        if (item instanceof UserVO userVO) {
-            return String.valueOf(userVO.getId());
         }
         if (item instanceof GalleryItem galleryItem) {
             return StringUtils.defaultIfBlank(galleryItem.getSourceUrl(), galleryItem.getUrl());

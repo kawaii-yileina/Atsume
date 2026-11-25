@@ -12,9 +12,8 @@ import org.apache.ibatis.annotations.Update;
  * @author elaina
  */
 public interface FavoriteItemMapper extends BaseMapper<FavoriteItem> {
-    @Select("select * from favorite_item where user_id=#{userId} and content_type=#{contentType} and content_key=#{contentKey}")
-    FavoriteItem selectOneIncludeDelete(@Param("userId") Long userId,
-                                               @Param("contentType") String contentType,
+    @Select("select * from favorite_item where content_type=#{contentType} and content_key=#{contentKey}")
+    FavoriteItem selectOneIncludeDelete(@Param("contentType") String contentType,
                                                @Param("contentKey") String contentKey);
     @Update("UPDATE favorite_item SET is_delete = 0 WHERE id = #{id}")
     int unDelete(@Param("id") Long id);

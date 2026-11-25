@@ -1,11 +1,9 @@
 package com.elaina.search.controller.admin;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.elaina.search.annotation.AuthCheck;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.model.entity.personal.DiscoveryItem;
-import com.elaina.search.model.enums.UserRoleEnum;
 import com.elaina.search.service.personal.DiscoveryService;
 
 import lombok.RequiredArgsConstructor;
@@ -17,14 +15,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 发掘池管理接口（A3.4 审核台，admin）
+ * 发掘池维护接口。
  *
  * @author elaina
  */
 @RestController
 @RequestMapping("/discovery/admin")
 @RequiredArgsConstructor
-@AuthCheck(mustRole = UserRoleEnum.ADMIN)
 public class AdminDiscoveryController {
 
     private final DiscoveryService discoveryService;

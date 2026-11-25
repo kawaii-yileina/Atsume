@@ -26,8 +26,6 @@ public class SearchHistory implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long userId;
-
     /**
      * 搜索词（已去空白、截断到 100 字）
      */

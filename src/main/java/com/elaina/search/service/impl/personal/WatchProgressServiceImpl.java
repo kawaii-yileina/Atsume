@@ -1,6 +1,5 @@
 package com.elaina.search.service.impl.personal;
 
-import java.util.Objects;
 import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -11,6 +10,7 @@ import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.mapper.personal.WatchProgressMapper;
 import com.elaina.search.model.dto.personal.WatchProgressSaveRequest;
 import com.elaina.search.model.entity.personal.WatchProgress;
+import com.elaina.search.model.enums.personal.ContentCategoryEnum;
 import com.elaina.search.model.vo.work.WatchProgressVO;
 import com.elaina.search.service.personal.WatchProgressService;
 
@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 观看进度实现：按 (用户, 类型, 作品) 幂等覆盖，章节类只记录单元
+ * 观看进度实现：桌面版单用户，按 (类型, 作品) 幂等覆盖，章节类只记录单元。
  *
  * @author elaina
  */
@@ -43,7 +43,7 @@ public class WatchProgressServiceImpl implements WatchProgressService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void save(long userId, WatchProgressSaveRequest request) {
+    public void save(WatchProgressSaveRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         String type = StrUtil.trimToEmpty(request.getContentType());
         String key = StrUtil.trimToEmpty(request.getContentKey());
@@ -51,11 +51,10 @@ public class WatchProgressServiceImpl implements WatchProgressService {
         ThrowUtils.throwIf(key.isEmpty() || key.length() > MAX_URL, ErrorCode.PARAMS_ERROR, "作品标识不合法");
         ThrowUtils.throwIf(StrUtil.isBlank(request.getTitle()), ErrorCode.PARAMS_ERROR, "作品标题不能为空");
 
-        WatchProgress row = watchProgressMapper.selectOneByKey(userId, type, key);
+        WatchProgress row = watchProgressMapper.selectOneByKey(type, key);
         boolean creating = row == null;
         if (creating) {
             row = new WatchProgress();
-            row.setUserId(userId);
             row.setContentType(type);
             row.setContentKey(key);
         }
@@ -80,30 +79,38 @@ public class WatchProgressServiceImpl implements WatchProgressService {
     }
 
     @Override
-    public WatchProgressVO get(long userId, String contentType, String contentKey) {
+    public WatchProgressVO get(String contentType, String contentKey) {
         if (StrUtil.isBlank(contentType) || StrUtil.isBlank(contentKey)) {
             return null;
         }
-        return toVo(watchProgressMapper.selectOneByKey(userId, contentType.trim(), contentKey.trim()));
+        return toVo(watchProgressMapper.selectOneByKey(contentType.trim(), contentKey.trim()));
     }
 
     @Override
-    public IPage<WatchProgressVO> page(long userId, long current, long pageSize) {
+    public IPage<WatchProgressVO> page(long current, long pageSize) {
+        return page(null, current, pageSize);
+    }
+
+    @Override
+    public IPage<WatchProgressVO> page(String category, long current, long pageSize) {
+        LambdaQueryWrapper<WatchProgress> queryWrapper = new LambdaQueryWrapper<WatchProgress>()
+                .orderByDesc(WatchProgress::getUpdateTime)
+                .orderByDesc(WatchProgress::getId);
+        ContentCategoryEnum parsedCategory = ContentCategoryEnum.parse(category);
+        if (parsedCategory != null) {
+            parsedCategory.applyTo(queryWrapper, WatchProgress::getContentType);
+        }
         IPage<WatchProgress> page = watchProgressMapper.selectPage(
                 new Page<>(Math.max(current, 1), Math.min(pageSize, 50)),
-                new LambdaQueryWrapper<WatchProgress>()
-                        .eq(WatchProgress::getUserId, userId)
-                        .orderByDesc(WatchProgress::getUpdateTime)
-                        .orderByDesc(WatchProgress::getId));
+                queryWrapper);
         return page.convert(this::toVo);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean delete(long id, long userId) {
+    public boolean delete(long id) {
         WatchProgress row = watchProgressMapper.selectById(id);
-        ThrowUtils.throwIf(row == null || !Objects.equals(row.getUserId(), userId),
-                ErrorCode.NO_AUTH_ERROR, "只能删除自己的观看记录");
+        ThrowUtils.throwIf(row == null, ErrorCode.NOT_FOUND_ERROR, "观看记录不存在");
         return watchProgressMapper.deleteById(id) > 0;
     }
 

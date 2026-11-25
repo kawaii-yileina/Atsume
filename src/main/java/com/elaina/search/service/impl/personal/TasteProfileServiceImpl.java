@@ -10,9 +10,7 @@ import java.util.function.Function;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
-import com.elaina.search.mapper.ai.ChatSessionMapper;
 import com.elaina.search.mapper.personal.TasteProfileMapper;
-import com.elaina.search.model.entity.ai.ChatSession;
 import com.elaina.search.model.entity.personal.TasteProfile;
 import com.elaina.search.model.enums.SearchTypeEnum;
 import com.elaina.search.model.vo.personal.TasteProfileVO;
@@ -72,42 +70,38 @@ public class TasteProfileServiceImpl implements TasteProfileService {
     private static final Set<String> NOISE_WORDS = Set.of(
             "bing", "baidu", "sogou", "nexus", "nexussearch",
             SearchTypeEnum.PICTURE.getValue(), SearchTypeEnum.WEB.getValue(),
-            SearchTypeEnum.POST.getValue(), SearchTypeEnum.USER.getValue(),
             SearchTypeEnum.ALBUM.getValue(), SearchTypeEnum.ILLUSTRATION.getValue(),
-            SearchTypeEnum.VIDEO.getValue(),
             "image", "photo", "yandere", "pixiv", "danbooru");
 
     private final TasteProfileMapper tasteProfileMapper;
 
-    private final ChatSessionMapper chatSessionMapper;
-
     @Override
-    public void recordSearchKeyword(Long userId, String keyword) {
-        recordQuietly(userId, keyword, TasteProfile::getKeywordsJson,
+    public void recordSearchKeyword(String keyword) {
+        recordQuietly(keyword, TasteProfile::getKeywordsJson,
                 (profile, json) -> profile.setKeywordsJson(json),
                 TasteProfile::getKeywordsJson, HIT_INCREMENT);
     }
 
     @Override
-    public void recordFavoriteTags(Long userId, List<String> tags) {
+    public void recordFavoriteTags(List<String> tags) {
         if (tags == null || tags.isEmpty()) {
             return;
         }
         for (String tag : tags) {
-            recordQuietly(userId, tag, TasteProfile::getTagsJson,
+            recordQuietly(tag, TasteProfile::getTagsJson,
                     (profile, json) -> profile.setTagsJson(json),
                     TasteProfile::getTagsJson, HIT_INCREMENT);
         }
     }
 
     @Override
-    public void recordDislikeKeywords(Long userId, List<String> keywords) {
+    public void recordDislikeKeywords(List<String> keywords) {
         if (keywords == null || keywords.isEmpty()) {
             return;
         }
         for (String keyword : keywords) {
             // 负反馈强度大于正反馈：一次 dislike 抵消约一次正命中并额外衰减
-            recordQuietly(userId, keyword, TasteProfile::getKeywordsJson,
+            recordQuietly(keyword, TasteProfile::getKeywordsJson,
                     (profile, json) -> profile.setKeywordsJson(json),
                     TasteProfile::getKeywordsJson, DISLIKE_DECREMENT);
         }
@@ -117,10 +111,10 @@ public class TasteProfileServiceImpl implements TasteProfileService {
      * 通用记录：读取现有 JSON → 全量衰减 → 命中按 delta 增减（权重 ≤0 移除）→ 裁剪 Top-K → 落库；
      * 任何异常静默（画像不能拖垮主流程）
      */
-    private void recordQuietly(Long userId, String entry, Function<TasteProfile, String> getter,
+    private void recordQuietly(String entry, Function<TasteProfile, String> getter,
                                BiConsumer<TasteProfile, String> setter,
                                Function<TasteProfile, String> getterForRead, int delta) {
-        if (userId == null || StringUtils.isBlank(entry)) {
+        if (StringUtils.isBlank(entry)) {
             return;
         }
         String normalized = StringUtils.normalizeSpace(entry.trim());
@@ -132,7 +126,7 @@ public class TasteProfileServiceImpl implements TasteProfileService {
             return;
         }
         try {
-            TasteProfile profile = getOrCreate(userId);
+            TasteProfile profile = getOrCreate();
             List<TasteProfileVO.KeywordWeight> entries = deserializeKeywords(getterForRead.apply(profile));
             // 全量衰减
             for (TasteProfileVO.KeywordWeight existing : entries) {
@@ -163,15 +157,15 @@ public class TasteProfileServiceImpl implements TasteProfileService {
             setter.accept(profile, serializeKeywords(entries));
             tasteProfileMapper.updateById(profile);
         } catch (Exception e) {
-            log.warn("taste profile record failed, userId={}, entry length={}, reason={}",
-                    userId, normalized.length(), e.getMessage());
+            log.warn("taste profile record failed, entry length={}, reason={}",
+                    normalized.length(), e.getMessage());
         }
     }
 
     @Override
-    public TasteProfileVO getMyProfile(long userId) {
+    public TasteProfileVO getMyProfile() {
         TasteProfile profile = tasteProfileMapper.selectOne(new LambdaQueryWrapper<TasteProfile>()
-                .eq(TasteProfile::getUserId, userId));
+                .last("limit 1"));
         List<TasteProfileVO.KeywordWeight> tags = deserializeKeywords(profile == null ? null : profile.getTagsJson());
         List<TasteProfileVO.KeywordWeight> keywords =
                 deserializeKeywords(profile == null ? null : profile.getKeywordsJson());
@@ -184,33 +178,20 @@ public class TasteProfileServiceImpl implements TasteProfileService {
     }
 
     @Override
-    public boolean clearMyProfile(long userId) {
-        return tasteProfileMapper.delete(new LambdaQueryWrapper<TasteProfile>()
-                .eq(TasteProfile::getUserId, userId)) >= 0;
-    }
-
-    @Override
-    public Long resolveUserIdFromSession(String sessionKey) {
-        if (StringUtils.isBlank(sessionKey)) {
-            return null;
-        }
-        ChatSession session = chatSessionMapper.selectOne(new LambdaQueryWrapper<ChatSession>()
-                .eq(ChatSession::getSessionKey, sessionKey)
-                .last("limit 1"));
-        return session == null ? null : session.getUserId();
+    public boolean clearMyProfile() {
+        return tasteProfileMapper.delete(new LambdaQueryWrapper<TasteProfile>()) >= 0;
     }
 
     /**
-     * 取画像行；不存在则建空行（upsert 语义；并发撞 uk 由调用方 catch 静默）
+     * 取画像行；不存在则建空行（单机只有一份画像）。
      */
-    private TasteProfile getOrCreate(long userId) {
+    private TasteProfile getOrCreate() {
         TasteProfile profile = tasteProfileMapper.selectOne(new LambdaQueryWrapper<TasteProfile>()
-                .eq(TasteProfile::getUserId, userId));
+                .last("limit 1"));
         if (profile != null) {
             return profile;
         }
         TasteProfile created = new TasteProfile();
-        created.setUserId(userId);
         created.setTagsJson("[]");
         created.setKeywordsJson("[]");
         try {
@@ -219,7 +200,7 @@ public class TasteProfileServiceImpl implements TasteProfileService {
         } catch (DuplicateKeyException e) {
             // 并发首次写入：读已有行
             TasteProfile existing = tasteProfileMapper.selectOne(new LambdaQueryWrapper<TasteProfile>()
-                    .eq(TasteProfile::getUserId, userId));
+                    .last("limit 1"));
             if (existing == null) {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "画像行创建失败");
             }

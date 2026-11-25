@@ -2,6 +2,8 @@ package com.elaina.search.service.impl.personal;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,10 +24,11 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 /**
- * 搜索历史与热词实现
+ * 搜索历史与热词实现。
  *
  * 热词走 Caffeine 本地缓存，避免每次打开搜索页都做一次分组统计（编码要求 §3 缓存策略）。
  *
@@ -35,27 +38,20 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class SearchHistoryServiceImpl implements SearchHistoryService {
 
-    /**
-     * 历史关键词最大长度（与搜索词入参校验保持一致）
-     */
     private static final int KEYWORD_MAX_LENGTH = 100;
 
-    /**
-     * 我的历史单次最多返回条数
-     */
     private static final int HISTORY_LIMIT_MAX = 20;
 
-    /**
-     * 热词单次最多返回条数
-     */
     private static final int HOT_LIMIT_MAX = 20;
 
-    /**
-     * 相关搜索单次最多返回条数
-     */
     private static final int SUGGEST_LIMIT_MAX = 10;
 
     private static final String CACHE_PREFIX_HOT = "hot:";
+
+    /**
+     * SQLite 与 MySQL 都能稳定解析的时间格式，避免依赖数据库各自的日期函数。
+     */
+    private static final DateTimeFormatter DB_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final SearchHistoryMapper searchHistoryMapper;
 
@@ -82,8 +78,8 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     }
 
     @Override
-    public void record(Long userId, String keyword) {
-        if (userId == null || !searchProperties.isHistoryEnabled()) {
+    public void record(String keyword) {
+        if (!searchProperties.isHistoryEnabled()) {
             return;
         }
         String normalized = normalize(keyword);
@@ -91,11 +87,23 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
             return;
         }
         try {
-            searchHistoryMapper.upsert(userId, normalized);
+            LocalDateTime now = LocalDateTime.now();
+            String updateTime = DB_TIME_FORMAT.format(now);
+            String hourBucket = DB_TIME_FORMAT.format(now.truncatedTo(ChronoUnit.HOURS));
+            // 先更新同一小时的旧记录，没有再插入；唯一索引冲突时回到更新，兼容并发重复提交
+            if (searchHistoryMapper.touch(normalized, hourBucket, updateTime) == 0) {
+                try {
+                    searchHistoryMapper.insertRow(normalized, hourBucket, updateTime, updateTime);
+                } catch (DataIntegrityViolationException e) {
+                    if (searchHistoryMapper.touch(normalized, hourBucket, updateTime) == 0) {
+                        throw e;
+                    }
+                }
+            }
             // 搜索关键词也是口味画像的显式正反馈
-            tasteProfileService.recordSearchKeyword(userId, normalized);
-            // 每用户只保留最近 N 条，防止账号无限增长
-            searchHistoryMapper.trim(userId, Math.max(1, searchProperties.getHistoryMaxPerUser()));
+            tasteProfileService.recordSearchKeyword(normalized);
+            // 本机只保留最近 N 条，防止无限增长
+            searchHistoryMapper.trim(Math.max(1, searchProperties.getHistoryMaxPerUser()));
         } catch (RuntimeException e) {
             // 记录历史属于附加能力，失败不能影响搜索本身
             log.warn("记录搜索历史失败, reason={}", e.getClass().getSimpleName());
@@ -103,13 +111,9 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     }
 
     @Override
-    public List<SearchHistoryVO> listMy(Long userId, int limit) {
-        if (userId == null) {
-            return List.of();
-        }
+    public List<SearchHistoryVO> listMy(int limit) {
         int safeLimit = clamp(limit, 1, HISTORY_LIMIT_MAX);
         QueryWrapper<SearchHistory> wrapper = Wrappers.<SearchHistory>query()
-                .eq("user_id", userId)
                 .orderByDesc("update_time");
         IPage<SearchHistory> page = searchHistoryMapper.selectPage(new Page<>(1, safeLimit), wrapper);
         List<SearchHistoryVO> result = new ArrayList<>();
@@ -121,66 +125,47 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     }
 
     @Override
-    public boolean remove(Long userId, Long id) {
-        if (userId == null || id == null) {
+    public boolean remove(Long id) {
+        if (id == null) {
             return false;
         }
-        // 归属条件直接进 SQL：水平越权在服务层拦截（编码要求 §6.1）
-        int rows = searchHistoryMapper.delete(Wrappers.<SearchHistory>query()
-                .eq("id", id)
-                .eq("user_id", userId));
-        return rows > 0;
+        return searchHistoryMapper.delete(Wrappers.<SearchHistory>query().eq("id", id)) > 0;
     }
 
     @Override
-    public int clear(Long userId) {
-        if (userId == null) {
-            return 0;
-        }
-        return searchHistoryMapper.delete(Wrappers.<SearchHistory>query().eq("user_id", userId));
+    public int clear() {
+        return searchHistoryMapper.delete(Wrappers.<SearchHistory>query());
     }
 
     @Override
     public List<HotKeywordVO> listHot(int limit) {
         int safeLimit = clamp(limit, 1, HOT_LIMIT_MAX);
         String cacheKey = CACHE_PREFIX_HOT + safeLimit;
-        return insightCache.get(cacheKey, key -> queryAggregated(null, null, safeLimit));
+        return insightCache.get(cacheKey, key -> queryAggregated(null, safeLimit));
     }
 
     @Override
-    public List<HotKeywordVO> listSuggestions(Long userId, String prefix, int limit) {
+    public List<HotKeywordVO> listSuggestions(String prefix, int limit) {
         String normalized = normalize(prefix);
         if (normalized.isBlank()) {
             return List.of();
         }
         int safeLimit = clamp(limit, 1, SUGGEST_LIMIT_MAX);
-        if (userId != null) {
-            // 登录用户：只查本人历史，按前缀匹配（命中 uk_search_history 索引）
-            return queryAggregated(normalized, userId, safeLimit);
-        }
-        // 匿名用户：热词本身已公开，只在热词结果里做包含筛选，不新增跨用户查询
-        return listHot(HOT_LIMIT_MAX).stream()
-                .filter(item -> item.keyword().contains(normalized))
-                .limit(safeLimit)
-                .toList();
+        return queryAggregated(normalized, safeLimit);
     }
 
     /**
-     * 聚合查询：近期窗口内按关键词分组计数
+     * 聚合查询：近期窗口内按关键词分组计数。
      *
      * @param prefix 非空时只统计以该词开头的记录（前缀匹配走索引）
-     * @param userId 非空时只统计该用户自己的记录
      */
-    private List<HotKeywordVO> queryAggregated(String prefix, Long userId, int limit) {
+    private List<HotKeywordVO> queryAggregated(String prefix, int limit) {
         LocalDateTime since = LocalDateTime.now().minusDays(Math.max(1, searchProperties.getHotWindowDays()));
         QueryWrapper<SearchHistory> wrapper = Wrappers.<SearchHistory>query()
                 .select("keyword", "COUNT(*) AS cnt")
                 .ge("update_time", since)
                 .groupBy("keyword")
                 .orderByDesc("cnt");
-        if (userId != null) {
-            wrapper.eq("user_id", userId);
-        }
         if (prefix != null) {
             wrapper.likeRight("keyword", prefix).ne("keyword", prefix);
         }
@@ -198,7 +183,7 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     }
 
     /**
-     * 搜索词落库前统一处理：去首尾空白、压缩连续空白、截断超长、敏感词替换
+     * 搜索词落库前统一处理：去首尾空白、压缩连续空白、截断超长、敏感词替换。
      */
     private String normalize(String keyword) {
         if (keyword == null) {

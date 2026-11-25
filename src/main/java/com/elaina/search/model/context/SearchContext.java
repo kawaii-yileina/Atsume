@@ -3,39 +3,23 @@ package com.elaina.search.model.context;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
 
 /**
- * 搜索上下文，传递当前用户、管理员标记和验证码挑战收集器。
+ * 一次检索或脚本执行的运行上下文。
  *
- * @param userId     当前登录用户 id，匿名时为 null
- * @param admin      是否为管理员
- * @param challenges 验证码挑战收集器，可为 null
+ * 桌面版只有一个本机使用者，上下文不再携带用户 ID 或管理员标记，
+ * 只保留执行过程中需要回传的人机验证挑战收集器。
+ *
+ * @param challenges 验证挑战收集器，可为 null
  * @author elaina
  */
-public record SearchContext(Long userId, boolean admin, CaptchaChallengeCollector challenges) {
+public record SearchContext(CaptchaChallengeCollector challenges) {
 
-    public SearchContext(Long userId, boolean admin) {
-        this(userId, admin, null);
+    private static final SearchContext EMPTY = new SearchContext(null);
+
+    public static SearchContext empty() {
+        return EMPTY;
     }
 
-    private static final SearchContext ANONYMOUS = new SearchContext(null, false, null);
-
-    public static SearchContext anonymous() {
-        return ANONYMOUS;
-    }
-
-    public static SearchContext of(Long userId) {
-        return userId == null ? ANONYMOUS : new SearchContext(userId, false, null);
-    }
-
-    public static SearchContext of(Long userId, boolean admin) {
-        return new SearchContext(userId, admin, null);
-    }
-
-    public static SearchContext withChallenges(Long userId, boolean admin,
-                                               CaptchaChallengeCollector challenges) {
-        return new SearchContext(userId, admin, challenges);
-    }
-
-    public boolean isAnonymous() {
-        return userId == null;
+    public static SearchContext withChallenges(CaptchaChallengeCollector challenges) {
+        return new SearchContext(challenges);
     }
 }

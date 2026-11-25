@@ -28,8 +28,6 @@ public class ChatSession implements Serializable {
 
     private String sessionKey;
 
-    private Long userId;
-
     private String title;
 
     /**

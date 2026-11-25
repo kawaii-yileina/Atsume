@@ -26,8 +26,6 @@ public class FavoriteItem implements Serializable {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    private Long userId;
-
     /**
      * 内容类型（post/album/illustration/web/user/picture）
      */
@@ -48,6 +46,11 @@ public class FavoriteItem implements Serializable {
     private String coverUrl;
 
     private String detailUrl;
+
+    /**
+     * 收藏分类：wish=想看 / watching=在看 / watched=看过；历史数据迁移后统一为 wish。
+     */
+    private String status;
 
     /**
      * 统一标签 json 数组（异站 tag 归一后）

@@ -5,29 +5,34 @@ import com.elaina.search.model.dto.personal.WatchProgressSaveRequest;
 import com.elaina.search.model.vo.work.WatchProgressVO;
 
 /**
- * 连续内容观看进度：记住每部作品看到哪一集/章、播放到第几秒
+ * 观看进度服务：桌面版单用户，按 (类型, 作品) 幂等覆盖。
  *
  * @author elaina
  */
 public interface WatchProgressService {
 
     /**
-     * 保存/覆盖进度（同用户同作品仅一行）
+     * 保存或更新进度。
      */
-    void save(long userId, WatchProgressSaveRequest request);
+    void save(WatchProgressSaveRequest request);
 
     /**
-     * 查询某部作品的进度（不存在返回 null）
+     * 查询单条进度。
      */
-    WatchProgressVO get(long userId, String contentType, String contentKey);
+    WatchProgressVO get(String contentType, String contentKey);
 
     /**
-     * 我的观看历史（按最近观看倒序）
+     * 全部进度分页。
      */
-    IPage<WatchProgressVO> page(long userId, long current, long pageSize);
+    IPage<WatchProgressVO> page(long current, long pageSize);
 
     /**
-     * 删除一条历史（仅本人）
+     * 按内容分类过滤的进度分页。
      */
-    boolean delete(long id, long userId);
+    IPage<WatchProgressVO> page(String category, long current, long pageSize);
+
+    /**
+     * 删除一条进度。
+     */
+    boolean delete(long id);
 }

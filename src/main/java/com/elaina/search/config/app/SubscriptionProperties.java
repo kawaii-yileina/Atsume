@@ -29,9 +29,9 @@ public class SubscriptionProperties {
     private int scanIntervalMinutes = 10;
 
     /**
-     * 每用户最大订阅数
+     * 本机最大订阅数
      */
-    private int maxPerUser = 20;
+    private int maxCount = 20;
 
     /**
      * 快照保留的条目键数量（diff 基准：最新一页的键集合）
