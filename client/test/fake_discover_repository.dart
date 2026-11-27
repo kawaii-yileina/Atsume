@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:nexus_desktop/features/discover/data/discover_repository.dart';
-import 'package:nexus_desktop/features/discover/model/discover_models.dart';
+import 'package:atsume/features/discover/data/discover_repository.dart';
+import 'package:atsume/features/discover/model/discover_models.dart';
 
 /// 发现页测试仓库：不访问本地服务，直接返回给定数据。
 class FakeDiscoverRepository implements DiscoverRepository {

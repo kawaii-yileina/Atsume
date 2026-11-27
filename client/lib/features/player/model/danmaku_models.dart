@@ -1,7 +1,7 @@
 /// 弹幕源与弹幕数据模型。
 ///
 /// 只描述后端返回的字段，不掺播放器状态；解析时对缺失字段给默认值，
-/// 避免镜像或旧版本后端少一个字段就整页失败。
+/// 避免字段缺失导致整页失败。
 class DanmakuSourceInfo {
   const DanmakuSourceInfo({
     required this.id,

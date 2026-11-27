@@ -102,7 +102,7 @@ class _SourceHealthDialogState extends State<_SourceHealthDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final source = widget.source;
     final health = _health;
@@ -110,7 +110,7 @@ class _SourceHealthDialogState extends State<_SourceHealthDialog> {
 
     return AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
       contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
@@ -134,7 +134,7 @@ class _SourceHealthDialogState extends State<_SourceHealthDialog> {
             style: textTheme.labelSmall?.copyWith(
               fontSize: 11,
               color: colors.muted,
-              fontFamily: NexusFonts.mono,
+              fontFamily: AtsumeFonts.mono,
             ),
           ),
         ],
@@ -144,7 +144,9 @@ class _SourceHealthDialogState extends State<_SourceHealthDialog> {
         child: _loading
             ? const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 1.6)),
+                child: Center(
+                  child: CircularProgressIndicator(strokeWidth: 1.6),
+                ),
               )
             : _error != null
             ? _ErrorState(message: _error!, onRetry: () => unawaited(_load()))
@@ -158,7 +160,9 @@ class _SourceHealthDialogState extends State<_SourceHealthDialog> {
           child: const Text('关闭'),
         ),
         TextButton(
-          onPressed: hasRecord && !_resetting ? () => unawaited(_reset()) : null,
+          onPressed: hasRecord && !_resetting
+              ? () => unawaited(_reset())
+              : null,
           style: TextButton.styleFrom(foregroundColor: colors.accent),
           child: _resetting
               ? const SizedBox(
@@ -180,7 +184,7 @@ class _HealthBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final tone = health.healthy ? colors.muted : colors.danger;
     final lastFailure = health.lastFailureTime;
@@ -242,7 +246,7 @@ class _HealthBody extends StatelessWidget {
             decoration: BoxDecoration(
               color: colors.ground,
               border: Border.all(color: colors.hairline),
-              borderRadius: NexusRadii.md,
+              borderRadius: AtsumeRadii.md,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,7 +310,7 @@ class _StageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
@@ -351,7 +355,7 @@ class _ErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 24),

@@ -16,7 +16,7 @@ class StudioRevisionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final pending = controller.pendingRevisions;
 
     return Column(
@@ -34,7 +34,7 @@ class StudioRevisionsSection extends StatelessWidget {
                 foregroundColor: colors.ink,
                 side: BorderSide(color: colors.hairline),
                 shape: const RoundedRectangleBorder(
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -167,7 +167,7 @@ class _RevisionRowState extends State<_RevisionRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final host = _revision.targetHost;
 
@@ -296,7 +296,7 @@ class _RevisionRowState extends State<_RevisionRow> {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: const RoundedRectangleBorder(
-                    borderRadius: NexusRadii.md,
+                    borderRadius: AtsumeRadii.md,
                   ),
                 ),
                 child: const Text('启用', style: TextStyle(fontSize: 12.5)),
@@ -308,7 +308,7 @@ class _RevisionRowState extends State<_RevisionRow> {
                 icon: Icon(Icons.delete_outline, size: 17, color: colors.muted),
                 style: IconButton.styleFrom(
                   shape: const RoundedRectangleBorder(
-                    borderRadius: NexusRadii.sm,
+                    borderRadius: AtsumeRadii.sm,
                   ),
                 ),
               ),

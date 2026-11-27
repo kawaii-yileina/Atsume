@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/network/system_proxy.dart';
-import 'package:nexus_desktop/core/player/player_engine.dart';
-import 'package:nexus_desktop/core/settings/app_settings.dart';
+import 'package:atsume/core/network/system_proxy.dart';
+import 'package:atsume/core/player/player_engine.dart';
+import 'package:atsume/core/settings/app_settings.dart';
 
 void main() {
   // 设置控制器会调整 Flutter 图片缓存上限，需要先初始化测试绑定。
@@ -78,6 +78,31 @@ void main() {
     expect(controller.proxyMode.value, 'system');
   });
 
+  test('设置文件字段类型被改坏时回到默认值并给出提示', () async {
+    await File('${dataDir.path}/settings.json').writeAsString(
+      '{"proxyMode":1,"proxyPort":"abc","lowMemoryMode":"yes"}',
+    );
+    final controller = AppSettingsController(dataDir: dataDir.path);
+
+    await controller.load();
+
+    expect(controller.loaded, isTrue);
+    expect(controller.proxyMode, ProxyMode.system);
+    expect(controller.proxyPort, 7890);
+    expect(controller.lowMemoryMode, isFalse);
+    expect(controller.loadWarning, isNull);
+  });
+
+  test('设置文件损坏时回落默认值并提示用户', () async {
+    await File('${dataDir.path}/settings.json').writeAsString('{损坏');
+    final controller = AppSettingsController(dataDir: dataDir.path);
+
+    await controller.load();
+
+    expect(controller.loadWarning, isNotNull);
+    expect(controller.proxyMode, ProxyMode.system);
+  });
+
   test('代理模式写入设置并转换成后端环境变量', () async {
     final controller = AppSettingsController(dataDir: dataDir.path);
     await controller.load();
@@ -89,12 +114,12 @@ void main() {
     );
 
     expect(controller.proxyMode, ProxyMode.manual);
-    expect(controller.networkEnvironment['NEXUS_SCRIPT_PROXY_MODE'], 'manual');
+    expect(controller.networkEnvironment['ATSUME_SCRIPT_PROXY_MODE'], 'manual');
     expect(
-      controller.networkEnvironment['NEXUS_SCRIPT_PROXY_HOST'],
+      controller.networkEnvironment['ATSUME_SCRIPT_PROXY_HOST'],
       '127.0.0.1',
     );
-    expect(controller.networkEnvironment['NEXUS_SCRIPT_PROXY_PORT'], '1080');
+    expect(controller.networkEnvironment['ATSUME_SCRIPT_PROXY_PORT'], '1080');
 
     final reloaded = AppSettingsController(dataDir: dataDir.path);
     await reloaded.load();
@@ -104,8 +129,8 @@ void main() {
 
     await reloaded.updateProxy(mode: ProxyMode.direct);
     expect(reloaded.networkEnvironment, <String, String>{
-      'NEXUS_SCRIPT_PROXY_MODE': 'direct',
-      'NEXUS_BANGUMI_MIRROR': '',
+      'ATSUME_SCRIPT_PROXY_MODE': 'direct',
+      'ATSUME_BANGUMI_MIRROR': '',
     });
   });
 
@@ -117,7 +142,7 @@ void main() {
 
     expect(controller.bangumiMirror, 'https://api.bangumi.lat');
     expect(
-      controller.networkEnvironment['NEXUS_BANGUMI_MIRROR'],
+      controller.networkEnvironment['ATSUME_BANGUMI_MIRROR'],
       'https://api.bangumi.lat',
     );
 

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/backend/backend_boot_state.dart';
+import 'package:atsume/core/backend/backend_boot_state.dart';
 
 void main() {
   test('copyWith 可以清空失败详情', () {

@@ -1,15 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart'
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart'
     show CatalogException;
-import 'package:nexus_desktop/features/favorites/data/favorite_repository.dart';
-import 'package:nexus_desktop/features/gallery/data/gallery_repository.dart';
-import 'package:nexus_desktop/features/gallery/gallery_page.dart';
-import 'package:nexus_desktop/features/gallery/model/gallery_models.dart';
-import 'package:nexus_desktop/features/shared/site_top_bar.dart';
+import 'package:atsume/features/catalog/model/work_models.dart'
+    show SearchSourceHealth;
+import 'package:atsume/features/favorites/data/favorite_repository.dart';
+import 'package:atsume/features/gallery/data/gallery_repository.dart';
+import 'package:atsume/features/gallery/gallery_page.dart';
+import 'package:atsume/features/gallery/model/gallery_models.dart';
+import 'package:atsume/features/shared/site_top_bar.dart';
 
 import 'fake_favorite_repository.dart';
 import 'fake_gallery_repository.dart';
@@ -35,7 +37,7 @@ Future<void> _pumpPage(
         ),
       ],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: GalleryPage(onNavigate: onNavigate),
       ),
     ),
@@ -97,6 +99,26 @@ void main() {
 
     expect(find.text('图库来源连接超时'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
+  });
+
+  testWidgets('图库来源失败时提示来源和原因，不只显示空结果', (tester) async {
+    final repository = FakeGalleryRepository(
+      sourceWarnings: const <SearchSourceHealth>[
+        SearchSourceHealth(
+          name: 'test',
+          displayName: '测试图库',
+          status: 'WATCH',
+          lastFailureReason: '站点限流',
+        ),
+      ],
+    );
+    await _pumpPage(tester, repository);
+
+    await _search(tester, 'cosplay');
+
+    expect(find.textContaining('没有找到'), findsOneWidget);
+    expect(find.text('部分来源最近请求失败'), findsOneWidget);
+    expect(find.textContaining('测试图库 · 最近失败：站点限流'), findsOneWidget);
   });
 
   testWidgets('来源列表读取失败时显示原因与重试，而不是“没有配置来源”', (tester) async {

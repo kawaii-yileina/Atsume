@@ -166,7 +166,7 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -187,7 +187,7 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
                 children: <Widget>[
                   Expanded(
                     child: ClipRRect(
-                      borderRadius: NexusRadii.lg,
+                      borderRadius: AtsumeRadii.lg,
                       child: Container(
                         color: Colors.black,
                         child: Stack(
@@ -196,14 +196,13 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
                             if (_initialized)
                               Webview(
                                 _controller!,
-                                // 视频播放本身不需要摄像头、麦克风、定位等权限；
-                                // 除插件无法识别的未知类型外一律拒绝。
+                                // 视频播放本身不需要摄像头、麦克风、定位等权限。
+                                // 一律拒绝：插件把无法识别的类型标成 unknown，
+                                // 放行 unknown 等于对未知能力默认放行（fail-open）。
                                 permissionRequested: (url, kind, initiated) =>
                                     Future<WebviewPermissionDecision>.value(
-                                      kind == WebviewPermissionKind.unknown
-                                          ? WebviewPermissionDecision.allow
-                                          : WebviewPermissionDecision.deny,
-                                    ),
+                                  WebviewPermissionDecision.deny,
+                                ),
                               ),
                             if (_loading && _error == null)
                               const Center(
@@ -272,7 +271,7 @@ class _VideoTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -289,7 +288,7 @@ class _VideoTopBar extends StatelessWidget {
             tooltip: '返回图集',
             icon: Icon(Icons.arrow_back, size: 20, color: colors.ink),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
             ),
           ),
           const SizedBox(width: 10),
@@ -319,7 +318,7 @@ class _VideoTopBar extends StatelessWidget {
             tooltip: '重新加载',
             icon: Icon(Icons.refresh, size: 19, color: colors.muted),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
             ),
           ),
           IconButton(
@@ -327,7 +326,7 @@ class _VideoTopBar extends StatelessWidget {
             tooltip: '复制视频地址',
             icon: Icon(Icons.link, size: 19, color: colors.muted),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
             ),
           ),
           const SizedBox(width: 10),

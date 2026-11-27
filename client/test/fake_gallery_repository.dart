@@ -1,9 +1,9 @@
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart'
+import 'package:atsume/features/catalog/data/catalog_repository.dart'
     show CatalogException;
-import 'package:nexus_desktop/features/catalog/model/work_models.dart'
-    show CatalogSource;
-import 'package:nexus_desktop/features/gallery/data/gallery_repository.dart';
-import 'package:nexus_desktop/features/gallery/model/gallery_models.dart';
+import 'package:atsume/features/catalog/model/work_models.dart'
+    show CatalogSource, SearchSourceHealth;
+import 'package:atsume/features/gallery/data/gallery_repository.dart';
+import 'package:atsume/features/gallery/model/gallery_models.dart';
 
 /// 测试用图库仓库：所有网络行为换成固定数据。
 class FakeGalleryRepository implements GalleryRepository {
@@ -16,6 +16,7 @@ class FakeGalleryRepository implements GalleryRepository {
     this.hot = const <String>[],
     this.detail,
     this.favoritedKeys = const <String>{},
+    this.sourceWarnings = const <SearchSourceHealth>[],
     this.searchError,
     this.detailError,
     this.sourcesError,
@@ -29,6 +30,7 @@ class FakeGalleryRepository implements GalleryRepository {
 
   /// 模拟后端回填的已收藏复合键。
   Set<String> favoritedKeys;
+  List<SearchSourceHealth> sourceWarnings;
   CatalogException? searchError;
   CatalogException? detailError;
   CatalogException? sourcesError;
@@ -65,6 +67,7 @@ class FakeGalleryRepository implements GalleryRepository {
       current: current,
       pageSize: pageSize,
       favoritedKeys: favoritedKeys,
+      sourceWarnings: sourceWarnings,
     );
   }
 

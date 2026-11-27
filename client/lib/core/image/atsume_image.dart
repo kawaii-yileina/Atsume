@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../backend/local_api_auth.dart';
 import 'disk_image_cache.dart';
 
 /// 图片字节下载函数；测试可注入假实现，避免真的联网。
@@ -15,8 +16,8 @@ typedef ImageBytesDownloader = Future<Uint8List?> Function(Uri uri);
 /// 读取顺序：本地文件 → 联网下载并写回本地 → 交给 Flutter 解码。
 /// 失败时抛异常，由 `Image.errorBuilder` 显示占位内容，不会静默显示错图。
 @immutable
-class NexusImageProvider extends ImageProvider<NexusImageProvider> {
-  const NexusImageProvider(
+class AtsumeImageProvider extends ImageProvider<AtsumeImageProvider> {
+  const AtsumeImageProvider(
     this.url, {
     this.cache,
     this.downloader,
@@ -34,18 +35,18 @@ class NexusImageProvider extends ImageProvider<NexusImageProvider> {
   DiskImageCache get _cache => cache ?? appDiskImageCache;
 
   @override
-  Future<NexusImageProvider> obtainKey(ImageConfiguration configuration) =>
-      SynchronousFuture<NexusImageProvider>(this);
+  Future<AtsumeImageProvider> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<AtsumeImageProvider>(this);
 
   @override
   ImageStreamCompleter loadImage(
-    NexusImageProvider key,
+    AtsumeImageProvider key,
     ImageDecoderCallback decode,
   ) {
     return MultiFrameImageStreamCompleter(
       codec: _loadAsync(key, decode),
       scale: key.scale,
-      debugLabel: 'NexusImage(${key.url})',
+      debugLabel: 'AtsumeImage(${key.url})',
       informationCollector: () => <DiagnosticsNode>[
         DiagnosticsProperty<String>('图片地址', key.url),
       ],
@@ -53,7 +54,7 @@ class NexusImageProvider extends ImageProvider<NexusImageProvider> {
   }
 
   Future<ui.Codec> _loadAsync(
-    NexusImageProvider key,
+    AtsumeImageProvider key,
     ImageDecoderCallback decode,
   ) async {
     final bytes = await _readOrDownload(key);
@@ -63,7 +64,7 @@ class NexusImageProvider extends ImageProvider<NexusImageProvider> {
     return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
   }
 
-  Future<Uint8List?> _readOrDownload(NexusImageProvider key) async {
+  Future<Uint8List?> _readOrDownload(AtsumeImageProvider key) async {
     final cache = key._cache;
     final cached = await cache.read(key.url);
     if (cached != null) {
@@ -86,14 +87,17 @@ class NexusImageProvider extends ImageProvider<NexusImageProvider> {
 
   /// 默认下载实现：走 Dart 的 `HttpClient`，因此自动继承系统代理设置。
   static Future<Uint8List?> _download(Uri uri) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.getUrl(uri);
       request.headers.set(
         HttpHeaders.acceptHeader,
         'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
       );
+      // 图片代理属于本地接口，需要带本次启动的令牌；外网图片不受影响。
+      LocalApiAuth.headersForUri(uri).forEach((name, value) {
+        request.headers.set(name, value);
+      });
       final response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
         await response.drain<void>();
@@ -107,20 +111,20 @@ class NexusImageProvider extends ImageProvider<NexusImageProvider> {
 
   @override
   bool operator ==(Object other) =>
-      other is NexusImageProvider && other.url == url && other.scale == scale;
+      other is AtsumeImageProvider && other.url == url && other.scale == scale;
 
   @override
   int get hashCode => Object.hash(url, scale);
 
   @override
-  String toString() => 'NexusImageProvider("$url")';
+  String toString() => 'AtsumeImageProvider("$url")';
 }
 
 /// 统一的网络图片组件：优先显示本地缓存，没有时才联网。
 ///
 /// 只接受各页面实际用到的参数，避免把 `Image.network` 的全部能力复制一遍。
-class NexusImage extends StatelessWidget {
-  const NexusImage(
+class AtsumeImage extends StatelessWidget {
+  const AtsumeImage(
     this.url, {
     super.key,
     this.fit = BoxFit.cover,
@@ -159,7 +163,7 @@ class NexusImage extends StatelessWidget {
       return errorWidget ?? placeholder ?? const SizedBox.shrink();
     }
     return Image(
-      image: NexusImageProvider(url, cache: cache, downloader: downloader),
+      image: AtsumeImageProvider(url, cache: cache, downloader: downloader),
       fit: fit,
       width: width,
       height: height,

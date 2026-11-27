@@ -30,13 +30,12 @@ final Provider<BackendService> backendServiceProvider =
 ///
 /// 端口在每次请求时从后端进程读取，避免启动期端口回退后仍指向旧端口；
 /// 首次请求前还会等待服务就绪，启动窗口内的页面表现为正常的加载状态。
-final Provider<LocalApiClient> localApiClientProvider = Provider<LocalApiClient>(
-  (ref) {
-    final service = ref.watch(backendServiceProvider);
-    final boot = ref.watch(backendBootProvider.notifier);
-    return LocalApiClient(backend: service, ensureReady: boot.ensureReady);
-  },
-);
+final Provider<LocalApiClient> localApiClientProvider =
+    Provider<LocalApiClient>((ref) {
+      final service = ref.watch(backendServiceProvider);
+      final boot = ref.watch(backendBootProvider.notifier);
+      return LocalApiClient(backend: service, ensureReady: boot.ensureReady);
+    });
 
 final NotifierProvider<BackendBootController, BackendBootState>
 backendBootProvider = NotifierProvider<BackendBootController, BackendBootState>(
@@ -97,15 +96,12 @@ class BackendBootController extends Notifier<BackendBootState> {
         phase: BackendPhase.launching,
         message: '正在启动本地服务',
       );
-      final reused = await service.launch();
+      await service.launch();
 
       if (!ref.mounted) {
         return;
       }
-      state = state.copyWith(
-        phase: BackendPhase.waiting,
-        message: reused ? '正在连接已在运行的服务' : '正在等待接口就绪',
-      );
+      state = state.copyWith(phase: BackendPhase.waiting, message: '正在等待接口就绪');
 
       await service.waitUntilReady(
         onTick: (elapsed) {
@@ -144,10 +140,7 @@ class BackendBootController extends Notifier<BackendBootState> {
       });
     } on BackendException catch (error) {
       _bootFuture = null;
-      AppLogger.instance.warn(
-        '后端启动失败：${error.message}',
-        error: error.detail,
-      );
+      AppLogger.instance.warn('后端启动失败：${error.message}', error: error.detail);
       if (!ref.mounted) {
         return;
       }

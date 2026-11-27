@@ -157,19 +157,19 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
     const presets = <({String url, String referer})>[
       (
         url: 'http://127.0.0.1:8123/720p.mp4',
-        referer: 'https://nexus.test/player',
+        referer: 'https://atsume.test/player',
       ),
       (
         url: 'http://127.0.0.1:8123/4k.mp4',
-        referer: 'https://nexus.test/player',
+        referer: 'https://atsume.test/player',
       ),
       (
         url: 'http://127.0.0.1:8123/still1080.mp4',
-        referer: 'https://nexus.test/player',
+        referer: 'https://atsume.test/player',
       ),
       (
         url: 'http://127.0.0.1:8123/hls/index.m3u8',
-        referer: 'https://nexus.test/player',
+        referer: 'https://atsume.test/player',
       ),
     ];
     final preset = presets[_cycleIndex % presets.length];
@@ -337,7 +337,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final playing = _playing || _engine.isPlaying;
 
@@ -448,7 +448,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
     );
   }
 
-  Widget _buildStage(NexusColors colors) {
+  Widget _buildStage(AtsumeColors colors) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 860),
       decoration: BoxDecoration(
@@ -462,7 +462,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
     );
   }
 
-  Widget _buildTransport(NexusColors colors, TextTheme textTheme) {
+  Widget _buildTransport(AtsumeColors colors, TextTheme textTheme) {
     final max = _duration.inMilliseconds == 0
         ? 1.0
         : _duration.inMilliseconds.toDouble();
@@ -525,7 +525,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
     );
   }
 
-  Widget _buildSourceForm(NexusColors colors, TextTheme textTheme) {
+  Widget _buildSourceForm(AtsumeColors colors, TextTheme textTheme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -551,7 +551,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
                 foregroundColor: colors.accent,
                 side: BorderSide(color: colors.accent),
                 shape: const RoundedRectangleBorder(
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 18,
@@ -576,7 +576,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
                 decoration: const InputDecoration(
                   isDense: true,
                   border: UnderlineInputBorder(),
-                  hintText: '可留空；本地测试填 https://nexus.test/player',
+                  hintText: '可留空；本地测试填 https://atsume.test/player',
                 ),
               ),
             ),
@@ -595,14 +595,14 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
               label: '本地 720p + Referer',
               onPressed: () => _usePreset(
                 url: 'http://127.0.0.1:8123/720p.mp4',
-                referer: 'https://nexus.test/player',
+                referer: 'https://atsume.test/player',
               ),
             ),
             _PresetButton(
               label: '本地 4K + Referer',
               onPressed: () => _usePreset(
                 url: 'http://127.0.0.1:8123/4k.mp4',
-                referer: 'https://nexus.test/player',
+                referer: 'https://atsume.test/player',
               ),
             ),
             _PresetButton(
@@ -615,7 +615,7 @@ class _PlayerProbePageState extends ConsumerState<PlayerProbePage> {
     );
   }
 
-  Widget _buildStats(NexusColors colors, TextTheme textTheme) {
+  Widget _buildStats(AtsumeColors colors, TextTheme textTheme) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -655,7 +655,7 @@ class _PresetButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(

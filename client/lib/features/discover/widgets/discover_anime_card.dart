@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
-import '../../shared/nexus_cover.dart';
+import '../../shared/atsume_cover.dart';
 import '../model/discover_models.dart';
 
 /// 发现页的一张番剧卡片。
@@ -36,7 +36,7 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final anime = widget.anime;
     final metaLine = widget.showYear
@@ -56,7 +56,7 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
           color: _hovered
               ? colors.accent.withValues(alpha: 0.06)
               : Colors.transparent,
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
           border: Border.all(
             color: _hovered
                 ? colors.accent.withValues(alpha: 0.32)
@@ -65,7 +65,7 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
         ),
         child: InkWell(
           onTap: widget.onTap,
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
           hoverColor: Colors.transparent,
           child: Padding(
             padding: const EdgeInsets.all(4),
@@ -80,7 +80,7 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
                   child: AspectRatio(
                     aspectRatio: 2 / 3,
                     child: ClipRRect(
-                      borderRadius: NexusRadii.md,
+                      borderRadius: AtsumeRadii.md,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           border: Border.all(
@@ -88,16 +88,16 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
                                 ? colors.accent.withValues(alpha: 0.45)
                                 : colors.hairline,
                           ),
-                          borderRadius: NexusRadii.md,
+                          borderRadius: AtsumeRadii.md,
                         ),
                         child: Stack(
                           fit: StackFit.expand,
                           children: <Widget>[
-                            NexusCover(
+                            AtsumeCover(
                               url: anime.coverUrl,
                               placeholder: ColoredBox(color: colors.panel),
-                              emptyWidget: const NexusCoverUnavailable(),
-                              errorWidget: const NexusCoverUnavailable(),
+                              emptyWidget: const AtsumeCoverUnavailable(),
+                              errorWidget: const AtsumeCoverUnavailable(),
                             ),
                             if (widget.watching)
                               Positioned(
@@ -109,7 +109,7 @@ class _DiscoverAnimeCardState extends State<DiscoverAnimeCard> {
                                     padding: const EdgeInsets.all(5),
                                     decoration: BoxDecoration(
                                       color: colors.accent,
-                                      borderRadius: NexusRadii.sm,
+                                      borderRadius: AtsumeRadii.sm,
                                     ),
                                     child: Icon(
                                       Icons.bookmark_rounded,

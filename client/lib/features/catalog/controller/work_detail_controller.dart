@@ -78,8 +78,10 @@ class WorkDetailController extends ChangeNotifier {
   /// 快照是否已经超过可直接信任的窗口（剧集可能已更新）。
   bool get isCachedDetailStale {
     final at = _cachedAt;
-    return at != null && DateTime.now().difference(at) > WorkDetailCacheStore.staleAfter;
+    return at != null &&
+        DateTime.now().difference(at) > WorkDetailCacheStore.staleAfter;
   }
+
   List<SourceProbe> get probes => _probes;
   bool get probing => _probing;
   bool get probeDone => _probeDone;
@@ -323,7 +325,7 @@ class WorkDetailController extends ChangeNotifier {
     final title = _detail?.summary.title ?? item.title;
     final type = _detail?.summary.type ?? item.type;
     _probeSubscription = repository
-        .probeSources(title: title, type: type)
+        .probeSources(title: title, type: type, detailUrl: _probeDetailUrl())
         .listen(
           _onProbe,
           onError: (Object error) {
@@ -344,6 +346,24 @@ class WorkDetailController extends ChangeNotifier {
             _notify();
           },
         );
+  }
+
+  /// 探源时优先使用详情页的真实来源地址。
+  ///
+  /// 搜索卡片进入详情时，`summary.sourceUrl` 就是该作品在来源站的页面；
+  /// 缓存或旧接口没有它时退回 `detailUrl`。来源站对完整标题的搜索排名并不可靠，
+  /// 编号作品经常排到第一页之外，只按标题探测会出现“有详情但一个来源都没有”。
+  String _probeDetailUrl() {
+    final summary = _detail?.summary;
+    if (summary != null) {
+      if (summary.sourceUrl.isNotEmpty) {
+        return summary.sourceUrl;
+      }
+      if (summary.detailUrl.isNotEmpty) {
+        return summary.detailUrl;
+      }
+    }
+    return item.detailUrl;
   }
 
   void _onProbe(SourceProbe probe) {

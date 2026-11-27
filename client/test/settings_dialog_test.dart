@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/core/settings/app_settings.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/settings/download_settings_dialog.dart';
+import 'package:atsume/core/settings/app_settings.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/settings/download_settings_dialog.dart';
 
 /// 设置弹窗里的 Bangumi 镜像输入与校验。
 void main() {
@@ -42,7 +42,7 @@ void main() {
       ProviderScope(
         overrides: [appSettingsProvider.overrideWith((ref) => settings)],
         child: MaterialApp(
-          theme: buildNexusTheme(NexusPalette.light),
+          theme: buildAtsumeTheme(AtsumePalette.light),
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(

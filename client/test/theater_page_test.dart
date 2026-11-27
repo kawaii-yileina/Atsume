@@ -6,18 +6,19 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/core/backend/local_api_client.dart';
-import 'package:nexus_desktop/core/player/player_engine.dart';
-import 'package:nexus_desktop/core/player/player_engine_provider.dart';
-import 'package:nexus_desktop/core/player/player_source.dart';
-import 'package:nexus_desktop/core/player/rtx_vsr_support.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/player/controller/theater_window.dart';
-import 'package:nexus_desktop/features/player/data/danmaku_repository.dart';
-import 'package:nexus_desktop/features/player/model/danmaku_models.dart';
-import 'package:nexus_desktop/features/player/model/playback_session.dart';
-import 'package:nexus_desktop/features/player/theater_page.dart';
+import 'package:atsume/core/backend/local_api_client.dart';
+import 'package:atsume/core/player/player_engine.dart';
+import 'package:atsume/core/player/player_engine_provider.dart';
+import 'package:atsume/core/player/player_source.dart';
+import 'package:atsume/core/player/rtx_vsr_support.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/player/controller/theater_window.dart';
+import 'package:atsume/features/player/data/danmaku_repository.dart';
+import 'package:atsume/features/player/model/danmaku_models.dart';
+import 'package:atsume/features/player/model/playback_session.dart';
+import 'package:atsume/features/player/theater_page.dart';
+import 'package:atsume/features/player/widgets/danmaku_settings_panel.dart';
 
 class _FakePlayerEngine implements PlayerEngine {
   final StreamController<bool> _playing = StreamController<bool>.broadcast();
@@ -368,8 +369,9 @@ Future<_FakePlayerEngine> _pumpTheater(
   bool emitWidthOnOpen = true,
   bool rtxAvailable = false,
   String? contentType,
+  Size viewSize = const Size(1600, 900),
 }) async {
-  tester.view.physicalSize = const Size(1600, 900);
+  tester.view.physicalSize = viewSize;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -392,7 +394,7 @@ Future<_FakePlayerEngine> _pumpTheater(
         rtxVsrSupportProvider.overrideWith((ref) => rtxAvailable),
       ],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: TheaterPage(session: session, window: _FakeTheaterWindow()),
       ),
     ),
@@ -609,7 +611,9 @@ void main() {
   testWidgets('弹幕源弹窗可以搜索并切换分集', (tester) async {
     await _pumpTheater(tester);
 
-    await tester.tap(find.text('B站').first);
+    await tester.tap(find.byTooltip('弹幕设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索分集…'));
     await tester.pumpAndSettle();
     expect(find.text('选择弹幕源'), findsOneWidget);
 
@@ -629,16 +633,56 @@ void main() {
     await _disposeTheater(tester);
   });
 
-  testWidgets('设置面板可以关闭弹幕', (tester) async {
+  testWidgets('弹幕设置面板可以关闭弹幕并调整显示参数', (tester) async {
     await _pumpTheater(tester);
 
-    await tester.tap(find.byTooltip('播放设置'));
+    await tester.tap(find.byTooltip('弹幕设置'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('danmaku-settings-panel')), findsOneWidget);
+    expect(find.text('弹幕设置'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('danmaku-enabled')));
+    await tester.pump();
+    final control = tester.widget<TheaterDanmakuControl>(
+      find.byType(TheaterDanmakuControl),
+    );
+    expect(control.danmaku.enabled, isFalse);
+
+    // 透明度滑杆拉到最右后，面板上的百分比要跟着更新。
+    await tester.drag(
+      find.byKey(const ValueKey<String>('danmaku-opacity')),
+      const Offset(200, 0),
+    );
+    await tester.pump();
+    expect(find.text('100%'), findsOneWidget);
+    expect(control.danmaku.opacity, 1);
+
+    // 类型胶囊直接控制对应弹幕是否显示。
+    await tester.tap(find.text('顶部'));
+    await tester.pump();
+    expect(control.danmaku.hideTop, isTrue);
+
+    // 点面板外面关闭，控件恢复自动隐藏。
+    await tester.tapAt(const Offset(12, 12));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('danmaku-settings-panel')), findsNothing);
+
+    await _disposeTheater(tester);
+  });
+
+  testWidgets('窄窗口里弹幕面板不超出屏幕', (tester) async {
+    await _pumpTheater(tester, viewSize: const Size(1024, 620));
+
+    await tester.tap(find.byTooltip('弹幕设置'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey<String>('danmaku-off')));
-    await tester.pump();
-
-    expect(find.byKey(const ValueKey<String>('danmaku-off')), findsOneWidget);
+    final panel = find.byKey(const Key('danmaku-settings-panel'));
+    expect(panel, findsOneWidget);
+    // 面板顶部不能跑到窗口外，底部要给底栏留位置。
+    final rect = tester.getRect(panel);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(620));
+    expect(tester.takeException(), isNull);
 
     await _disposeTheater(tester);
   });

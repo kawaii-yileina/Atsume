@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
 import '../controller/studio_controller.dart';
+import '../data/script_transfer_service.dart';
 import '../model/studio_models.dart';
 import 'source_code_sheet.dart';
 import 'source_health_sheet.dart';
@@ -17,7 +18,7 @@ class StudioSourcesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final sources = controller.filteredSources;
 
@@ -28,13 +29,14 @@ class StudioSourcesSection extends StatelessWidget {
           title: '脚本源',
           subtitle: '内置源随安装包提供，自己接入的源也在这里管理。搜索、详情、播放解析分别统计，试跑不计入。',
           trailing: <Widget>[
+            _SourceTransferActions(controller: controller),
             OutlinedButton(
               onPressed: () => unawaited(_reloadScripts(context)),
               style: OutlinedButton.styleFrom(
                 foregroundColor: colors.ink,
                 side: BorderSide(color: colors.hairline),
                 shape: const RoundedRectangleBorder(
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -110,7 +112,7 @@ class StudioSourcesSection extends StatelessWidget {
                   backgroundColor: colors.accent,
                   foregroundColor: colors.onAccent,
                   shape: const RoundedRectangleBorder(
-                    borderRadius: NexusRadii.md,
+                    borderRadius: AtsumeRadii.md,
                   ),
                 ),
                 child: const Text('去接入'),
@@ -142,6 +144,208 @@ class StudioSourcesSection extends StatelessWidget {
   }
 }
 
+/// 脚本源顶部的导入/导出入口。
+///
+/// 文件选择和覆盖确认放在这里，实际导入和刷新交给 controller，
+/// 避免把文件读写散落到页面各处。
+class _SourceTransferActions extends StatefulWidget {
+  const _SourceTransferActions({required this.controller});
+
+  final StudioController controller;
+
+  @override
+  State<_SourceTransferActions> createState() => _SourceTransferActionsState();
+}
+
+class _SourceTransferActionsState extends State<_SourceTransferActions> {
+  bool _busy = false;
+
+  Future<void> _importScripts() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final files = await pickScriptFiles();
+      if (!mounted || files.isEmpty) {
+        return;
+      }
+      final existingNames = widget.controller.sources
+          .map((source) => source.scriptName)
+          .toSet();
+      final seenNames = <String>{};
+      final skipped = <String>[];
+      final importable = <ScriptImportFile>[];
+      for (final file in files) {
+        final scriptName = file.scriptName;
+        if (scriptName == null) {
+          skipped.add('${file.fileName}：没有识别到 atsume-script 元数据');
+          continue;
+        }
+        if (!seenNames.add(scriptName)) {
+          skipped.add('${file.fileName}：与本次选择的其他文件同名');
+          continue;
+        }
+        importable.add(file);
+      }
+      if (importable.isEmpty) {
+        showStudioMessage(
+          context,
+          skipped.isEmpty ? '没有可导入的脚本。' : '没有可导入的脚本。${skipped.first}',
+          error: true,
+        );
+        return;
+      }
+
+      final overwriteNames = importable
+          .where((file) => existingNames.contains(file.scriptName))
+          .map((file) => file.scriptName!)
+          .toSet();
+      final newNames = importable
+          .where((file) => !overwriteNames.contains(file.scriptName))
+          .map((file) => file.scriptName!)
+          .toList();
+      final message = StringBuffer('将导入 ${importable.length} 个脚本。');
+      if (newNames.isNotEmpty) {
+        message.write('\n新增：${newNames.join('、')}');
+      }
+      if (overwriteNames.isNotEmpty) {
+        message.write('\n覆盖同名：${overwriteNames.join('、')}，旧内容会保留为历史版本。');
+      }
+      if (skipped.isNotEmpty) {
+        message.write('\n跳过：${skipped.join('；')}');
+      }
+      final confirmed = await confirmStudioAction(
+        context,
+        title: '导入脚本',
+        message: message.toString(),
+        confirmLabel: '导入',
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+
+      var imported = 0;
+      var overwritten = 0;
+      final errors = <String>[];
+      for (final file in importable) {
+        final isOverwrite = overwriteNames.contains(file.scriptName);
+        try {
+          await widget.controller.importScript(
+            file.content,
+            overwrite: isOverwrite,
+          );
+          if (isOverwrite) {
+            overwritten++;
+          } else {
+            imported++;
+          }
+        } catch (error) {
+          errors.add('${file.fileName}：$error');
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      if (errors.isEmpty) {
+        showStudioMessage(context, '导入完成：新增 $imported 个，覆盖 $overwritten 个。');
+      } else {
+        showStudioMessage(
+          context,
+          '导入完成：成功 ${imported + overwritten} 个，失败 ${errors.length} 个。${errors.first}',
+          error: true,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        showStudioMessage(context, '导入失败：$error', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _exportAll() async {
+    if (_busy) {
+      return;
+    }
+    String? directory;
+    try {
+      directory = await pickScriptExportDirectory();
+    } catch (error) {
+      if (mounted) {
+        showStudioMessage(context, '打开目录选择器失败：$error', error: true);
+      }
+      return;
+    }
+    if (!mounted || directory == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    var exported = 0;
+    final errors = <String>[];
+    try {
+      for (final source in widget.controller.sources) {
+        try {
+          final content = await widget.controller.readContentForSource(source);
+          final path = scriptPathInDirectory(directory, source.scriptName);
+          await writeScriptFile(path, content);
+          exported++;
+        } catch (error) {
+          errors.add('${source.scriptName}：$error');
+        }
+      }
+      if (!mounted) {
+        return;
+      }
+      if (errors.isEmpty) {
+        showStudioMessage(context, '已导出 $exported 个脚本到 $directory');
+      } else {
+        showStudioMessage(
+          context,
+          '已导出 $exported 个脚本，失败 ${errors.length} 个。${errors.first}',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
+    final style = OutlinedButton.styleFrom(
+      foregroundColor: colors.ink,
+      side: BorderSide(color: colors.hairline),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      minimumSize: Size.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        OutlinedButton(
+          onPressed: _busy ? null : () => unawaited(_importScripts()),
+          style: style,
+          child: const Text('导入脚本'),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton(
+          onPressed: _busy ? null : () => unawaited(_exportAll()),
+          style: style,
+          child: const Text('导出全部'),
+        ),
+      ],
+    );
+  }
+}
+
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,
@@ -155,18 +359,18 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.pill,
+      borderRadius: AtsumeRadii.pill,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? colors.accent.withValues(alpha: 0.10) : null,
           border: Border.all(color: selected ? colors.accent : colors.hairline),
-          borderRadius: NexusRadii.pill,
+          borderRadius: AtsumeRadii.pill,
         ),
         child: Text(
           label,
@@ -271,9 +475,35 @@ class _SourceRowState extends State<_SourceRow> {
     widget.controller.startFix(_source);
   }
 
+  Future<void> _export() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final content = await widget.controller.readContentForSource(_source);
+      final path = await pickScriptExportPath(_source.scriptName);
+      if (path == null) {
+        return;
+      }
+      await writeScriptFile(path, content);
+      if (mounted) {
+        showStudioMessage(context, '已导出到 $path');
+      }
+    } catch (error) {
+      if (mounted) {
+        showStudioMessage(context, '导出失败：$error', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final source = _source;
     final host = source.host.isNotEmpty
@@ -348,7 +578,7 @@ class _SourceRowState extends State<_SourceRow> {
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.labelSmall?.copyWith(
                         fontSize: 10.5,
-                        fontFamily: NexusFonts.mono,
+                        fontFamily: AtsumeFonts.mono,
                       ),
                     ),
                   ],
@@ -395,13 +625,18 @@ class _SourceRowState extends State<_SourceRow> {
                     EdgeInsets.symmetric(vertical: 6),
                   ),
                   shape: const WidgetStatePropertyAll<OutlinedBorder>(
-                    RoundedRectangleBorder(borderRadius: NexusRadii.md),
+                    RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
                   ),
                   side: WidgetStatePropertyAll<BorderSide>(
                     BorderSide(color: colors.hairline),
                   ),
                 ),
                 menuChildren: <Widget>[
+                  _menuItem(
+                    context,
+                    label: '导出脚本',
+                    onTap: () => unawaited(_export()),
+                  ),
                   _menuItem(context, label: '修复这个源', onTap: _fix),
                   if (source.editable && !source.shadowedBuiltin)
                     _menuItem(
@@ -423,7 +658,7 @@ class _SourceRowState extends State<_SourceRow> {
                   icon: Icon(Icons.more_horiz, size: 18, color: colors.muted),
                   style: IconButton.styleFrom(
                     shape: const RoundedRectangleBorder(
-                      borderRadius: NexusRadii.sm,
+                      borderRadius: AtsumeRadii.sm,
                     ),
                   ),
                 ),
@@ -436,11 +671,12 @@ class _SourceRowState extends State<_SourceRow> {
   }
 
   Widget _menuItem(
-    BuildContext context, {    required String label,
+    BuildContext context, {
+    required String label,
     required VoidCallback onTap,
     bool danger = false,
   }) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return MenuItemButton(
       onPressed: () {
@@ -481,7 +717,7 @@ class _HealthCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final label = active ? health.statusLabel : '已停用';
     final tone = !active
@@ -495,7 +731,7 @@ class _HealthCell extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.sm,
+      borderRadius: AtsumeRadii.sm,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 4),
         child: Column(
@@ -506,7 +742,10 @@ class _HealthCell extends StatelessWidget {
                 Container(
                   width: 6,
                   height: 6,
-                  decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: tone,
+                    shape: BoxShape.circle,
+                  ),
                 ),
                 const SizedBox(width: 7),
                 Flexible(

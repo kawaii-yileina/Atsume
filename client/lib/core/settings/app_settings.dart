@@ -33,6 +33,16 @@ class AppSettingsController extends ChangeNotifier {
   bool _lowMemoryMode = false;
   bool _loaded = false;
 
+  /// 设置文件损坏并回落到默认值时的提示，由启动界面展示一次。
+  String? _loadWarning;
+
+  /// 最近一次保存设置失败的原因；成功后清空。
+  String? _saveWarning;
+
+  String? get loadWarning => _loadWarning;
+
+  String? get saveWarning => _saveWarning;
+
   bool get loaded => _loaded;
 
   /// 首次读取设置文件完成；下载前等待它，避免把已有自定义目录误判为未设置。
@@ -51,7 +61,7 @@ class AppSettingsController extends ChangeNotifier {
     if (userProfile == null || userProfile.trim().isEmpty) {
       return p.join(dataDir, 'downloads');
     }
-    return p.join(userProfile, 'Downloads', 'NexusSearch');
+    return p.join(userProfile, 'Downloads', 'Atsume');
   }
 
   String get downloadDir =>
@@ -83,16 +93,16 @@ class AppSettingsController extends ChangeNotifier {
 
   /// 启动后端时使用的网络参数。
   ///
-  /// 后端配置前缀是 `nexus.script` 与 `nexus.bangumi`，Spring 的环境变量绑定
-  /// 要求 `NEXUS_SCRIPT_PROXY_MODE` 这种带前缀的名字；写成 `SCRIPT_PROXY_MODE`
+  /// 后端配置前缀是 `atsume.script` 与 `atsume.bangumi`，Spring 的环境变量绑定
+  /// 要求 `ATSUME_SCRIPT_PROXY_MODE` 这种带前缀的名字；写成 `SCRIPT_PROXY_MODE`
   /// 会被静默忽略，表现为设置里选了手动代理、后端仍然跟随系统。
   Map<String, String> get networkEnvironment => <String, String>{
-    'NEXUS_SCRIPT_PROXY_MODE': _proxyMode.value,
+    'ATSUME_SCRIPT_PROXY_MODE': _proxyMode.value,
     if (_proxyMode == ProxyMode.manual) ...<String, String>{
-      'NEXUS_SCRIPT_PROXY_HOST': _proxyHost,
-      'NEXUS_SCRIPT_PROXY_PORT': '$_proxyPort',
+      'ATSUME_SCRIPT_PROXY_HOST': _proxyHost,
+      'ATSUME_SCRIPT_PROXY_PORT': '$_proxyPort',
     },
-    'NEXUS_BANGUMI_MIRROR': _bangumiMirror,
+    'ATSUME_BANGUMI_MIRROR': _bangumiMirror,
   };
 
   Future<void> load() async {
@@ -110,7 +120,8 @@ class AppSettingsController extends ChangeNotifier {
           }
           _downloadDirConfirmed =
               decoded['downloadDirConfirmed'] == true || hasCustomDownloadDir;
-          _proxyMode = ProxyMode.fromValue(decoded['proxyMode'] as String?);
+          final proxyMode = decoded['proxyMode'];
+          _proxyMode = ProxyMode.fromValue(proxyMode is String ? proxyMode : null);
           final proxyHost = decoded['proxyHost'];
           if (proxyHost is String && proxyHost.trim().isNotEmpty) {
             _proxyHost = proxyHost.trim();
@@ -129,13 +140,12 @@ class AppSettingsController extends ChangeNotifier {
           _lowMemoryMode = decoded['lowMemoryMode'] == true;
         }
       }
-    } on FormatException {
-      // 设置文件损坏时回到默认值，不让应用因为一个辅助配置起不来。
-      _downloadDir = null;
-      _downloadDirConfirmed = false;
-    } on FileSystemException {
-      _downloadDir = null;
-      _downloadDirConfirmed = false;
+    } catch (error) {
+      // 设置是辅助数据：被手工改坏、磁盘读失败都不能让窗口白屏。
+      // 全部回落到默认值，并留下可见提示，用户至少知道配置被重置了。
+      _resetToDefaults();
+      _loadWarning = '设置文件损坏或无法读取，已恢复默认设置。';
+      debugPrint('应用设置读取失败，已恢复默认值：$error');
     } finally {
       _loaded = true;
       _applyImageCacheLimits();
@@ -151,25 +161,39 @@ class AppSettingsController extends ChangeNotifier {
     }
   }
 
-  Future<void> setDownloadDir(String? path) async {
+  /// 读取失败时清掉可能只赋值了一半的字段。
+  void _resetToDefaults() {
+    _downloadDir = null;
+    _downloadDirConfirmed = false;
+    _proxyMode = ProxyMode.system;
+    _proxyHost = '';
+    _proxyPort = 7890;
+    _bangumiMirror = '';
+    _defaultShaderQuality = ShaderQuality.balanced;
+    _autoShaderStyle = true;
+    _forcedShaderStyle = ShaderStyle.anime;
+    _lowMemoryMode = false;
+  }
+
+  Future<bool> setDownloadDir(String? path) async {
     final value = path?.trim();
     _downloadDir = value == null || value.isEmpty ? null : value;
     // 明确选了目录就视为已确认；恢复默认时重新提醒一次。
     _downloadDirConfirmed = _downloadDir != null;
     notifyListeners();
-    await _save();
+    return _save();
   }
 
   /// 用户选择“使用默认目录”后记住，后续下载不再重复弹窗。
-  Future<void> confirmDefaultDownloadDir() async {
+  Future<bool> confirmDefaultDownloadDir() async {
     _downloadDir = null;
     _downloadDirConfirmed = true;
     notifyListeners();
-    await _save();
+    return _save();
   }
 
   /// 保存代理模式；Dart 侧立即生效，后端参数在下次启动时生效。
-  Future<void> updateProxy({
+  Future<bool> updateProxy({
     required ProxyMode mode,
     String host = '',
     int port = 0,
@@ -185,18 +209,18 @@ class AppSettingsController extends ChangeNotifier {
       host: _proxyHost,
       port: _proxyPort,
     );
-    await _save();
+    return _save();
   }
 
   /// 保存 Bangumi 镜像地址；后端参数在下次启动时生效。
-  Future<void> updateBangumiMirror(String mirror) async {
+  Future<bool> updateBangumiMirror(String mirror) async {
     _bangumiMirror = mirror.trim();
     notifyListeners();
-    await _save();
+    return _save();
   }
 
   /// 保存默认超分偏好；只影响之后打开的播放器，当前播放不受影响。
-  Future<void> updateShaderPreferences({
+  Future<bool> updateShaderPreferences({
     required ShaderQuality quality,
     required bool autoStyle,
     required ShaderStyle style,
@@ -205,18 +229,18 @@ class AppSettingsController extends ChangeNotifier {
     _autoShaderStyle = autoStyle;
     _forcedShaderStyle = style;
     notifyListeners();
-    await _save();
+    return _save();
   }
 
   /// 保存低内存模式；图片缓存上限立即生效，页签释放从下一次切换开始。
-  Future<void> updateLowMemoryMode(bool enabled) async {
+  Future<bool> updateLowMemoryMode(bool enabled) async {
     if (_lowMemoryMode == enabled) {
-      return;
+      return true;
     }
     _lowMemoryMode = enabled;
     _applyImageCacheLimits();
     notifyListeners();
-    await _save();
+    return _save();
   }
 
   /// 按内存模式设置 Flutter 图片内存缓存上限。
@@ -239,7 +263,8 @@ class AppSettingsController extends ChangeNotifier {
     }
   }
 
-  static ShaderQuality _qualityFrom(Object? value) {    final name = value is String ? value : '';
+  static ShaderQuality _qualityFrom(Object? value) {
+    final name = value is String ? value : '';
     return ShaderQuality.values.firstWhere(
       (quality) => quality.name == name,
       orElse: () => ShaderQuality.balanced,
@@ -254,11 +279,13 @@ class AppSettingsController extends ChangeNotifier {
     );
   }
 
-  Future<void> _save() async {
+  Future<bool> _save() async {
+    final file = File(_settingsPath);
+    // 先写临时文件再改名：写到一半崩溃或断电时，原设置文件仍然完整。
+    final temp = File('${file.path}.tmp');
     try {
-      final file = File(_settingsPath);
       await file.parent.create(recursive: true);
-      await file.writeAsString(
+      await temp.writeAsString(
         jsonEncode(<String, Object?>{
           'downloadDir': _downloadDir,
           'downloadDirConfirmed': _downloadDirConfirmed,
@@ -271,9 +298,28 @@ class AppSettingsController extends ChangeNotifier {
           'forcedShaderStyle': _forcedShaderStyle.name,
           'lowMemoryMode': _lowMemoryMode,
         }),
+        flush: true,
       );
-    } on FileSystemException catch (error) {
-      debugPrint('保存应用设置失败：${error.message}');
+      await temp.rename(file.path);
+      if (_saveWarning != null) {
+        _saveWarning = null;
+        notifyListeners();
+      }
+      return true;
+    } on Object catch (error) {
+      // 磁盘满、只读目录、杀毒软件锁住临时文件都可能失败。
+      // 必须把失败暴露给界面：不能出现“界面显示已保存、重启后恢复旧值”。
+      _saveWarning = '设置保存失败，重启后可能恢复为旧值：$error';
+      debugPrint(_saveWarning);
+      notifyListeners();
+      try {
+        if (await temp.exists()) {
+          await temp.delete();
+        }
+      } on Object {
+        // 临时文件清理失败无关紧要，下次写入会覆盖。
+      }
+      return false;
     }
   }
 

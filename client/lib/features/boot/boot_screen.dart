@@ -11,7 +11,7 @@ import '../shared/brand_header.dart';
 
 /// 后端启动失败时的兜底页。
 ///
-/// 正常启动不再经过这里：首帧直接进入工作区，页面各自显示加载态。
+/// 正常启动直接进入工作区，页面各自显示加载态，不经过这里。
 /// 只有本地服务确实起不来、所有依赖后端的页面都无法使用时，才整体退回本页，
 /// 并给出可读原因、日志位置和重试入口，不展示端口、进程号等技术细节。
 class BootScreen extends ConsumerWidget {
@@ -32,7 +32,7 @@ class BootScreen extends ConsumerWidget {
             Divider(
               height: 1,
               thickness: 1,
-              color: Theme.of(context).extension<NexusColors>()!.hairline,
+              color: Theme.of(context).extension<AtsumeColors>()!.hairline,
             ),
             Expanded(
               child: state.hasFailed
@@ -52,7 +52,7 @@ class _PreparingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return Center(
       child: Column(
@@ -82,7 +82,7 @@ class _FailureView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return SingleChildScrollView(
@@ -120,7 +120,7 @@ class _FailureView extends ConsumerWidget {
                       backgroundColor: colors.accent,
                       foregroundColor: colors.onAccent,
                       shape: const RoundedRectangleBorder(
-                        borderRadius: NexusRadii.md,
+                        borderRadius: AtsumeRadii.md,
                       ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 22,
@@ -136,7 +136,7 @@ class _FailureView extends ConsumerWidget {
                       foregroundColor: colors.accent,
                       side: BorderSide(color: colors.hairline),
                       shape: const RoundedRectangleBorder(
-                        borderRadius: NexusRadii.md,
+                        borderRadius: AtsumeRadii.md,
                       ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
@@ -173,15 +173,14 @@ class _FailureView extends ConsumerWidget {
     }
     final opened = await openDirectory(p.dirname(logPath));
     if (!opened && context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('日志目录还不存在，请先重试一次。')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('日志目录还不存在，请先重试一次。')));
     }
   }
 
   Future<void> _copyDiagnostics(BuildContext context) async {
     final buffer = StringBuffer()
-      ..writeln('NexusSearch 启动诊断')
+      ..writeln('Atsume 启动诊断')
       ..writeln('时间：${DateTime.now().toIso8601String()}')
       ..writeln('阶段：${state.phase.name}')
       ..writeln('提示：${state.message}');
@@ -197,8 +196,7 @@ class _FailureView extends ConsumerWidget {
     if (!context.mounted) {
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('诊断信息已复制，可以直接粘贴到反馈里。')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('诊断信息已复制，可以直接粘贴到反馈里。')));
   }
 }

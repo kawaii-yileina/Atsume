@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/player/rtx_vsr_scale.dart';
+import 'package:atsume/core/player/rtx_vsr_scale.dart';
 
 /// VSR 倍率必须按实际渲染目标计算，避免“先放大再缩回”导致看不出效果。
 void main() {

@@ -17,7 +17,7 @@ class MineSectionRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return SizedBox(
@@ -31,9 +31,9 @@ class MineSectionRail extends StatelessWidget {
             InkWell(
               onTap: () => onSelected(item),
               hoverColor: colors.hairline.withValues(alpha: 0.45),
-              borderRadius: NexusRadii.md,
+              borderRadius: AtsumeRadii.md,
               child: AnimatedContainer(
-                duration: NexusDurations.fast,
+                duration: AtsumeDurations.fast,
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -43,7 +43,7 @@ class MineSectionRail extends StatelessWidget {
                   color: item == section
                       ? colors.accent.withValues(alpha: 0.10)
                       : Colors.transparent,
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 child: Text(
                   item.label,
@@ -79,7 +79,7 @@ class MineSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -123,19 +123,19 @@ class MineStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.pill,
+      borderRadius: AtsumeRadii.pill,
       child: AnimatedContainer(
-        duration: NexusDurations.fast,
+        duration: AtsumeDurations.fast,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? colors.accent : colors.panel,
           border: Border.all(color: selected ? colors.accent : colors.hairline),
-          borderRadius: NexusRadii.pill,
+          borderRadius: AtsumeRadii.pill,
         ),
         child: Text(
           status.label,

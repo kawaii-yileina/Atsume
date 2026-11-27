@@ -111,7 +111,10 @@ class DiskImageCache {
     final alive = <File, DateTime>{};
     var totalBytes = 0;
     try {
-      await for (final entity in directory.list(recursive: true, followLinks: false)) {
+      await for (final entity in directory.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is! File || entity.path.endsWith('.tmp')) {
           continue;
         }
@@ -149,7 +152,10 @@ class DiskImageCache {
     }
     var total = 0;
     try {
-      await for (final entity in directory.list(recursive: true, followLinks: false)) {
+      await for (final entity in directory.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is File) {
           total += await entity.length();
         }
@@ -177,7 +183,11 @@ class DiskImageCache {
 
   String _pathFor(String url) {
     final digest = sha256.convert(utf8.encode(url)).toString();
-    return p.join(rootDir, digest.substring(0, 2), '$digest${_extensionOf(url)}');
+    return p.join(
+      rootDir,
+      digest.substring(0, 2),
+      '$digest${_extensionOf(url)}',
+    );
   }
 
   /// 只用来决定文件后缀；解码由 Flutter 根据内容判断，不依赖后缀。

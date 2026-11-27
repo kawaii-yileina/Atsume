@@ -32,13 +32,13 @@ class DiscoverWeekStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: colors.panel,
-        borderRadius: NexusRadii.lg,
+        borderRadius: AtsumeRadii.lg,
         border: Border.all(color: colors.hairline),
       ),
       child: Row(
@@ -85,19 +85,19 @@ class _DayTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.md,
+      borderRadius: AtsumeRadii.md,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(vertical: 7),
         decoration: BoxDecoration(
           color: selected ? colors.accent : Colors.transparent,
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

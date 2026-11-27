@@ -22,13 +22,13 @@ class GalleryVideoPlate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        borderRadius: NexusRadii.lg,
+        borderRadius: AtsumeRadii.lg,
         border: Border.all(color: colors.hairline),
         color: colors.panel,
       ),
@@ -37,13 +37,13 @@ class GalleryVideoPlate extends StatelessWidget {
         children: <Widget>[
           InkWell(
             onTap: onPlay,
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
             child: Container(
               width: 120,
               height: 76,
               decoration: BoxDecoration(
                 color: colors.ink,
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
               ),
               alignment: Alignment.center,
               child: Icon(

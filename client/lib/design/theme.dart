@@ -4,10 +4,10 @@ import 'tokens.dart';
 
 /// 构建站点主题。
 ///
-/// 颜色和字体全部由 [NexusPalette] 推导，页面组件只读语义 token。
-/// 深色模式启用时传 [NexusPalette.dark] 即可，不需要改页面。
-ThemeData buildNexusTheme(NexusPalette palette) {
-  final colors = NexusColors.fromPalette(palette);
+/// 颜色和字体全部由 [AtsumePalette] 推导，页面组件只读语义 token。
+/// 深色模式启用时传 [AtsumePalette.dark] 即可，不需要改页面。
+ThemeData buildAtsumeTheme(AtsumePalette palette) {
+  final colors = AtsumeColors.fromPalette(palette);
   final baseScheme = palette.brightness == Brightness.dark
       ? ColorScheme.dark(
           primary: palette.accent,
@@ -60,11 +60,11 @@ ThemeData buildNexusTheme(NexusPalette palette) {
       waitDuration: const Duration(milliseconds: 400),
       decoration: BoxDecoration(
         color: palette.ink,
-        borderRadius: NexusRadii.sm,
+        borderRadius: AtsumeRadii.sm,
       ),
       textStyle: TextStyle(
-        fontFamily: NexusFonts.mono,
-        fontFamilyFallback: NexusFonts.monoFallback,
+        fontFamily: AtsumeFonts.mono,
+        fontFamilyFallback: AtsumeFonts.monoFallback,
         fontSize: 11,
         height: 1.4,
         color: palette.onAccent,
@@ -72,45 +72,45 @@ ThemeData buildNexusTheme(NexusPalette palette) {
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: palette.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: palette.ink,
       contentTextStyle: TextStyle(
-        fontFamily: NexusFonts.body,
-        fontFamilyFallback: NexusFonts.bodyFallback,
+        fontFamily: AtsumeFonts.body,
+        fontFamilyFallback: AtsumeFonts.bodyFallback,
         fontSize: 13,
         color: palette.onAccent,
       ),
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.sm),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.sm),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         borderSide: BorderSide(color: palette.hairline),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         borderSide: BorderSide(color: palette.hairline),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         borderSide: BorderSide(color: palette.accent),
       ),
     ),
@@ -118,11 +118,11 @@ ThemeData buildNexusTheme(NexusPalette palette) {
   );
 }
 
-TextTheme _buildTextTheme(NexusPalette palette) {
+TextTheme _buildTextTheme(AtsumePalette palette) {
   TextStyle display(double size, {FontWeight weight = FontWeight.w500}) {
     return TextStyle(
-      fontFamily: NexusFonts.display,
-      fontFamilyFallback: NexusFonts.displayFallback,
+      fontFamily: AtsumeFonts.display,
+      fontFamilyFallback: AtsumeFonts.displayFallback,
       fontSize: size,
       fontWeight: weight,
       height: 1.35,
@@ -133,8 +133,8 @@ TextTheme _buildTextTheme(NexusPalette palette) {
 
   TextStyle body(double size, Color color, {double height = 1.6}) {
     return TextStyle(
-      fontFamily: NexusFonts.body,
-      fontFamilyFallback: NexusFonts.bodyFallback,
+      fontFamily: AtsumeFonts.body,
+      fontFamilyFallback: AtsumeFonts.bodyFallback,
       fontSize: size,
       height: height,
       color: color,
@@ -143,8 +143,8 @@ TextTheme _buildTextTheme(NexusPalette palette) {
 
   TextStyle mono(double size, Color color, {double letterSpacing = 0.6}) {
     return TextStyle(
-      fontFamily: NexusFonts.mono,
-      fontFamilyFallback: NexusFonts.monoFallback,
+      fontFamily: AtsumeFonts.mono,
+      fontFamilyFallback: AtsumeFonts.monoFallback,
       fontSize: size,
       height: 1.5,
       letterSpacing: letterSpacing,

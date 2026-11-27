@@ -17,7 +17,7 @@ class TheaterEpisodesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final episodes = playback.session.episodes;
     final watched = episodes.where((episode) => episode.watched).length;
@@ -59,7 +59,7 @@ class TheaterEpisodesPanel extends StatelessWidget {
                               height: 34,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                borderRadius: NexusRadii.sm,
+                                borderRadius: AtsumeRadii.sm,
                                 color: current
                                     ? colors.ink
                                     : Colors.transparent,

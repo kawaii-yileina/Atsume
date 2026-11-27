@@ -19,14 +19,14 @@ class WorkDetailInlineState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
       decoration: BoxDecoration(
         color: colors.panel,
-        borderRadius: NexusRadii.lg,
+        borderRadius: AtsumeRadii.lg,
         border: Border.all(color: colors.hairline),
       ),
       child: Column(
@@ -68,7 +68,7 @@ class _ExpandableTextState extends State<WorkDetailExpandableText> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final style = widget.style ?? DefaultTextStyle.of(context).style;
 
@@ -97,7 +97,7 @@ class _ExpandableTextState extends State<WorkDetailExpandableText> {
               const SizedBox(height: 6),
               InkWell(
                 onTap: () => setState(() => _expanded = !_expanded),
-                borderRadius: NexusRadii.xs,
+                borderRadius: AtsumeRadii.xs,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Text(

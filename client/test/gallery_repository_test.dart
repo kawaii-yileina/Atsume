@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/backend/local_api_client.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart'
+import 'package:atsume/core/backend/local_api_client.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart'
     show CatalogException;
-import 'package:nexus_desktop/features/gallery/data/gallery_repository.dart';
-import 'package:nexus_desktop/features/gallery/model/gallery_models.dart';
+import 'package:atsume/features/gallery/data/gallery_repository.dart';
+import 'package:atsume/features/gallery/model/gallery_models.dart';
 
 /// 记录请求参数并返回固定 JSON 的测试客户端。
 class RecordingApiClient extends LocalApiClient {

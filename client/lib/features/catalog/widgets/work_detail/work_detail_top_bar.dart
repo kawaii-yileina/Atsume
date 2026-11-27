@@ -11,7 +11,7 @@ class WorkDetailTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -30,7 +30,7 @@ class WorkDetailTopBar extends StatelessWidget {
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 34, height: 34),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.sm),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.sm),
             ),
           ),
           const SizedBox(width: 18),

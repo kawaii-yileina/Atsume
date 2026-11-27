@@ -11,7 +11,7 @@ class DiscoverSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -75,7 +75,7 @@ class DiscoverSkeleton extends StatelessWidget {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: colors.panel,
-                          borderRadius: NexusRadii.md,
+                          borderRadius: AtsumeRadii.md,
                           border: Border.all(color: colors.hairline),
                         ),
                       ),
@@ -104,7 +104,7 @@ class DiscoverSkeletonBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     return Container(
       width: width,
       height: height,

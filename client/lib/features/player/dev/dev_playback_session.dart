@@ -22,7 +22,7 @@ PlaybackSession buildDevPlaybackSession({
     ...headers,
     'Referer': (referer != null && referer.isNotEmpty)
         ? referer
-        : 'https://nexus.test/player',
+        : 'https://atsume.test/player',
   };
 
   if (url != null && url.isNotEmpty) {

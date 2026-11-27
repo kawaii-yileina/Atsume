@@ -16,7 +16,7 @@ class StudioTasksSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final running = controller.tasks.where((task) => task.running).length;
 
@@ -66,7 +66,7 @@ class StudioTasksSection extends StatelessWidget {
                   backgroundColor: colors.accent,
                   foregroundColor: colors.onAccent,
                   shape: const RoundedRectangleBorder(
-                    borderRadius: NexusRadii.md,
+                    borderRadius: AtsumeRadii.md,
                   ),
                 ),
                 child: const Text('去接入'),
@@ -108,11 +108,11 @@ class StudioTasksSection extends StatelessWidget {
   }
 }
 
-ButtonStyle _secondaryStyle(NexusColors colors) {
+ButtonStyle _secondaryStyle(AtsumeColors colors) {
   return OutlinedButton.styleFrom(
     foregroundColor: colors.ink,
     side: BorderSide(color: colors.hairline),
-    shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+    shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
     minimumSize: Size.zero,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -176,7 +176,7 @@ class _TaskRowState extends State<_TaskRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final task = widget.task;
     final title = task.sourceScriptName.isNotEmpty
@@ -202,7 +202,7 @@ class _TaskRowState extends State<_TaskRow> {
                 child: Text(
                   task.taskNo,
                   style: textTheme.labelMedium?.copyWith(
-                    fontFamily: NexusFonts.mono,
+                    fontFamily: AtsumeFonts.mono,
                     fontSize: 11,
                     color: _hovered ? colors.accent : colors.muted,
                   ),
@@ -306,7 +306,7 @@ class _SmallAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     return SizedBox(
       width: 52,
       child: TextButton(
@@ -358,7 +358,10 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
     super.initState();
     _load();
     if (widget.task.running) {
-      _timer = Timer.periodic(const Duration(seconds: 2), (_) => _load(silent: true));
+      _timer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => _load(silent: true),
+      );
     }
   }
 
@@ -413,7 +416,7 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final task = widget.task;
     final revision = _latestRevision();
@@ -421,7 +424,7 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
 
     return AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
       contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 8),
       actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
@@ -432,7 +435,9 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
             children: <Widget>[
               Text(
                 task.taskNo,
-                style: textTheme.labelSmall?.copyWith(fontFamily: NexusFonts.mono),
+                style: textTheme.labelSmall?.copyWith(
+                  fontFamily: AtsumeFonts.mono,
+                ),
               ),
               const SizedBox(width: 10),
               StudioTag(
@@ -468,8 +473,10 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
               if (task.targetUrl.isNotEmpty)
                 Text(
                   task.targetUrl,
-                  style: textTheme.bodySmall
-                      ?.copyWith(fontFamily: NexusFonts.mono, fontSize: 11),
+                  style: textTheme.bodySmall?.copyWith(
+                    fontFamily: AtsumeFonts.mono,
+                    fontSize: 11,
+                  ),
                 ),
               const SizedBox(height: 16),
               if (timeline != null) ...<Widget>[
@@ -484,7 +491,9 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
               ] else if (_loading)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 28),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 1.6)),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 1.6),
+                  ),
                 ),
               if (_error != null) ...<Widget>[
                 StudioCallout(
@@ -557,7 +566,8 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
               final confirmed = await confirmStudioAction(
                 context,
                 title: '启用这份脚本？',
-                message: '启用后立即生效，回索引页或图库就能搜到。'
+                message:
+                    '启用后立即生效，回索引页或图库就能搜到。'
                     '如果与内置源同名，会替换内置版本，不会多出一个源。',
                 confirmLabel: '启用',
               );
@@ -579,7 +589,7 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
             style: FilledButton.styleFrom(
               backgroundColor: colors.accent,
               foregroundColor: colors.onAccent,
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
             ),
             child: const Text('启用'),
           ),
@@ -610,7 +620,7 @@ class _TimelineRoundBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final pagination = switch (round.paginationStatus) {
       'PASS' => ('分页通过', StudioTagTone.accent),
@@ -624,7 +634,7 @@ class _TimelineRoundBlock extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
       decoration: BoxDecoration(
         color: colors.panel,
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         border: Border.all(color: colors.hairline),
       ),
       child: Column(
@@ -664,7 +674,7 @@ class _TimelineEventRowState extends State<_TimelineEventRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final event = widget.event;
     final color = event.failed
@@ -696,7 +706,7 @@ class _TimelineEventRowState extends State<_TimelineEventRow> {
                   _eventTime(event.createTime),
                   style: textTheme.labelSmall?.copyWith(
                     fontSize: 10,
-                    fontFamily: NexusFonts.mono,
+                    fontFamily: AtsumeFonts.mono,
                     color: colors.muted,
                   ),
                 ),
@@ -745,14 +755,14 @@ class _TimelineEventRowState extends State<_TimelineEventRow> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: colors.panel,
-                borderRadius: NexusRadii.sm,
+                borderRadius: AtsumeRadii.sm,
                 border: Border.all(color: colors.hairline),
               ),
               child: SelectableText(
                 event.detailJson,
                 style: textTheme.bodySmall?.copyWith(
                   fontSize: 10.5,
-                  fontFamily: NexusFonts.mono,
+                  fontFamily: AtsumeFonts.mono,
                   color: colors.muted,
                 ),
               ),
@@ -781,7 +791,7 @@ class _CheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final passed = status == 'PASS' || status == 'SAFE';
     final skipped = status == 'SKIPPED';
@@ -834,13 +844,13 @@ Future<void> showScriptCodeDialog(
   required String title,
   required String content,
 }) {
-  final colors = Theme.of(context).extension<NexusColors>()!;
+  final colors = Theme.of(context).extension<AtsumeColors>()!;
   final size = MediaQuery.sizeOf(context);
   return showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       title: Text(title),
       content: SizedBox(
         width: math.min(760, size.width * 0.9),
@@ -849,7 +859,7 @@ Future<void> showScriptCodeDialog(
           decoration: BoxDecoration(
             color: colors.ground,
             border: Border.all(color: colors.hairline),
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
           ),
           padding: const EdgeInsets.all(14),
           child: SingleChildScrollView(
@@ -858,7 +868,7 @@ Future<void> showScriptCodeDialog(
               child: SelectableText(
                 content,
                 style: TextStyle(
-                  fontFamily: NexusFonts.mono,
+                  fontFamily: AtsumeFonts.mono,
                   fontSize: 12,
                   height: 1.5,
                   color: colors.ink,

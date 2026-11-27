@@ -1,8 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
-import 'package:nexus_desktop/features/catalog/playback_session_builder.dart';
-import 'package:nexus_desktop/features/player/model/playback_session.dart';
+import 'package:atsume/core/backend/local_api_auth.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/playback_session_builder.dart';
+import 'package:atsume/features/player/model/playback_session.dart';
 
 import 'fake_catalog_repository.dart';
 
@@ -105,6 +106,26 @@ void main() {
             .having((error) => error.url, 'url', 'https://example.test/play/1'),
       ),
     );
+  });
+
+  test('本地媒体代理地址在播放时携带会话令牌，外站直链不带', () {
+    final token = LocalApiAuth.ensureToken();
+    LocalApiAuth.bindBackendPort(17890);
+    addTearDown(LocalApiAuth.reset);
+
+    final local = const PlaybackSource(
+      label: '测试源',
+      quality: '自动',
+      url: 'http://127.0.0.1:17890/api/media/proxy?src=https%3A%2F%2Fcdn.test%2F1.mp4',
+    ).toPlayerSource();
+    expect(local.headers[LocalApiAuth.tokenHeader], token);
+
+    final remote = const PlaybackSource(
+      label: '测试源',
+      quality: '自动',
+      url: 'https://cdn.test/1.mp4',
+    ).toPlayerSource();
+    expect(remote.headers.containsKey(LocalApiAuth.tokenHeader), isFalse);
   });
 
   test('既没有剧集也没有 WATCH 资源时给出明确错误', () {

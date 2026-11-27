@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
+import '../../../core/image/atsume_image.dart';
 import '../../../design/tokens.dart';
 import '../controller/player_danmaku_controller.dart';
 import '../model/danmaku_models.dart';
@@ -168,7 +168,7 @@ class _DanmakuSourceDialogState extends State<DanmakuSourceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -177,7 +177,7 @@ class _DanmakuSourceDialogState extends State<DanmakuSourceDialog> {
         constraints: const BoxConstraints(maxWidth: 620, maxHeight: 680),
         child: Material(
           color: colors.panel,
-          borderRadius: NexusRadii.lg,
+          borderRadius: AtsumeRadii.lg,
           clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -305,7 +305,7 @@ class _DanmakuSourceDialogState extends State<DanmakuSourceDialog> {
     );
   }
 
-  Widget _buildSources(NexusColors colors, TextTheme textTheme) {
+  Widget _buildSources(AtsumeColors colors, TextTheme textTheme) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -333,7 +333,7 @@ class _DanmakuSourceDialogState extends State<DanmakuSourceDialog> {
     );
   }
 
-  Widget _buildEpisodes(NexusColors colors, TextTheme textTheme) {
+  Widget _buildEpisodes(AtsumeColors colors, TextTheme textTheme) {
     return LayoutBuilder(
       builder: (context, constraints) {
         const spacing = 8.0;
@@ -349,7 +349,7 @@ class _DanmakuSourceDialogState extends State<DanmakuSourceDialog> {
                 width: width,
                 child: InkWell(
                   onTap: () => _apply(episode),
-                  borderRadius: NexusRadii.sm,
+                  borderRadius: AtsumeRadii.sm,
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 48),
                     padding: const EdgeInsets.symmetric(
@@ -357,7 +357,7 @@ class _DanmakuSourceDialogState extends State<DanmakuSourceDialog> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      borderRadius: NexusRadii.sm,
+                      borderRadius: AtsumeRadii.sm,
                       border: Border.all(color: colors.hairline),
                     ),
                     child: Text(
@@ -392,11 +392,11 @@ class _AnimeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.sm,
+      borderRadius: AtsumeRadii.sm,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
         decoration: BoxDecoration(
@@ -408,10 +408,10 @@ class _AnimeRow extends StatelessWidget {
               width: 44,
               height: 60,
               child: ClipRRect(
-                borderRadius: NexusRadii.xs,
+                borderRadius: AtsumeRadii.xs,
                 child: anime.coverUrl.isEmpty
                     ? ColoredBox(color: colors.hairline)
-                    : NexusImage(
+                    : AtsumeImage(
                         anime.coverUrl,
                         placeholder: ColoredBox(color: colors.hairline),
                         errorWidget: ColoredBox(color: colors.hairline),

@@ -149,7 +149,7 @@ class SingleInstanceGuard {
     final runtimeFile = File(p.join(dataDir, 'runtime.json'));
     var sawRuntime = false;
     // 端口绑定后到 listen 生效之间只有毫秒级空窗，两次重试足够；
-    // 之前重试到 5 秒以上，进程被强杀留下运行文件时会让下次启动莫名变慢。
+    // 重试过久会在进程被强杀留下运行文件时拖慢下次启动。
     for (var attempt = 0; attempt < 2; attempt++) {
       final runtime = await _readRuntime(runtimeFile);
       if (runtime == null) {

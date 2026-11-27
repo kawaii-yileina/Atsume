@@ -1,9 +1,9 @@
 ﻿import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/backend/local_api_client.dart';
-import 'package:nexus_desktop/features/player/controller/player_danmaku_controller.dart';
-import 'package:nexus_desktop/features/player/data/danmaku_repository.dart';
-import 'package:nexus_desktop/features/player/model/danmaku_models.dart';
-import 'package:nexus_desktop/features/player/model/playback_session.dart';
+import 'package:atsume/core/backend/local_api_client.dart';
+import 'package:atsume/features/player/controller/player_danmaku_controller.dart';
+import 'package:atsume/features/player/data/danmaku_repository.dart';
+import 'package:atsume/features/player/model/danmaku_models.dart';
+import 'package:atsume/features/player/model/playback_session.dart';
 
 class _RecordingRepository extends DanmakuRepository {
   _RecordingRepository() : super(client: const LocalApiClient(port: 0));

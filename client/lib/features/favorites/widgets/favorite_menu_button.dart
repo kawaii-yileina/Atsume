@@ -191,7 +191,7 @@ class _FavoriteMenuButtonState extends ConsumerState<FavoriteMenuButton> {
     if (!mounted) {
       return;
     }
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), width: 300, backgroundColor: colors.ink),
     );
@@ -199,7 +199,7 @@ class _FavoriteMenuButtonState extends ConsumerState<FavoriteMenuButton> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final collected = _favorited;
 
@@ -213,7 +213,7 @@ class _FavoriteMenuButtonState extends ConsumerState<FavoriteMenuButton> {
           EdgeInsets.symmetric(vertical: 6),
         ),
         shape: const WidgetStatePropertyAll<OutlinedBorder>(
-          RoundedRectangleBorder(borderRadius: NexusRadii.md),
+          RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         ),
         side: WidgetStatePropertyAll<BorderSide>(
           BorderSide(color: colors.hairline),
@@ -287,7 +287,7 @@ class _CompactTrigger extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return InkResponse(
       onTap: busy ? null : onTap,
@@ -327,12 +327,12 @@ class _WideTrigger extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: busy ? null : onTap,
-      borderRadius: NexusRadii.md,
+      borderRadius: AtsumeRadii.md,
       child: Container(
         height: 34,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -341,7 +341,7 @@ class _WideTrigger extends StatelessWidget {
           border: Border.all(
             color: collected ? colors.accent : colors.hairline,
           ),
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

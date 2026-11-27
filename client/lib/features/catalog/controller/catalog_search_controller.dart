@@ -31,6 +31,7 @@ class CatalogSearchController extends ChangeNotifier {
   List<String> _hotKeywords = const <String>[];
   String? _error;
   String? _errorDetail;
+  List<SearchSourceHealth> _sourceWarnings = const <SearchSourceHealth>[];
   bool _sourcesLoading = false;
   bool _disposed = false;
   int _requestId = 0;
@@ -49,6 +50,24 @@ class CatalogSearchController extends ChangeNotifier {
   List<String> get hotKeywords => _hotKeywords;
   String? get error => _error;
   String? get errorDetail => _errorDetail;
+
+  /// 当前类型下需要提示的来源。
+  ///
+  /// 番剧搜索只查 Bangumi 元数据，不直接查脚本源，所以不展示脚本源健康提示；
+  /// 选中单个来源时，也只提示当前来源，避免把没有参与本次搜索的源报给用户。
+  List<SearchSourceHealth> get sourceWarnings {
+    if (_type == WorkType.anime) {
+      return const <SearchSourceHealth>[];
+    }
+    final selected = _selectedSource;
+    if (selected == null) {
+      return _sourceWarnings;
+    }
+    return _sourceWarnings
+        .where((item) => item.name == selected)
+        .toList(growable: false);
+  }
+
   bool get sourcesLoading => _sourcesLoading;
 
   bool get hasSearched => _keyword.isNotEmpty || _tag != null;
@@ -66,11 +85,13 @@ class CatalogSearchController extends ChangeNotifier {
   }
 
   Future<void> loadSources() async {
+    final requestedType = _type;
     _sourcesLoading = true;
     _notify();
     try {
-      final sources = await repository.listSources(_type);
-      if (_disposed) {
+      final sources = await repository.listSources(requestedType);
+      // 期间切了类型：这份来源属于旧类型，写进去会让筛选栏出现搜不到结果的选项。
+      if (_disposed || requestedType != _type) {
         return;
       }
       _sources = sources;
@@ -79,7 +100,7 @@ class CatalogSearchController extends ChangeNotifier {
         _selectedSource = null;
       }
     } catch (error) {
-      if (_disposed) {
+      if (_disposed || requestedType != _type) {
         return;
       }
       // 来源列表失败不阻塞搜索，但要让用户知道筛选不可用。
@@ -88,8 +109,11 @@ class CatalogSearchController extends ChangeNotifier {
         _error = error is CatalogException ? error.message : '来源列表读取失败';
       }
     } finally {
-      _sourcesLoading = false;
-      _notify();
+      // 只有仍然是当前类型的请求才能结束加载态，否则会把新请求的 loading 提前关掉。
+      if (!_disposed && requestedType == _type) {
+        _sourcesLoading = false;
+        _notify();
+      }
     }
   }
 
@@ -106,6 +130,8 @@ class CatalogSearchController extends ChangeNotifier {
     if (_type == type) {
       return;
     }
+    // 切换类型即让在途搜索失效，避免旧类型的结果写进新列表。
+    _requestId++;
     _type = type;
     _selectedSource = null;
     _items = const <WorkItem>[];
@@ -113,6 +139,7 @@ class CatalogSearchController extends ChangeNotifier {
     _current = 1;
     _error = null;
     _errorDetail = null;
+    _sourceWarnings = const <SearchSourceHealth>[];
     // 标签只对番剧的 Bangumi 条目有效：切到其它类型时清掉标签，回到未搜索状态。
     if (_tag != null) {
       _tag = null;
@@ -209,6 +236,8 @@ class CatalogSearchController extends ChangeNotifier {
   }
 
   void clear() {
+    // 清空后，之前发出的搜索请求即使失败也不能把页面改成“搜索失败”。
+    _requestId++;
     _keyword = '';
     _tag = null;
     _current = 1;
@@ -217,6 +246,7 @@ class CatalogSearchController extends ChangeNotifier {
     _phase = SearchPhase.idle;
     _error = null;
     _errorDetail = null;
+    _sourceWarnings = const <SearchSourceHealth>[];
     _notify();
   }
 
@@ -225,6 +255,7 @@ class CatalogSearchController extends ChangeNotifier {
     _phase = SearchPhase.loading;
     _error = null;
     _errorDetail = null;
+    _sourceWarnings = const <SearchSourceHealth>[];
     _notify();
 
     try {
@@ -243,6 +274,7 @@ class CatalogSearchController extends ChangeNotifier {
       }
       _items = page.items;
       _total = page.total;
+      _sourceWarnings = page.sourceWarnings;
       _phase = page.items.isEmpty ? SearchPhase.empty : SearchPhase.ready;
     } catch (error) {
       if (_disposed || requestId != _requestId) {
@@ -250,6 +282,7 @@ class CatalogSearchController extends ChangeNotifier {
       }
       _items = const <WorkItem>[];
       _phase = SearchPhase.failed;
+      _sourceWarnings = const <SearchSourceHealth>[];
       if (error is CatalogException) {
         _error = error.message;
         _errorDetail = error.detail;

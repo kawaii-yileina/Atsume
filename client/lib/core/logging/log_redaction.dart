@@ -14,8 +14,12 @@ final RegExp _credentialHeader = RegExp(
 /// 常见凭据字段：字段名保留，值替换为 ***。
 /// Dart 的 RegExp 不支持行内 (?i)，大小写不敏感由 caseSensitive 参数控制。
 /// 值里排除 &，避免把 URL 查询串后面的正常参数一起吞掉。
+///
+/// 名单覆盖 CDN / 对象存储常见的签名参数（sign/sig/expires/ticket）、
+/// 会话类参数（session/jwt/auth）以及业务 API 的 key/token，
+/// 这些字段经常以 URL 查询参数的形式出现在日志里。
 final RegExp _credentialField = RegExp(
-  r'''(x-api-key|api[-_]?key|access[-_]?token|refresh[-_]?token|token|password|secret|credential)("?\s*[:=]\s*)("?)([^"'\s&,;]{2,})''',
+  r'''(x-api-key|api[-_]?key|access[-_]?token|refresh[-_]?token|token|password|secret|credential|session[-_]?id|session|jwt|auth|ticket|sign|sig|expires)("?\s*[:=]\s*)("?)([^"'\s&,;]{2,})''',
   caseSensitive: false,
 );
 

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,8 +12,10 @@ import '../../../core/platform/external_links.dart';
 import '../../../core/player/player_engine.dart';
 import '../../../core/player/rtx_vsr_support.dart';
 import '../../../core/settings/app_settings.dart';
+import '../../../design/atsume_toast.dart';
 import '../../../design/tokens.dart';
 import '../catalog/data/work_detail_cache.dart';
+
 /// 应用设置：网络代理与下载目录。
 Future<void> showDownloadSettingsDialog(BuildContext context) {
   return showDialog<void>(
@@ -70,17 +70,21 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
     final port = int.tryParse(_portController.text.trim()) ?? 0;
     if (_mode == ProxyMode.manual &&
         (host.isEmpty || port <= 0 || port > 65535)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写有效的代理地址和端口'), width: 320),
-      );
+      AtsumeToast.show(context, '请填写有效的代理地址和端口', tone: AtsumeToastTone.error);
       return;
     }
     await settings.updateProxy(mode: _mode, host: host, port: port);
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('代理设置已保存。图片立即生效；搜索与视频代理在重启应用后生效。'), width: 460),
+    if (settings.saveWarning != null) {
+      AtsumeToast.show(context, settings.saveWarning!, tone: AtsumeToastTone.error);
+      return;
+    }
+    AtsumeToast.show(
+      context,
+      '代理设置已保存。图片立即生效；搜索与视频代理在重启应用后生效。',
+      duration: const Duration(seconds: 4),
     );
   }
 
@@ -91,41 +95,44 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
       if (uri == null ||
           (uri.scheme != 'http' && uri.scheme != 'https') ||
           uri.host.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('镜像地址需要以 http:// 或 https:// 开头'),
-            width: 360,
-          ),
+        AtsumeToast.show(
+          context,
+          '镜像地址需要以 http:// 或 https:// 开头',
+          tone: AtsumeToastTone.error,
         );
         return;
       }
     }
-    await ref.read(appSettingsProvider).updateBangumiMirror(value);
+    final settings = ref.read(appSettingsProvider);
+    await settings.updateBangumiMirror(value);
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(value.isEmpty ? '已恢复官方地址，重启应用后生效。' : '镜像地址已保存，重启应用后生效。'),
-        width: 360,
-      ),
+    if (settings.saveWarning != null) {
+      AtsumeToast.show(context, settings.saveWarning!, tone: AtsumeToastTone.error);
+      return;
+    }
+    AtsumeToast.show(
+      context,
+      value.isEmpty ? '已恢复官方地址，重启应用后生效。' : '镜像地址已保存，重启应用后生效。',
     );
   }
 
   Future<void> _saveShader() async {
-    await ref
-        .read(appSettingsProvider)
-        .updateShaderPreferences(
-          quality: _defaultQuality,
-          autoStyle: _autoStyle,
-          style: _style,
-        );
+    final settings = ref.read(appSettingsProvider);
+    await settings.updateShaderPreferences(
+      quality: _defaultQuality,
+      autoStyle: _autoStyle,
+      style: _style,
+    );
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('超分默认设置已保存，下次打开播放器生效。'), width: 360),
-    );
+    if (settings.saveWarning != null) {
+      AtsumeToast.show(context, settings.saveWarning!, tone: AtsumeToastTone.error);
+      return;
+    }
+    AtsumeToast.show(context, '超分默认设置已保存，下次打开播放器生效。');
   }
 
   Future<void> _copyDiagnostics() async {
@@ -136,20 +143,17 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('诊断报告已复制。已去掉 Cookie、Token 等敏感内容。'),
-        width: 420,
-      ),
-    );
+    AtsumeToast.show(context, '诊断报告已复制。已去掉 Cookie、Token 等敏感内容。');
   }
 
   Future<void> _openLogs() async {
     final logDir = p.join(BackendPaths.resolve().dataDir, 'logs');
     final opened = await openDirectory(logDir);
     if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('日志目录还不存在，先正常使用一次应用再试。'), width: 360),
+      AtsumeToast.show(
+        context,
+        '日志目录还不存在，先正常使用一次应用再试。',
+        tone: AtsumeToastTone.warning,
       );
     }
   }
@@ -161,12 +165,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('已清理 ${_formatBytes(before)} 封面缓存。'),
-        width: 320,
-      ),
-    );
+    AtsumeToast.show(context, '已清理 ${_formatBytes(before)} 封面缓存。');
   }
 
   /// 清理作品详情快照；不影响收藏、观看记录和数据库里的其它数据。
@@ -175,9 +174,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已清理作品详情缓存。'), width: 320),
-    );
+    AtsumeToast.show(context, '已清理作品详情缓存。');
   }
 
   String _formatBytes(int bytes) {
@@ -195,7 +192,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
     final settings = ref.watch(appSettingsProvider);
     final rtxAvailable =
         ref.watch(rtxVsrSupportProvider).asData?.value ?? false;
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     Future<void> chooseDownloadDir() async {
@@ -206,12 +203,16 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
       if (path == null) {
         return;
       }
-      await settings.setDownloadDir(path);
+      final saved = await settings.setDownloadDir(path);
+      if (!saved && context.mounted) {
+        AtsumeToast.show(context, settings.saveWarning ?? '下载目录保存失败',
+            tone: AtsumeToastTone.error);
+      }
     }
 
     return AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       title: Text('设置', style: textTheme.titleMedium),
       content: SizedBox(
         width: 520,
@@ -239,7 +240,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                       backgroundColor: colors.ground,
                       side: BorderSide(color: colors.hairline),
                       shape: const RoundedRectangleBorder(
-                        borderRadius: NexusRadii.pill,
+                        borderRadius: AtsumeRadii.pill,
                       ),
                     ),
                 ],
@@ -357,7 +358,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                       backgroundColor: colors.ground,
                       side: BorderSide(color: colors.hairline),
                       shape: const RoundedRectangleBorder(
-                        borderRadius: NexusRadii.pill,
+                        borderRadius: AtsumeRadii.pill,
                       ),
                     ),
                 ],
@@ -402,7 +403,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                           backgroundColor: colors.ground,
                           side: BorderSide(color: colors.hairline),
                           shape: const RoundedRectangleBorder(
-                            borderRadius: NexusRadii.pill,
+                            borderRadius: AtsumeRadii.pill,
                           ),
                         ),
                   ],
@@ -424,8 +425,14 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
               SwitchListTile.adaptive(
                 key: const ValueKey<String>('low-memory-switch'),
                 value: settings.lowMemoryMode,
-                onChanged: (value) =>
-                    unawaited(settings.updateLowMemoryMode(value)),
+                onChanged: (value) async {
+                  final saved = await settings.updateLowMemoryMode(value);
+                  if (!saved && context.mounted) {
+                    AtsumeToast.show(context,
+                        settings.saveWarning ?? '低内存模式保存失败',
+                        tone: AtsumeToastTone.error);
+                  }
+                },
                 contentPadding: EdgeInsets.zero,
                 title: Text('低内存模式', style: textTheme.bodySmall),
                 subtitle: Text(
@@ -467,13 +474,13 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                 ),
                 decoration: BoxDecoration(
                   color: colors.ground,
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                   border: Border.all(color: colors.hairline),
                 ),
                 child: SelectableText(
                   settings.downloadDir,
                   style: textTheme.bodySmall?.copyWith(
-                    fontFamily: NexusFonts.mono,
+                    fontFamily: AtsumeFonts.mono,
                     fontSize: 11.5,
                   ),
                 ),
@@ -482,7 +489,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
               Text(
                 settings.hasCustomDownloadDir
                     ? '已使用自定义目录；图片和能直接下载的视频会保存到这里。'
-                    : '未设置时使用用户目录下的 Downloads\\NexusSearch。',
+                    : '未设置时使用用户目录下的 Downloads\\Atsume。',
                 style: textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: 6),
@@ -499,7 +506,14 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                     child: const Text('选择文件夹'),
                   ),
                   TextButton(
-                    onPressed: () => settings.setDownloadDir(null),
+                    onPressed: () async {
+                      final saved = await settings.setDownloadDir(null);
+                      if (!saved && context.mounted) {
+                        AtsumeToast.show(context,
+                            settings.saveWarning ?? '恢复默认目录失败',
+                            tone: AtsumeToastTone.error);
+                      }
+                    },
                     child: const Text('恢复默认目录'),
                   ),
                 ],
@@ -522,10 +536,7 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                     onPressed: _copyDiagnostics,
                     child: const Text('复制诊断报告'),
                   ),
-                  TextButton(
-                    onPressed: _openLogs,
-                    child: const Text('打开日志目录'),
-                  ),
+                  TextButton(onPressed: _openLogs, child: const Text('打开日志目录')),
                 ],
               ),
             ],

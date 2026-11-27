@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
 import '../controller/playback_controller.dart';
-import '../controller/player_danmaku_controller.dart';
 import '../controller/theater_chrome_controller.dart';
 import 'settings/theater_episodes_panel.dart';
 import 'settings/theater_settings_panel.dart';
@@ -16,15 +15,11 @@ class TheaterPanels extends StatefulWidget {
   const TheaterPanels({
     super.key,
     required this.playback,
-    required this.danmaku,
     required this.chrome,
-    required this.onOpenDanmakuSource,
   });
 
   final PlaybackController playback;
-  final PlayerDanmakuController danmaku;
   final TheaterChromeController chrome;
-  final VoidCallback onOpenDanmakuSource;
 
   @override
   State<TheaterPanels> createState() => _TheaterPanelsState();
@@ -37,7 +32,7 @@ class _TheaterPanelsState extends State<TheaterPanels> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final chrome = widget.chrome;
     final playback = widget.playback;
     final open = chrome.panelOpen;
@@ -70,11 +65,11 @@ class _TheaterPanelsState extends State<TheaterPanels> {
                     height: constraints.maxHeight,
                     child: Material(
                       color: colors.panel,
-                      borderRadius: NexusRadii.lg,
+                      borderRadius: AtsumeRadii.lg,
                       clipBehavior: Clip.antiAlias,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          borderRadius: NexusRadii.lg,
+                          borderRadius: AtsumeRadii.lg,
                           border: Border(
                             left: BorderSide(color: colors.strong),
                           ),
@@ -82,8 +77,6 @@ class _TheaterPanelsState extends State<TheaterPanels> {
                         child: _lastPanel == TheaterPanel.settings
                             ? TheaterSettingsPanel(
                                 playback: playback,
-                                danmaku: widget.danmaku,
-                                onOpenDanmakuSource: widget.onOpenDanmakuSource,
                                 onClose: chrome.closePanel,
                               )
                             : TheaterEpisodesPanel(

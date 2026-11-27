@@ -38,3 +38,33 @@ class DanmakuGlyph extends StatelessWidget {
     return dimmed ? Opacity(opacity: 0.45, child: icon) : icon;
   }
 }
+
+/// 弹幕设置图标。
+///
+/// 与开关图标同一套图形语言：电视机轮廓里是「弹」字，右下角换成齿轮。
+/// 图形同样来自 Kazumi 仓库的 `danmaku_setting.svg`，只按状态换线条颜色。
+class DanmakuSettingsGlyph extends StatelessWidget {
+  const DanmakuSettingsGlyph({
+    super.key,
+    required this.active,
+    this.dimmed = false,
+    this.size = 22,
+  });
+
+  /// 面板打开时用强调色，其余状态跟随普通控件。
+  final bool active;
+  final bool dimmed;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? TheaterColors.accent : TheaterColors.ink;
+    final icon = SvgPicture.asset(
+      'assets/images/danmaku_setting.svg',
+      width: size,
+      height: size,
+      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+    );
+    return dimmed ? Opacity(opacity: 0.45, child: icon) : icon;
+  }
+}

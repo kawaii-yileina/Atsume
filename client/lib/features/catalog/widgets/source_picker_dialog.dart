@@ -90,13 +90,13 @@ class _SourcePickerDialogState extends State<SourcePickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Dialog(
       backgroundColor: colors.panel,
       insetPadding: const EdgeInsets.all(24),
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
       child: SizedBox(
         width: 620,
         child: ListenableBuilder(
@@ -144,7 +144,7 @@ class _SourcePickerDialogState extends State<SourcePickerDialog> {
                         ),
                         style: IconButton.styleFrom(
                           shape: const RoundedRectangleBorder(
-                            borderRadius: NexusRadii.md,
+                            borderRadius: AtsumeRadii.md,
                           ),
                         ),
                       ),
@@ -286,7 +286,7 @@ class _SourceEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final clickable = onToggle != null || onVerify != null;
 
@@ -315,7 +315,7 @@ class _SourceEntry extends StatelessWidget {
           InkWell(
             onTap: probe.requiresVerification ? onVerify : onToggle,
             hoverColor: clickable ? colors.ground : Colors.transparent,
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
               child: Row(
@@ -433,17 +433,17 @@ class _EpisodeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onPlay,
       hoverColor: colors.ground,
-      borderRadius: NexusRadii.md,
+      borderRadius: AtsumeRadii.md,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
         decoration: BoxDecoration(
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
           border: Border(top: BorderSide(color: colors.hairline)),
         ),
         child: Row(

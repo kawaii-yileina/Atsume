@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/image/nexus_image.dart';
+import '../../../../core/image/atsume_image.dart';
 import '../../../../core/platform/external_links.dart';
 import '../../../../design/tokens.dart';
 import '../../model/work_models.dart';
@@ -38,7 +38,7 @@ class _CharacterCardState extends State<WorkDetailCharacterCard> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final character = widget.character;
     final avatarUrl = widget.imageProxyUrl(character.avatarUrl);
@@ -62,14 +62,14 @@ class _CharacterCardState extends State<WorkDetailCharacterCard> {
         label: '打开 ${character.name} 的 Bangumi 角色页',
         child: InkWell(
           onTap: () => unawaited(_open()),
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
           child: AnimatedContainer(
-            duration: NexusDurations.fast,
+            duration: AtsumeDurations.fast,
             width: 158,
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
             decoration: BoxDecoration(
               color: _hovered ? colors.panel : Colors.transparent,
-              borderRadius: NexusRadii.md,
+              borderRadius: AtsumeRadii.md,
               border: Border.all(
                 color: _hovered ? colors.strong : Colors.transparent,
               ),
@@ -84,7 +84,7 @@ class _CharacterCardState extends State<WorkDetailCharacterCard> {
                     height: 92,
                     child: avatarUrl.isEmpty
                         ? fallback
-                        : NexusImage(
+                        : AtsumeImage(
                             avatarUrl,
                             placeholder: fallback,
                             errorWidget: fallback,

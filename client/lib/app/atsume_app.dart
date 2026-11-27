@@ -9,8 +9,8 @@ import '../design/tokens.dart';
 import '../features/boot/boot_gate.dart';
 import '../features/shared/site_top_bar.dart';
 
-class NexusApp extends ConsumerStatefulWidget {
-  const NexusApp({
+class AtsumeApp extends ConsumerStatefulWidget {
+  const AtsumeApp({
     super.key,
     this.home,
     this.initialSection = SiteSection.discover,
@@ -23,10 +23,10 @@ class NexusApp extends ConsumerStatefulWidget {
   final SiteSection initialSection;
 
   @override
-  ConsumerState<NexusApp> createState() => _NexusAppState();
+  ConsumerState<AtsumeApp> createState() => _AtsumeAppState();
 }
 
-class _NexusAppState extends ConsumerState<NexusApp> {
+class _AtsumeAppState extends ConsumerState<AtsumeApp> {
   late final AppLifecycleListener _lifecycleListener;
 
   @override
@@ -52,10 +52,10 @@ class _NexusAppState extends ConsumerState<NexusApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NexusSearch',
+      title: 'Atsume',
       debugShowCheckedModeBanner: false,
       // 第一版只启用浅色主题；深色色板已在 tokens.dart 预埋。
-      theme: buildNexusTheme(NexusPalette.light),
+      theme: buildAtsumeTheme(AtsumePalette.light),
       home: widget.home ?? BootGate(initialSection: widget.initialSection),
     );
   }

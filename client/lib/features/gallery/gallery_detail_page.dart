@@ -62,11 +62,11 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     final choice = await showDialog<String>(
       context: context,
       builder: (context) {
-        final colors = Theme.of(context).extension<NexusColors>()!;
+        final colors = Theme.of(context).extension<AtsumeColors>()!;
         final textTheme = Theme.of(context).textTheme;
         return AlertDialog(
           backgroundColor: colors.panel,
-          shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+          shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
           title: Text('下载位置', style: textTheme.titleMedium),
           content: SizedBox(
             width: 440,
@@ -79,7 +79,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
                 SelectableText(
                   settings.defaultDownloadDir,
                   style: textTheme.bodySmall?.copyWith(
-                    fontFamily: NexusFonts.mono,
+                    fontFamily: AtsumeFonts.mono,
                     fontSize: 11.5,
                   ),
                 ),
@@ -107,7 +107,18 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
                   confirmButtonText: '保存到这里',
                 );
                 if (path != null) {
-                  await settings.setDownloadDir(path);
+                  final saved = await settings.setDownloadDir(path);
+                  if (!saved) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(settings.saveWarning ?? '下载目录保存失败'),
+                          width: 360,
+                        ),
+                      );
+                    }
+                    return;
+                  }
                   if (context.mounted) {
                     Navigator.of(context).pop(path);
                   }
@@ -136,7 +147,15 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     }
     if (choice == 'default') {
       // 记住一次确认，后续下载不再重复弹窗。
-      await settings.confirmDefaultDownloadDir();
+      final saved = await settings.confirmDefaultDownloadDir();
+      if (!saved && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(settings.saveWarning ?? '默认下载目录保存失败'),
+            width: 360,
+          ),
+        );
+      }
       return settings.downloadDir;
     }
     if (choice == null) {
@@ -155,6 +174,9 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     if (directory == null || !mounted) {
       return;
     }
+    // 捕获根导航器：下载过程中页面可能被销毁，弹窗仍要能关掉，否则会一直悬在界面最上层。
+    final navigator = Navigator.of(context, rootNavigator: true);
+    var cancelled = false;
     final progress = ValueNotifier<({int done, int total})>((
       done: 0,
       total: detail.images.length,
@@ -162,29 +184,31 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     final dialogFuture = showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => GalleryDownloadProgressDialog(progress: progress),
+      builder: (context) => GalleryDownloadProgressDialog(
+        progress: progress,
+        onCancel: () => cancelled = true,
+      ),
     );
     try {
-      final folder = await _downloads.downloadImages(
+      final result = await _downloads.downloadImages(
         detail: detail,
         directory: directory,
+        shouldCancel: () => cancelled,
         onProgress: (done, total) =>
             progress.value = (done: done, total: total),
       );
-      if (!mounted) {
-        return;
+      if (navigator.canPop()) {
+        navigator.pop();
       }
-      Navigator.of(context, rootNavigator: true).pop();
       await dialogFuture;
       if (!mounted) {
         return;
       }
-      _showDownloadDone(folder, '图片已下载到');
+      _showDownloadSummary(result);
     } catch (error) {
-      if (!mounted) {
-        return;
+      if (navigator.canPop()) {
+        navigator.pop();
       }
-      Navigator.of(context, rootNavigator: true).pop();
       await dialogFuture;
       if (!mounted) {
         return;
@@ -193,6 +217,34 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     } finally {
       progress.dispose();
     }
+  }
+
+  void _showDownloadSummary(GalleryDownloadResult result) {
+    if (result.cancelled) {
+      _showDownloadDone(
+        result.folderPath,
+        '已取消下载，已保存 ${result.saved} 张',
+      );
+      return;
+    }
+    if (result.failed.isEmpty) {
+      _showDownloadDone(result.folderPath, '图片已下载到');
+      return;
+    }
+    // 部分失败也要把原因说清楚，不能让用户以为整组都成功了。
+    final firstFailure = result.failed.first;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '已保存 ${result.saved} 张，${result.failed.length} 张失败：$firstFailure',
+        ),
+        width: 520,
+        action: SnackBarAction(
+          label: '打开文件夹',
+          onPressed: () => _openFolder(result.folderPath),
+        ),
+      ),
+    );
   }
 
   Future<void> _downloadOneImage(GalleryMedia media, int index) async {
@@ -205,6 +257,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
         media: media,
         directory: directory,
         title: _controller.detail?.title ?? widget.entry.title,
+        sourceUrl: _controller.detail?.sourceUrl ?? '',
         index: index,
       );
       if (mounted) {
@@ -235,6 +288,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
         media: media,
         directory: directory,
         title: _controller.detail?.title ?? widget.entry.title,
+        sourceUrl: _controller.detail?.sourceUrl ?? '',
         index: index,
       );
       if (mounted) {
@@ -301,15 +355,15 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
         content: Text(message),
         behavior: SnackBarBehavior.floating,
         width: 320,
-        backgroundColor: Theme.of(context).extension<NexusColors>()!.ink,
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        backgroundColor: Theme.of(context).extension<AtsumeColors>()!.ink,
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Scaffold(
       backgroundColor: colors.ground,
@@ -351,7 +405,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
 
   Widget _buildBody(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     if (_controller.phase == GalleryDetailPhase.loading) {
       return Center(
@@ -534,7 +588,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
   }
 
   ButtonStyle _textButtonStyle(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return TextButton.styleFrom(
       foregroundColor: colors.accent,

@@ -45,6 +45,9 @@ class DiscoverController extends ChangeNotifier {
   DiscoverFeed? _feed;
   DiscoverFeed? get feed => _feed;
 
+  /// 页面被销毁后置 true，所有回调都先检查它再改状态或通知。
+  bool _disposed = false;
+
   String? _loadError;
   String? get loadError => _loadError;
 
@@ -167,7 +170,7 @@ class DiscoverController extends ChangeNotifier {
 
   void setFilter(DiscoverFilter filter) {
     _filter = filter;
-    notifyListeners();
+    _notify();
   }
 
   List<DiscoverAnime> _watchingFirst(List<DiscoverAnime> items) {
@@ -190,7 +193,7 @@ class DiscoverController extends ChangeNotifier {
   Future<void> initialize() async {
     if (_feed == null) {
       _phase = DiscoverPhase.loading;
-      notifyListeners();
+      _notify();
     }
     _loadError = null;
     _updateError = null;
@@ -210,7 +213,7 @@ class DiscoverController extends ChangeNotifier {
         _phase = DiscoverPhase.failed;
       }
     }
-    notifyListeners();
+    _notify();
   }
 
   /// 用上一次的番剧快照先渲染首屏（放送表 + 本季热门同时可用）。
@@ -228,7 +231,7 @@ class DiscoverController extends ChangeNotifier {
     _feed = cached;
     _phase = DiscoverPhase.ready;
     _showingCachedAnime = true;
-    notifyListeners();
+    _notify();
   }
 
   /// 影视页首次打开时先用快照占位，网络数据随后原地替换。
@@ -242,7 +245,7 @@ class DiscoverController extends ChangeNotifier {
     }
     _dramaFeed = cached;
     _dramaError = null;
-    notifyListeners();
+    _notify();
   }
 
   /// 往季页首次打开或换年份时先用同一年份组合的快照占位。
@@ -257,7 +260,7 @@ class DiscoverController extends ChangeNotifier {
     }
     _archiveFeed = cached;
     _archiveError = null;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> refresh() async {
@@ -266,7 +269,7 @@ class DiscoverController extends ChangeNotifier {
     }
     _refreshing = true;
     _actionError = null;
-    notifyListeners();
+    _notify();
     try {
       if (_contentType == DiscoverContentType.drama) {
         _dramaFeed = await repository.refreshDrama();
@@ -292,7 +295,7 @@ class DiscoverController extends ChangeNotifier {
       _actionError = '$error';
     } finally {
       _refreshing = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -303,7 +306,7 @@ class DiscoverController extends ChangeNotifier {
     }
     _contentType = type;
     _actionError = null;
-    notifyListeners();
+    _notify();
   }
 
   /// 首次进入影视页时加载；已有数据或正在加载时直接返回。
@@ -314,7 +317,7 @@ class DiscoverController extends ChangeNotifier {
     // 先进加载态再读快照，避免读盘那几毫秒里闪一下空状态
     _dramaLoading = true;
     _dramaError = null;
-    notifyListeners();
+    _notify();
     if (_dramaFeed == null) {
       await _applyCachedDrama();
     }
@@ -328,7 +331,7 @@ class DiscoverController extends ChangeNotifier {
       }
     } finally {
       _dramaLoading = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -337,7 +340,7 @@ class DiscoverController extends ChangeNotifier {
       return;
     }
     _dramaCategory = category;
-    notifyListeners();
+    _notify();
   }
 
   void selectWeekday(int weekday) {
@@ -345,7 +348,7 @@ class DiscoverController extends ChangeNotifier {
       return;
     }
     _weekday = weekday;
-    notifyListeners();
+    _notify();
   }
 
   void switchSection(DiscoverFeedSection section) {
@@ -353,7 +356,7 @@ class DiscoverController extends ChangeNotifier {
       return;
     }
     _section = section;
-    notifyListeners();
+    _notify();
     if (section == DiscoverFeedSection.archive) {
       unawaited(ensureArchiveLoaded());
     }
@@ -388,7 +391,7 @@ class DiscoverController extends ChangeNotifier {
     _archivePages = 0;
     _archiveLoadedYears = <int>{};
     _archiveError = null;
-    notifyListeners();
+    _notify();
     if (next.isNotEmpty) {
       unawaited(_loadArchive());
     }
@@ -405,7 +408,7 @@ class DiscoverController extends ChangeNotifier {
     _archivePages = 0;
     _archiveLoadedYears = <int>{};
     _archiveError = null;
-    notifyListeners();
+    _notify();
     unawaited(_loadArchive());
   }
 
@@ -433,7 +436,7 @@ class DiscoverController extends ChangeNotifier {
     // 先进入加载态再读快照，避免缓存读取的几毫秒里页面闪一下“没有加载出来”
     _archiveLoading = true;
     _archiveError = null;
-    notifyListeners();
+    _notify();
     // 首次进入或换年份时先用快照占位，网络数据随后原地替换
     if (_archiveFeed == null && requestedPages == 0) {
       await _applyCachedArchive();
@@ -453,7 +456,7 @@ class DiscoverController extends ChangeNotifier {
       }
     } finally {
       _archiveLoading = false;
-      notifyListeners();
+      _notify();
       // 加载期间用户又改了年份：丢弃这次结果，按最新选择再拉一次
       if (!setEquals(requested, _archiveYears)) {
         unawaited(_loadArchive());
@@ -473,7 +476,7 @@ class DiscoverController extends ChangeNotifier {
       _archiveLoadedYears = <int>{};
       _archiveError = null;
     }
-    notifyListeners();
+    _notify();
     if (yearsChanged && _section == DiscoverFeedSection.archive) {
       unawaited(_loadArchive());
     }
@@ -484,7 +487,7 @@ class DiscoverController extends ChangeNotifier {
       return;
     }
     _actionError = null;
-    notifyListeners();
+    _notify();
   }
 
   /// 关掉“暂时无法更新”的提示；下次刷新成功会自动消失。
@@ -493,6 +496,20 @@ class DiscoverController extends ChangeNotifier {
       return;
     }
     _updateError = null;
-    notifyListeners();
+    _notify();
+  }
+
+  /// 页面销毁后，在途请求仍可能回来；统一在这里拦住，避免
+  /// “used after being disposed” 变成未处理异步异常。
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

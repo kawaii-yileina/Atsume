@@ -39,7 +39,7 @@ class DiscoverFilterPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return ConstrainedBox(
@@ -126,7 +126,7 @@ class DiscoverFilterPanel extends StatelessWidget {
   }
 
   /// 年份组：往季页签专用，不显示作品数。
-  List<Widget> _buildYearGroup(NexusColors colors, TextTheme textTheme) {
+  List<Widget> _buildYearGroup(AtsumeColors colors, TextTheme textTheme) {
     if (yearOptions.isEmpty) {
       return const <Widget>[];
     }
@@ -163,7 +163,7 @@ class DiscoverFilterPanel extends StatelessWidget {
   List<Widget> _buildGroup(
     BuildContext context,
     DiscoverTagGroup group,
-    NexusColors colors,
+    AtsumeColors colors,
     TextTheme textTheme,
   ) {
     final entries =
@@ -225,7 +225,7 @@ class _TagChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final count = this.count;
 
@@ -235,7 +235,7 @@ class _TagChip extends StatelessWidget {
       label: count == null ? label : '$label，$count 部',
       child: InkWell(
         onTap: onTap,
-        borderRadius: NexusRadii.sm,
+        borderRadius: AtsumeRadii.sm,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
@@ -244,7 +244,7 @@ class _TagChip extends StatelessWidget {
             color: selected
                 ? colors.accent.withValues(alpha: 0.10)
                 : Colors.transparent,
-            borderRadius: NexusRadii.sm,
+            borderRadius: AtsumeRadii.sm,
             border: Border.all(
               color: selected
                   ? colors.accent.withValues(alpha: 0.34)

@@ -1,14 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart'
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart'
     show CatalogException;
-import 'package:nexus_desktop/features/gallery/data/gallery_repository.dart';
-import 'package:nexus_desktop/features/gallery/gallery_detail_page.dart';
-import 'package:nexus_desktop/features/gallery/model/gallery_models.dart';
-import 'package:nexus_desktop/features/favorites/data/favorite_repository.dart';
+import 'package:atsume/features/gallery/data/gallery_repository.dart';
+import 'package:atsume/features/gallery/gallery_detail_page.dart';
+import 'package:atsume/features/gallery/model/gallery_models.dart';
+import 'package:atsume/features/favorites/data/favorite_repository.dart';
 
 import 'fake_favorite_repository.dart';
 import 'fake_gallery_repository.dart';
@@ -29,7 +29,7 @@ Future<void> _pumpDetail(
         favoriteRepositoryProvider.overrideWithValue(FakeFavoriteRepository()),
       ],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: GalleryDetailPage(entry: sampleGalleryEntry()),
       ),
     ),

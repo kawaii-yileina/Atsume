@@ -17,7 +17,7 @@ class WorkDetailStartPlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return OutlinedButton.icon(
@@ -34,7 +34,7 @@ class WorkDetailStartPlayButton extends StatelessWidget {
         backgroundColor: colors.accent,
         foregroundColor: colors.onAccent,
         side: BorderSide(color: colors.accent),
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -60,7 +60,7 @@ class WorkDetailCacheNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final failed = error != null;
     final time = _formatCachedAt(cachedAt);
@@ -68,7 +68,7 @@ class WorkDetailCacheNotice extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
       decoration: BoxDecoration(
         color: colors.panel,
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         border: Border.all(color: colors.hairline),
       ),
       child: Row(

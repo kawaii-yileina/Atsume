@@ -262,9 +262,19 @@ class StudioController extends ChangeNotifier {
     try {
       final tasks = await repository.listTasks(pageSize: 20);
       final wasRunning = _tasks.any((task) => task.running);
-      _tasks = tasks;
-      _taskPage = 1;
-      _taskHasNext = tasks.length >= 20;
+      // 静默轮询只刷新第一页：用户已经「加载更多」时直接整体替换会把列表
+      // 缩回 20 条并重置滚动位置。这里按 id 合并，保留已加载的更早任务。
+      if (silent && _taskPage > 1) {
+        final freshIds = tasks.map((task) => task.id).toSet();
+        _tasks = <StudioTask>[
+          ...tasks,
+          ..._tasks.where((task) => !freshIds.contains(task.id)),
+        ];
+      } else {
+        _tasks = tasks;
+        _taskPage = 1;
+        _taskHasNext = tasks.length >= 20;
+      }
       _taskPhase = StudioPhase.ready;
       final nowRunning = tasks.any((task) => task.running);
       if (nowRunning) {
@@ -449,6 +459,29 @@ class StudioController extends ChangeNotifier {
   }
 
   Future<ScriptContent> readScript(String name) => repository.readScript(name);
+
+  /// 导入脚本并刷新列表；同名覆盖由页面先确认，再传 overwrite。
+  Future<StudioSource> importScript(
+    String content, {
+    required bool overwrite,
+  }) async {
+    final source = await repository.importScript(
+      content: content,
+      overwrite: overwrite,
+    );
+    await reloadSources();
+    return source;
+  }
+
+  /// 导出用：数据库源按 id 读，内置源按注册表名读。
+  Future<String> readContentForSource(StudioSource source) async {
+    final id = source.id;
+    if (id != null) {
+      return repository.readSourceContent(id);
+    }
+    final content = await repository.readScript(source.scriptName);
+    return content.content;
+  }
 
   /// 拉取任务时间线；任务详情打开时按需调用，不放进全局状态，避免列表刷新覆盖时间线。
   Future<StudioTimeline> loadTimeline(StudioTask task) =>

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/catalog/controller/catalog_search_controller.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/controller/catalog_search_controller.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
 
 import 'fake_catalog_repository.dart';
 

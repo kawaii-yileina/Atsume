@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/image/nexus_image.dart';
+import '../../../../core/image/atsume_image.dart';
 import '../../../../design/tokens.dart';
 import '../../../favorites/widgets/favorite_menu_button.dart';
 import '../../model/work_models.dart';
@@ -23,7 +23,7 @@ class WorkDetailHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final summary = detail.summary;
     final meta = detail.animeMeta;
@@ -226,12 +226,12 @@ class WorkDetailPosterWithAura extends StatelessWidget {
           if (url.isNotEmpty)
             Positioned.fill(
               child: ClipRRect(
-                borderRadius: NexusRadii.xl,
+                borderRadius: AtsumeRadii.xl,
                 child: ImageFiltered(
                   imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
                   child: Opacity(
                     opacity: 0.22,
-                    child: NexusImage(
+                    child: AtsumeImage(
                       url,
                       errorWidget: const SizedBox.shrink(),
                     ),
@@ -267,7 +267,7 @@ class WorkDetailPoster extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     final fallback = Container(
@@ -280,13 +280,13 @@ class WorkDetailPoster extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        borderRadius: NexusRadii.lg,
+        borderRadius: AtsumeRadii.lg,
         border: Border.all(color: colors.hairline),
       ),
       clipBehavior: Clip.antiAlias,
       child: url.isEmpty
           ? fallback
-          : NexusImage(url, placeholder: fallback, errorWidget: fallback),
+          : AtsumeImage(url, placeholder: fallback, errorWidget: fallback),
     );
   }
 }

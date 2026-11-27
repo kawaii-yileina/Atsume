@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/catalog/data/work_detail_cache.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/data/work_detail_cache.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
 import 'package:path/path.dart' as p;
 
 /// 详情快照：同一作品命中同一份缓存，过期和损坏都要安全退化为“没有缓存”。
@@ -61,12 +61,7 @@ void main() {
   });
 
   test('没有具体地址时用类型和标题定位同一作品', () async {
-    await store.save(
-      url: '',
-      title: '同一部作品',
-      type: WorkType.anime,
-      data: data,
-    );
+    await store.save(url: '', title: '同一部作品', type: WorkType.anime, data: data);
 
     expect(
       await store.load(url: '', title: '同一部作品', type: WorkType.anime),
@@ -92,7 +87,8 @@ void main() {
         type: WorkType.anime,
       ),
     );
-    final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final decoded =
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     decoded['savedAt'] = DateTime.now()
         .subtract(const Duration(hours: 3))
         .toIso8601String();
@@ -122,7 +118,8 @@ void main() {
         type: WorkType.anime,
       ),
     );
-    final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final decoded =
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     decoded['savedAt'] = DateTime.now()
         .subtract(const Duration(days: 8))
         .toIso8601String();

@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 /// 站点色板。
 ///
 /// 深色色板在这一步就定义好，是为了以后切换主题时只换色板，
-/// 不去动任何页面代码。第一版只启用 [NexusPalette.light]。
+/// 不去动任何页面代码。第一版只启用 [AtsumePalette.light]。
 @immutable
-class NexusPalette {
-  const NexusPalette({
+class AtsumePalette {
+  const AtsumePalette({
     required this.brightness,
     required this.ground,
     required this.panel,
@@ -49,7 +49,7 @@ class NexusPalette {
   final Color danger;
 
   /// 方向 B「索引」的浅色纸感配色。
-  static const NexusPalette light = NexusPalette(
+  static const AtsumePalette light = AtsumePalette(
     brightness: Brightness.light,
     ground: Color(0xFFECEDE8),
     panel: Color(0xFFF7F7F4),
@@ -63,7 +63,7 @@ class NexusPalette {
   );
 
   /// 深色色板：第一版不启用，只作为预埋。
-  static const NexusPalette dark = NexusPalette(
+  static const AtsumePalette dark = AtsumePalette(
     brightness: Brightness.dark,
     ground: Color(0xFF101214),
     panel: Color(0xFF16191C),
@@ -79,11 +79,11 @@ class NexusPalette {
 
 /// 语义化的颜色集合。
 ///
-/// 页面只允许引用 [NexusColors] 里的语义名，禁止写死十六进制，
+/// 页面只允许引用 [AtsumeColors] 里的语义名，禁止写死十六进制，
 /// 否则以后加深色模式要逐页返工。
 @immutable
-class NexusColors extends ThemeExtension<NexusColors> {
-  const NexusColors({
+class AtsumeColors extends ThemeExtension<AtsumeColors> {
+  const AtsumeColors({
     required this.ground,
     required this.panel,
     required this.ink,
@@ -95,8 +95,8 @@ class NexusColors extends ThemeExtension<NexusColors> {
     required this.danger,
   });
 
-  factory NexusColors.fromPalette(NexusPalette palette) {
-    return NexusColors(
+  factory AtsumeColors.fromPalette(AtsumePalette palette) {
+    return AtsumeColors(
       ground: palette.ground,
       panel: palette.panel,
       ink: palette.ink,
@@ -120,7 +120,7 @@ class NexusColors extends ThemeExtension<NexusColors> {
   final Color danger;
 
   @override
-  NexusColors copyWith({
+  AtsumeColors copyWith({
     Color? ground,
     Color? panel,
     Color? ink,
@@ -131,7 +131,7 @@ class NexusColors extends ThemeExtension<NexusColors> {
     Color? onAccent,
     Color? danger,
   }) {
-    return NexusColors(
+    return AtsumeColors(
       ground: ground ?? this.ground,
       panel: panel ?? this.panel,
       ink: ink ?? this.ink,
@@ -145,11 +145,11 @@ class NexusColors extends ThemeExtension<NexusColors> {
   }
 
   @override
-  NexusColors lerp(ThemeExtension<NexusColors>? other, double t) {
-    if (other is! NexusColors) {
+  AtsumeColors lerp(ThemeExtension<AtsumeColors>? other, double t) {
+    if (other is! AtsumeColors) {
       return this;
     }
-    return NexusColors(
+    return AtsumeColors(
       ground: Color.lerp(ground, other.ground, t)!,
       panel: Color.lerp(panel, other.panel, t)!,
       ink: Color.lerp(ink, other.ink, t)!,
@@ -164,7 +164,7 @@ class NexusColors extends ThemeExtension<NexusColors> {
 }
 
 /// 字体：全部使用 Windows 自带字体，不随包分发字体文件。
-abstract final class NexusFonts {
+abstract final class AtsumeFonts {
   /// 标题与数字感较强的小标题
   static const String display = 'Bahnschrift';
 
@@ -190,7 +190,7 @@ abstract final class NexusFonts {
 }
 
 /// 间距以 4 为步长，页面统一从这里取值。
-abstract final class NexusSpacing {
+abstract final class AtsumeSpacing {
   static const double xs = 4;
   static const double sm = 8;
   static const double md = 12;
@@ -204,7 +204,7 @@ abstract final class NexusSpacing {
 ///
 /// 方向是“圆润、柔和、克制”，不是全站直角；只有进度条等本身有明确几何语义的
 /// 元素才使用小圆角，页面容器和交互面一律使用 [sm] 以上的圆角。
-abstract final class NexusRadii {
+abstract final class AtsumeRadii {
   static const double xsValue = 6;
   static const double smValue = 8;
   static const double mdValue = 12;
@@ -223,7 +223,7 @@ abstract final class NexusRadii {
 }
 
 /// 动效时长：足够短，不抢注意力。
-abstract final class NexusDurations {
+abstract final class AtsumeDurations {
   static const Duration fast = Duration(milliseconds: 120);
   static const Duration base = Duration(milliseconds: 220);
 }

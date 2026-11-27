@@ -21,7 +21,7 @@ class GalleryDetailTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -71,7 +71,7 @@ class GalleryDetailTopBar extends StatelessWidget {
             tooltip: '下载全部图片',
             icon: Icon(Icons.download_outlined, size: 19, color: colors.muted),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
             ),
           ),
         ],

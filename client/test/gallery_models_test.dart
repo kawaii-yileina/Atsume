@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/backend/local_api_client.dart';
-import 'package:nexus_desktop/features/gallery/model/gallery_models.dart';
+import 'package:atsume/core/backend/local_api_client.dart';
+import 'package:atsume/features/gallery/model/gallery_models.dart';
 
 void main() {
   test('GalleryItem JSON 映射完整，缺省字段不会抛异常', () {

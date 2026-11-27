@@ -43,7 +43,7 @@ class TheaterIconAction extends StatelessWidget {
       style: IconButton.styleFrom(
         hoverColor: const Color(0x1FEDEAE3),
         highlightColor: const Color(0x33EDEAE3),
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.sm),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.sm),
       ),
     );
   }
@@ -77,7 +77,7 @@ class TheaterPlayAction extends StatelessWidget {
           constraints: const BoxConstraints.tightFor(width: 40, height: 40),
           style: IconButton.styleFrom(
             backgroundColor: TheaterColors.accent,
-            hoverColor: const Color(0xFFE8BE75),
+            hoverColor: TheaterColors.accentHover,
             shape: const CircleBorder(),
           ),
         ),
@@ -183,7 +183,7 @@ class TheaterTextAction extends StatelessWidget {
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: TheaterText.control,
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.sm),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.sm),
       ),
       child: Text(label),
     );

@@ -3,17 +3,17 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/core/settings/app_settings.dart';
-import 'package:nexus_desktop/core/backend/backend_controller.dart';
-import 'package:nexus_desktop/core/backend/local_api_client.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
-import 'package:nexus_desktop/features/catalog/search_page.dart';
-import 'package:nexus_desktop/features/discover/data/discover_repository.dart';
-import 'package:nexus_desktop/features/gallery/data/gallery_repository.dart';
-import 'package:nexus_desktop/features/shared/app_workspace.dart';
-import 'package:nexus_desktop/features/shared/site_top_bar.dart';
+import 'package:atsume/core/settings/app_settings.dart';
+import 'package:atsume/core/backend/backend_controller.dart';
+import 'package:atsume/core/backend/local_api_client.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/features/catalog/search_page.dart';
+import 'package:atsume/features/discover/data/discover_repository.dart';
+import 'package:atsume/features/gallery/data/gallery_repository.dart';
+import 'package:atsume/features/shared/app_workspace.dart';
+import 'package:atsume/features/shared/site_top_bar.dart';
 
 import 'fake_catalog_repository.dart';
 import 'fake_discover_repository.dart';
@@ -41,7 +41,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: buildNexusTheme(NexusPalette.light),
+          theme: buildAtsumeTheme(AtsumePalette.light),
           home: const AppWorkspace(initialSection: SiteSection.catalog),
         ),
       ),
@@ -102,7 +102,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: buildNexusTheme(NexusPalette.light),
+          theme: buildAtsumeTheme(AtsumePalette.light),
           home: const AppWorkspace(initialSection: SiteSection.catalog),
         ),
       ),

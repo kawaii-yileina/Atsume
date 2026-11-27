@@ -1,5 +1,5 @@
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
 
 /// 测试用仓库：所有网络行为换成固定数据。
 class FakeCatalogRepository implements CatalogRepository {
@@ -11,6 +11,7 @@ class FakeCatalogRepository implements CatalogRepository {
     this.detail,
     this.probes = const <SourceProbe>[],
     this.searchError,
+    this.sourceWarnings = const <SearchSourceHealth>[],
     this.detailError,
     this.probeError,
     this.commentPage,
@@ -27,6 +28,7 @@ class FakeCatalogRepository implements CatalogRepository {
   WorkDetail? detail;
   List<SourceProbe> probes;
   CatalogException? searchError;
+  List<SearchSourceHealth> sourceWarnings;
   CatalogException? detailError;
   CatalogException? probeError;
   AnimeCommentPage? commentPage;
@@ -50,6 +52,7 @@ class FakeCatalogRepository implements CatalogRepository {
   List<String>? lastTagsInclude;
   String? lastVerificationSource;
   String? lastVerificationUrl;
+  String? lastProbeDetailUrl;
   CaptchaSession? verificationSession;
   CatalogException? verificationError;
 
@@ -76,6 +79,7 @@ class FakeCatalogRepository implements CatalogRepository {
       total: total,
       current: current,
       pageSize: pageSize,
+      sourceWarnings: sourceWarnings,
     );
   }
 
@@ -146,7 +150,9 @@ class FakeCatalogRepository implements CatalogRepository {
   Stream<SourceProbe> probeSources({
     required String title,
     required WorkType type,
+    String? detailUrl,
   }) {
+    lastProbeDetailUrl = detailUrl;
     if (probeError != null) {
       return Stream<SourceProbe>.error(probeError!);
     }
@@ -200,10 +206,11 @@ class FakeCatalogRepository implements CatalogRepository {
   Future<void> cancelVerification(String id) async {}
 
   @override
-  String mediaProxyUrl(String url, {String? refererHost}) {
+  String mediaProxyUrl(String url, {String? refererHost, String? source}) {
     final query = <String, String>{
       'src': url,
       if (refererHost != null && refererHost.isNotEmpty) 'referer': refererHost,
+      if (source != null && source.isNotEmpty) 'source': source,
     };
     return Uri(
       scheme: 'http',

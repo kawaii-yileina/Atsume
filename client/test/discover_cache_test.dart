@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/discover/data/discover_cache.dart';
+import 'package:atsume/features/discover/data/discover_cache.dart';
 import 'package:path/path.dart' as p;
 
 /// 发现页快照：原样存取后端响应，格式过旧或过期时要主动丢弃。
@@ -66,11 +66,14 @@ void main() {
         <String, dynamic>{'vodId': 9, 'title': '某个剧'},
       ],
     });
-    await store.saveArchive(<int>{2024}, <String, dynamic>{
-      'items': <Map<String, dynamic>>[
-        <String, dynamic>{'bangumiId': 3, 'title': '2024 的番'},
-      ],
-    });
+    await store.saveArchive(
+      <int>{2024},
+      <String, dynamic>{
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{'bangumiId': 3, 'title': '2024 的番'},
+        ],
+      },
+    );
 
     expect(await store.loadDrama(), isNotNull);
     expect(await store.loadArchive(<int>{2024}), isNotNull);
@@ -96,7 +99,8 @@ void main() {
   test('超过一周的快照不再使用', () async {
     await store.saveAnime(anime);
     final file = File(store.animePath());
-    final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final decoded =
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     decoded['savedAt'] = DateTime.now()
         .subtract(const Duration(days: 8))
         .toIso8601String();

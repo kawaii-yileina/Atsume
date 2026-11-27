@@ -19,7 +19,7 @@ import 'widgets/studio_tasks.dart';
 final Provider<StudioSection> studioInitialSectionProvider =
     Provider<StudioSection>((ref) => StudioSection.compose);
 
-/// 脚本工坊：把新领域接进 NexusSearch 的地方。
+/// 脚本工坊：把新领域接进 Atsume 的地方。
 ///
 /// 页面按「接入 → 任务 → 待启用 → 脚本源 → 模型与凭据」组织，
 /// 用户不需要理解脚本存储、注册表或流水线阶段，也能看懂每一步在做什么。
@@ -141,7 +141,7 @@ class _Rail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -155,9 +155,9 @@ class _Rail extends StatelessWidget {
             child: InkWell(
               onTap: () => controller.switchSection(item),
               hoverColor: colors.hairline.withValues(alpha: 0.45),
-              borderRadius: NexusRadii.md,
+              borderRadius: AtsumeRadii.md,
               child: AnimatedContainer(
-                duration: NexusDurations.fast,
+                duration: AtsumeDurations.fast,
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -167,7 +167,7 @@ class _Rail extends StatelessWidget {
                   color: item == controller.section
                       ? colors.accent.withValues(alpha: 0.10)
                       : Colors.transparent,
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 child: Row(
                   children: <Widget>[
@@ -217,7 +217,7 @@ class _CompactRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return SingleChildScrollView(
@@ -229,7 +229,7 @@ class _CompactRail extends StatelessWidget {
               padding: const EdgeInsets.only(right: 8),
               child: InkWell(
                 onTap: () => controller.switchSection(item),
-                borderRadius: NexusRadii.pill,
+                borderRadius: AtsumeRadii.pill,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
@@ -244,7 +244,7 @@ class _CompactRail extends StatelessWidget {
                           ? colors.accent
                           : colors.hairline,
                     ),
-                    borderRadius: NexusRadii.pill,
+                    borderRadius: AtsumeRadii.pill,
                   ),
                   child: Text(
                     item == StudioSection.revisions &&

@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.elaina" "\0"
-            VALUE "FileDescription", "nexus_desktop" "\0"
+            VALUE "FileDescription", "Atsume" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "nexus_desktop" "\0"
+            VALUE "InternalName", "atsume" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.elaina. All rights reserved." "\0"
-            VALUE "OriginalFilename", "nexus_desktop.exe" "\0"
-            VALUE "ProductName", "nexus_desktop" "\0"
+            VALUE "OriginalFilename", "atsume.exe" "\0"
+            VALUE "ProductName", "Atsume" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

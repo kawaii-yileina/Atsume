@@ -11,7 +11,13 @@ abstract final class TheaterColors {
   static const Color surface = Color(0xFF101317);
   static const Color ink = Color(0xFFEDEAE3);
   static const Color muted = Color(0xFF98A0A8);
-  static const Color accent = Color(0xFFD8A657);
+
+  /// 强调色：深色播放器上的墨蓝，和站点主色 #2B4A6F 同族，
+  /// 用于进度、播放键、滑杆和选中项。
+  static const Color accent = Color(0xFF7FA9D0);
+
+  /// 强调色的悬停/高亮版本，只用于会被鼠标扫过的控件。
+  static const Color accentHover = Color(0xFF9CBFDE);
   static const Color line = Color(0x29EDEAE3);
   static const Color scrim = Color(0x9E000000);
 }
@@ -25,8 +31,8 @@ abstract final class TheaterText {
   ];
 
   static const TextStyle series = TextStyle(
-    fontFamily: NexusFonts.body,
-    fontFamilyFallback: NexusFonts.bodyFallback,
+    fontFamily: AtsumeFonts.body,
+    fontFamilyFallback: AtsumeFonts.bodyFallback,
     fontSize: 15,
     height: 1.35,
     color: TheaterColors.ink,
@@ -34,8 +40,8 @@ abstract final class TheaterText {
   );
 
   static const TextStyle episode = TextStyle(
-    fontFamily: NexusFonts.mono,
-    fontFamilyFallback: NexusFonts.monoFallback,
+    fontFamily: AtsumeFonts.mono,
+    fontFamilyFallback: AtsumeFonts.monoFallback,
     fontSize: 11,
     height: 1.5,
     letterSpacing: 0.8,
@@ -44,8 +50,8 @@ abstract final class TheaterText {
   );
 
   static const TextStyle control = TextStyle(
-    fontFamily: NexusFonts.body,
-    fontFamilyFallback: NexusFonts.bodyFallback,
+    fontFamily: AtsumeFonts.body,
+    fontFamilyFallback: AtsumeFonts.bodyFallback,
     fontSize: 12.5,
     height: 1.3,
     letterSpacing: 0.4,
@@ -54,8 +60,8 @@ abstract final class TheaterText {
   );
 
   static const TextStyle clock = TextStyle(
-    fontFamily: NexusFonts.mono,
-    fontFamilyFallback: NexusFonts.monoFallback,
+    fontFamily: AtsumeFonts.mono,
+    fontFamilyFallback: AtsumeFonts.monoFallback,
     fontSize: 11,
     height: 1.4,
     letterSpacing: 0.5,

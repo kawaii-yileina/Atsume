@@ -18,7 +18,7 @@ class DiscoverDramaCategoryTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Row(
@@ -28,14 +28,14 @@ class DiscoverDramaCategoryTabs extends StatelessWidget {
           InkWell(
             key: ValueKey<String>('drama-category-${item.name}'),
             onTap: () => onSelect(item),
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
                 color: item == category
                     ? colors.accent.withValues(alpha: 0.10)
                     : Colors.transparent,
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
               ),
               child: Text.rich(
                 TextSpan(

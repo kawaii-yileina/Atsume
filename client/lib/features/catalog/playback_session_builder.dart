@@ -44,6 +44,7 @@ PlaybackSession buildPlaybackSession({
                   : repository.mediaProxyUrl(
                       direct,
                       refererHost: _hostOf(unit.url),
+                      source: source.sourceName,
                     ),
             ),
           ],
@@ -80,7 +81,7 @@ PlaybackSession buildPlaybackSession({
             quality: watch.isEmpty
                 ? '自动'
                 : (watch.first.quality.isEmpty ? '自动' : watch.first.quality),
-            url: repository.mediaProxyUrl(fallback),
+            url: repository.mediaProxyUrl(fallback, source: source.sourceName),
           ),
         ],
       ),
@@ -136,7 +137,8 @@ Future<PlaybackSource?> _resolveEpisode({
     quality: '自动',
     // 远端直链统一走本地代理：Referer 由后端按来源页补，HTTPS 也交给 Java 客户端，
     // 避免随包 libmpv 在部分站点握手失败。
-    url: repository.mediaProxyUrl(playable, refererHost: _hostOf(unit.url)),
+    url: repository.mediaProxyUrl(playable,
+        refererHost: _hostOf(unit.url), source: sourceName),
   );
 }
 

@@ -6,6 +6,7 @@ import '../logging/app_logger.dart';
 import 'backend_exception.dart';
 import 'backend_paths.dart';
 import 'backend_service.dart';
+import 'local_api_auth.dart';
 import 'local_api_exception.dart';
 
 /// 本地 Spring Boot JSON 接口的共用客户端。
@@ -95,6 +96,10 @@ class LocalApiClient {
           .openUrl(method, uri(path, query))
           .timeout(const Duration(seconds: 8));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final token = LocalApiAuth.token;
+      if (token != null) {
+        request.headers.set(LocalApiAuth.tokenHeader, token);
+      }
       if (body != null) {
         request.headers.contentType = ContentType(
           'application',
@@ -145,11 +150,16 @@ class LocalApiClient {
         detail: '来源响应较慢，可以稍后重试，或减少来源数量。',
       );
     } on SocketException catch (error) {
-      AppLogger.instance.warn(
-        '无法连接本地服务：$method $path',
-        error: error.message,
-      );
+      AppLogger.instance.warn('无法连接本地服务：$method $path', error: error.message);
       throw CatalogException('无法连接本地服务', detail: error.message);
+    } on IOException catch (error) {
+      // 响应头被截断、连接中途重置会抛 HttpException（IOException 子类）。
+      // 不转换成 CatalogException 的话，界面会直接显示英文异常，观看进度补写也会变成未处理错误。
+      AppLogger.instance.warn('本地接口连接中断：$method $path', error: error.toString());
+      throw const CatalogException(
+        '本地服务连接中断',
+        detail: '请稍后重试；如果持续出现，请重新打开 Atsume。',
+      );
     } on FormatException {
       AppLogger.instance.warn('本地接口返回无法解析的数据：$method $path');
       throw const CatalogException('本地服务返回了无法解析的数据');

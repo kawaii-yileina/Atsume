@@ -15,7 +15,7 @@ class StudioModelsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -31,7 +31,7 @@ class StudioModelsSection extends StatelessWidget {
                 foregroundColor: colors.ink,
                 side: BorderSide(color: colors.hairline),
                 shape: const RoundedRectangleBorder(
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -125,7 +125,7 @@ class _LlmRoleRowState extends State<_LlmRoleRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final config = widget.config;
 
@@ -166,7 +166,7 @@ class _LlmRoleRowState extends State<_LlmRoleRow> {
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.bodySmall?.copyWith(
                   fontSize: 12,
-                  fontFamily: NexusFonts.mono,
+                  fontFamily: AtsumeFonts.mono,
                   color: config.baseUrl.isEmpty || config.model.isEmpty
                       ? colors.muted
                       : colors.ink,
@@ -235,7 +235,7 @@ class _CredentialBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -271,7 +271,7 @@ class _CredentialBlock extends StatelessWidget {
                 foregroundColor: colors.ink,
                 side: BorderSide(color: colors.hairline),
                 shape: const RoundedRectangleBorder(
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -331,7 +331,7 @@ class _CredentialRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -346,7 +346,7 @@ class _CredentialRow extends StatelessWidget {
               host,
               style: textTheme.bodyMedium?.copyWith(
                 fontSize: 13,
-                fontFamily: NexusFonts.mono,
+                fontFamily: AtsumeFonts.mono,
               ),
             ),
           ),
@@ -384,7 +384,7 @@ class _CredentialRow extends StatelessWidget {
             tooltip: '删除凭据',
             icon: Icon(Icons.delete_outline, size: 17, color: colors.muted),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.sm),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.sm),
             ),
           ),
         ],
@@ -609,12 +609,12 @@ class _LlmConfigDialogState extends State<_LlmConfigDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
       contentPadding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
       actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
@@ -644,7 +644,7 @@ class _LlmConfigDialogState extends State<_LlmConfigDialog> {
                           }
                         }),
                         shape: const RoundedRectangleBorder(
-                          borderRadius: NexusRadii.pill,
+                          borderRadius: AtsumeRadii.pill,
                         ),
                         side: BorderSide(color: colors.hairline),
                         selectedColor: colors.accent.withValues(alpha: 0.12),
@@ -729,7 +729,7 @@ class _LlmConfigDialogState extends State<_LlmConfigDialog> {
           style: FilledButton.styleFrom(
             backgroundColor: colors.accent,
             foregroundColor: colors.onAccent,
-            shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+            shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
           ),
           child: const Text('保存并生效'),
         ),
@@ -851,12 +851,12 @@ class _CredentialDialogState extends State<_CredentialDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       title: const Text('添加登录凭据'),
       content: SizedBox(
         width: 440,
@@ -902,7 +902,7 @@ class _CredentialDialogState extends State<_CredentialDialog> {
           style: FilledButton.styleFrom(
             backgroundColor: colors.accent,
             foregroundColor: colors.onAccent,
-            shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+            shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
           ),
           child: const Text('保存凭据'),
         ),

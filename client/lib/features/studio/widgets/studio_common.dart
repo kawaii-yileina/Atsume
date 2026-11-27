@@ -11,7 +11,7 @@ void showStudioMessage(
   if (!context.mounted) {
     return;
   }
-  final colors = Theme.of(context).extension<NexusColors>()!;
+  final colors = Theme.of(context).extension<AtsumeColors>()!;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -20,7 +20,7 @@ void showStudioMessage(
         width: 420,
         behavior: SnackBarBehavior.floating,
         backgroundColor: error ? colors.danger : colors.ink,
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
       ),
     );
 }
@@ -33,12 +33,12 @@ Future<bool> confirmStudioAction(
   required String confirmLabel,
   bool danger = false,
 }) async {
-  final colors = Theme.of(context).extension<NexusColors>()!;
+  final colors = Theme.of(context).extension<AtsumeColors>()!;
   final result = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       backgroundColor: colors.panel,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       title: Text(title),
       content: Text(message),
       actions: <Widget>[
@@ -78,7 +78,7 @@ class StudioCallout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final accent = switch (tone) {
       StudioCalloutTone.notice => colors.accent,
@@ -90,7 +90,7 @@ class StudioCallout extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.panel,
         border: Border.all(color: colors.hairline),
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -130,7 +130,7 @@ class StudioCallout extends StatelessWidget {
                       foregroundColor: accent,
                       side: BorderSide(color: accent),
                       shape: const RoundedRectangleBorder(
-                        borderRadius: NexusRadii.md,
+                        borderRadius: AtsumeRadii.md,
                       ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -168,7 +168,7 @@ class StudioSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -223,7 +223,7 @@ class StudioTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final color = switch (tone) {
       StudioTagTone.neutral => colors.muted,
@@ -236,7 +236,7 @@ class StudioTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         border: Border.all(color: colors.hairline),
-        borderRadius: NexusRadii.xs,
+        borderRadius: AtsumeRadii.xs,
       ),
       child: Text(
         label,

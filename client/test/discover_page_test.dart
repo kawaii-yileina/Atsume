@@ -4,18 +4,18 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/discover/controller/discover_controller.dart';
-import 'package:nexus_desktop/features/discover/data/discover_repository.dart';
-import 'package:nexus_desktop/features/discover/discover_page.dart';
-import 'package:nexus_desktop/features/discover/model/discover_models.dart';
-import 'package:nexus_desktop/features/discover/widgets/discover_anime_card.dart';
-import 'package:nexus_desktop/features/discover/widgets/discover_drama_card.dart';
-import 'package:nexus_desktop/features/catalog/search_page.dart'
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/discover/controller/discover_controller.dart';
+import 'package:atsume/features/discover/data/discover_repository.dart';
+import 'package:atsume/features/discover/discover_page.dart';
+import 'package:atsume/features/discover/model/discover_models.dart';
+import 'package:atsume/features/discover/widgets/discover_anime_card.dart';
+import 'package:atsume/features/discover/widgets/discover_drama_card.dart';
+import 'package:atsume/features/catalog/search_page.dart'
     show catalogSearchRequestProvider;
-import 'package:nexus_desktop/features/mine/model/mine_models.dart';
-import 'package:nexus_desktop/features/shared/site_top_bar.dart';
+import 'package:atsume/features/mine/model/mine_models.dart';
+import 'package:atsume/features/shared/site_top_bar.dart';
 
 import 'fake_discover_repository.dart';
 
@@ -91,7 +91,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final fake = repository ??
+    final fake =
+        repository ??
         FakeDiscoverRepository(
           feed: feed,
           dramaFeed: dramaFeed,
@@ -106,7 +107,7 @@ void main() {
           discoverRepositoryProvider.overrideWithValue(fake),
         ],
         child: MaterialApp(
-          theme: buildNexusTheme(NexusPalette.light),
+          theme: buildAtsumeTheme(AtsumePalette.light),
           home: const DiscoverPage(),
         ),
       ),
@@ -269,7 +270,7 @@ void main() {
   testWidgets('悬停时卡片出现底色和描边', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Scaffold(
           body: Center(
             child: SizedBox(
@@ -567,7 +568,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: buildNexusTheme(NexusPalette.light),
+          theme: buildAtsumeTheme(AtsumePalette.light),
           home: DiscoverPage(
             onNavigate: (section) {
               target = section;
@@ -954,7 +955,7 @@ void main() {
           discoverRepositoryProvider.overrideWithValue(repository),
         ],
         child: MaterialApp(
-          theme: buildNexusTheme(NexusPalette.light),
+          theme: buildAtsumeTheme(AtsumePalette.light),
           home: const DiscoverPage(),
         ),
       ),

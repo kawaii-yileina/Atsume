@@ -98,8 +98,8 @@ class _LoadingIndicator extends StatelessWidget {
         const Text(
           '正在加载视频',
           style: TextStyle(
-            fontFamily: NexusFonts.body,
-            fontFamilyFallback: NexusFonts.bodyFallback,
+            fontFamily: AtsumeFonts.body,
+            fontFamilyFallback: AtsumeFonts.bodyFallback,
             fontSize: 13.5,
             color: TheaterColors.ink,
             shadows: <Shadow>[Shadow(color: Color(0xCC000000), blurRadius: 4)],
@@ -161,8 +161,8 @@ class _LoadErrorCard extends StatelessWidget {
             const Text(
               '视频没能加载出来',
               style: TextStyle(
-                fontFamily: NexusFonts.body,
-                fontFamilyFallback: NexusFonts.bodyFallback,
+                fontFamily: AtsumeFonts.body,
+                fontFamilyFallback: AtsumeFonts.bodyFallback,
                 fontSize: 15,
                 height: 1.4,
                 color: TheaterColors.ink,

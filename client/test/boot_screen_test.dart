@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/core/backend/backend_boot_state.dart';
-import 'package:nexus_desktop/core/backend/backend_controller.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/boot/boot_screen.dart';
+import 'package:atsume/core/backend/backend_boot_state.dart';
+import 'package:atsume/core/backend/backend_controller.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/boot/boot_screen.dart';
 
 /// 正常启动不再经过启动页；它只在本地服务确实起不来时兜底。
 void main() {
@@ -15,7 +15,7 @@ void main() {
         backendBootProvider.overrideWith(() => _FixedBootController(state)),
       ],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: const BootScreen(),
       ),
     );
@@ -28,7 +28,7 @@ void main() {
           phase: BackendPhase.failed,
           message: '本地服务启动超时',
           detail: '日志尾部内容',
-          logPath: r'D:\NexusSearch\nexus-data\logs\backend.log',
+          logPath: r'D:\Atsume\atsume-data\logs\backend.log',
         ),
       ),
     );

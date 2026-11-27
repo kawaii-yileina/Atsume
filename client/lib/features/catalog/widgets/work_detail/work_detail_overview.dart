@@ -20,7 +20,7 @@ class WorkDetailOverviewTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final summary = detail.summary;
     final meta = detail.animeMeta;
@@ -100,7 +100,7 @@ class _TagPillState extends State<WorkDetailTagPill> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final tag = widget.tag;
     // 系统开启“减少动效”时直接切换颜色，不做过渡。
@@ -117,7 +117,7 @@ class _TagPillState extends State<WorkDetailTagPill> {
         onTap: widget.onTap,
         onHover: _setHighlighted,
         onFocusChange: _setHighlighted,
-        borderRadius: NexusRadii.sm,
+        borderRadius: AtsumeRadii.sm,
         child: AnimatedContainer(
           duration: duration,
           curve: Curves.easeOut,
@@ -126,7 +126,7 @@ class _TagPillState extends State<WorkDetailTagPill> {
             color: _highlighted
                 ? colors.accent.withValues(alpha: 0.08)
                 : Colors.transparent,
-            borderRadius: NexusRadii.sm,
+            borderRadius: AtsumeRadii.sm,
             border: Border.all(
               color: _highlighted
                   ? colors.accent.withValues(alpha: 0.55)

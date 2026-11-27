@@ -225,8 +225,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).extension<NexusColors>()!.panel,
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+        backgroundColor: Theme.of(context).extension<AtsumeColors>()!.panel,
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
         title: const Text('无法开始播放'),
         content: Text(message),
         actions: <Widget>[
@@ -241,7 +241,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Scaffold(
       backgroundColor: colors.ground,
@@ -386,7 +386,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   }
 
   List<Widget> _commentSlivers(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final comments = _controller.comments;
 
@@ -482,7 +482,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   }
 
   List<Widget> _characterSlivers(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final characters = _controller.characters;
 

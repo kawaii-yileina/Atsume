@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/backend/backend_boot_state.dart';
-import 'package:nexus_desktop/core/backend/backend_controller.dart';
-import 'package:nexus_desktop/core/backend/backend_paths.dart';
-import 'package:nexus_desktop/core/backend/backend_service.dart';
+import 'package:atsume/core/backend/backend_boot_state.dart';
+import 'package:atsume/core/backend/backend_controller.dart';
+import 'package:atsume/core/backend/backend_paths.dart';
+import 'package:atsume/core/backend/backend_service.dart';
 
 /// 后端在运行期退出时，界面必须从“就绪”回到可恢复的失败态。
 void main() {
@@ -17,9 +17,9 @@ void main() {
     exits = StreamController<int>.broadcast();
     service = _FakeBackendService(
       const BackendPaths(
-        dataDir: 'D:/NexusSearch/nexus-data',
-        jarPath: 'D:/NexusSearch/backend/nexus-search.jar',
-        javaPath: 'D:/NexusSearch/runtime/bin/javaw.exe',
+        dataDir: 'D:/Atsume/atsume-data',
+        jarPath: 'D:/Atsume/backend/atsume.jar',
+        javaPath: 'D:/Atsume/runtime/bin/javaw.exe',
         port: 17890,
       ),
       exits,
@@ -64,7 +64,7 @@ class _FakeBackendService extends BackendService {
   int get port => paths.port;
 
   @override
-  Future<bool> launch() async => false;
+  Future<void> launch() async {}
 
   @override
   Future<void> waitUntilReady({

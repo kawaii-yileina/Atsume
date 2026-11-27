@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
+import '../../../core/image/atsume_image.dart';
 import '../../../design/tokens.dart';
 import '../../mine/model/mine_models.dart';
 
@@ -22,7 +22,7 @@ class DiscoverContinueRow extends StatelessWidget {
     if (items.isEmpty) {
       return const SizedBox.shrink();
     }
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -79,12 +79,12 @@ class _ContinueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.md,
+      borderRadius: AtsumeRadii.md,
       hoverColor: colors.accent.withValues(alpha: 0.04),
       child: Padding(
         padding: const EdgeInsets.all(4),
@@ -95,10 +95,10 @@ class _ContinueCard extends StatelessWidget {
               width: 52,
               height: 78,
               child: ClipRRect(
-                borderRadius: NexusRadii.sm,
+                borderRadius: AtsumeRadii.sm,
                 child: entry.coverUrl.isEmpty
                     ? ColoredBox(color: colors.panel)
-                    : NexusImage(
+                    : AtsumeImage(
                         entry.coverUrl,
                         placeholder: ColoredBox(color: colors.panel),
                         errorWidget: ColoredBox(color: colors.panel),

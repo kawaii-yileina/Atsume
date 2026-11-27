@@ -12,7 +12,7 @@ class WorkDetailScoreBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     if (meta.score <= 0) {
@@ -71,7 +71,7 @@ class _RatingChartState extends State<WorkDetailRatingChart> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final counts = widget.counts.length == 10
         ? widget.counts
@@ -183,7 +183,7 @@ class _RatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Semantics(
       label: '$score 分，$count 人评分',
@@ -198,7 +198,7 @@ class _RatingBar extends StatelessWidget {
             child: Align(
               alignment: Alignment.bottomCenter,
               child: AnimatedContainer(
-                duration: NexusDurations.fast,
+                duration: AtsumeDurations.fast,
                 curve: Curves.easeOut,
                 height: height,
                 decoration: BoxDecoration(

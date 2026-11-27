@@ -107,10 +107,8 @@ class StudioHealth {
     return StudioHealth(
       scriptName: json['scriptName'] as String? ?? '',
       status: json['status'] as String? ?? 'HEALTHY',
-      searchFailureCount:
-          (json['searchFailureCount'] as num?)?.toInt() ?? 0,
-      detailFailureCount:
-          (json['detailFailureCount'] as num?)?.toInt() ?? 0,
+      searchFailureCount: (json['searchFailureCount'] as num?)?.toInt() ?? 0,
+      detailFailureCount: (json['detailFailureCount'] as num?)?.toInt() ?? 0,
       playbackFailureCount:
           (json['playbackFailureCount'] as num?)?.toInt() ?? 0,
       lastSuccessTime: parseStudioTime(json['lastSuccessTime'] as String?),
@@ -210,7 +208,8 @@ class StudioSource {
       health: StudioHealth.fromJson(<String, dynamic>{
         'scriptName': json['name'],
         'status': json['healthStatus'],
-        'searchFailureCount': json['searchFailureCount'] ?? json['failureCount'],
+        'searchFailureCount':
+            json['searchFailureCount'] ?? json['failureCount'],
         'detailFailureCount': json['detailFailureCount'],
         'playbackFailureCount': json['playbackFailureCount'],
         'lastSuccessTime': json['lastSuccessTime'],
@@ -715,7 +714,8 @@ DateTime? parseStudioTime(String? raw) {
       end++;
     }
     if (end - dot - 1 > 6) {
-      normalized = '${normalized.substring(0, dot + 7)}${normalized.substring(end)}';
+      normalized =
+          '${normalized.substring(0, dot + 7)}${normalized.substring(end)}';
     }
   }
   return DateTime.tryParse(normalized);

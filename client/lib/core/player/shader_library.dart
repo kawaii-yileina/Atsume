@@ -63,9 +63,10 @@ class ShaderLibrary {
         ? 'assets/shaders/live_action'
         : 'assets/shaders/anime4k';
     final directory = Directory(
-      p.join(targetDirectory, style == ShaderStyle.liveAction
-          ? 'live_action'
-          : 'anime4k'),
+      p.join(
+        targetDirectory,
+        style == ShaderStyle.liveAction ? 'live_action' : 'anime4k',
+      ),
     );
     await directory.create(recursive: true);
 

@@ -1,3 +1,4 @@
+import '../../../core/backend/local_api_auth.dart';
 import '../../../core/player/player_source.dart';
 
 /// 为某一集按需解析真正可播放的地址。
@@ -35,7 +36,12 @@ class PlaybackSource {
   final String url;
   final Map<String, String> headers;
 
-  PlayerSource toPlayerSource() => PlayerSource(url: url, headers: headers);
+  PlayerSource toPlayerSource() => PlayerSource(
+    url: url,
+    // 播放地址可能是本地媒体代理：libmpv 的子请求也要带本次启动的令牌。
+    // 外站直链不会命中 headersForUrl，仍按原样发送。
+    headers: <String, String>{...LocalApiAuth.headersForUrl(url), ...headers},
+  );
 }
 
 /// 一集。

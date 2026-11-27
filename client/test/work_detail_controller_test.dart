@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/catalog/controller/work_detail_controller.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
-import 'package:nexus_desktop/features/catalog/data/work_detail_cache.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/controller/work_detail_controller.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/features/catalog/data/work_detail_cache.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
 
 import 'fake_catalog_repository.dart';
 
@@ -20,6 +20,22 @@ void main() {
     expect(controller.detail?.summary.title, '葬送的芙莉莲');
     expect(controller.probes, isEmpty);
     expect(controller.probing, isFalse);
+    controller.dispose();
+  });
+
+  test('探测时带上当前作品的详情地址，标题搜不到也能探测', () async {
+    final repository = FakeCatalogRepository(detail: sampleDetail());
+    final controller = WorkDetailController(
+      repository: repository,
+      item: sampleWork(),
+    );
+    await controller.load();
+
+    controller.startProbe();
+    await Future<void>.delayed(Duration.zero);
+
+    // 详情页来自具体来源时，探源必须直接使用该地址，而不是只靠标题重新搜索。
+    expect(repository.lastProbeDetailUrl, 'https://example.test/detail/1');
     controller.dispose();
   });
 

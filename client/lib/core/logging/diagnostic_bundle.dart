@@ -13,26 +13,47 @@ Future<String> buildDiagnosticReport({
   required String dataDir,
   int maxLinesPerFile = 200,
 }) async {
+  // 路径里带 Windows 用户名，报告要贴到公开 Issue，必须先换成占位符。
+  final maskedDataDir = maskUserPaths(dataDir);
   final buffer = StringBuffer()
-    ..writeln('NexusSearch 诊断报告')
+    ..writeln('Atsume 诊断报告')
     ..writeln('生成时间：${DateTime.now().toIso8601String()}')
-    ..writeln('系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
-    ..writeln('数据目录：$dataDir')
+    ..writeln(
+      '系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    )
+    ..writeln('数据目录：$maskedDataDir')
     ..writeln();
 
   buffer
     ..writeln('===== 客户端日志 =====')
-    ..writeln(await _readTail(AppLogger.instance.logFilePath, maxLinesPerFile))
+    ..writeln(
+      maskUserPaths(
+        await _readTail(AppLogger.instance.logFilePath, maxLinesPerFile),
+      ),
+    )
     ..writeln()
     ..writeln('===== 后端进程日志 =====')
     ..writeln(
-      await _readTail(
-        p.join(dataDir, 'logs', 'backend.log'),
-        maxLinesPerFile,
+      maskUserPaths(
+        await _readTail(
+          p.join(dataDir, 'logs', 'backend.log'),
+          maxLinesPerFile,
+        ),
       ),
     );
 
   return redactSensitive(buffer.toString());
+}
+
+/// 把用户主目录替换成 `%USERPROFILE%`，避免诊断报告泄露账号名。
+String maskUserPaths(String input) {
+  final home = Platform.environment['USERPROFILE'] ??
+      Platform.environment['HOME'];
+  if (home == null || home.isEmpty) {
+    return input;
+  }
+  return input.replaceAll(RegExp(RegExp.escape(home), caseSensitive: false),
+      '%USERPROFILE%');
 }
 
 Future<String> _readTail(String? path, int maxLines) async {

@@ -15,7 +15,7 @@ class TheaterPanelHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -35,7 +35,7 @@ class TheaterPanelHeader extends StatelessWidget {
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             style: IconButton.styleFrom(
               hoverColor: colors.hairline.withValues(alpha: 0.5),
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
             ),
           ),
         ],
@@ -57,7 +57,7 @@ class TheaterSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
       padding: EdgeInsets.only(top: first ? 0 : 6, bottom: 12),
@@ -89,18 +89,18 @@ class TheaterChoiceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     return InkWell(
       onTap: enabled ? onTap : null,
-      borderRadius: NexusRadii.sm,
+      borderRadius: AtsumeRadii.sm,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? colors.ink : Colors.transparent,
-          borderRadius: NexusRadii.sm,
+          borderRadius: AtsumeRadii.sm,
           border: Border.all(
             color: selected
                 ? colors.ink
@@ -134,7 +134,7 @@ class TheaterFactRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Padding(

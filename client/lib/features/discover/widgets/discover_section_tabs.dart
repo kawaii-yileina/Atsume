@@ -16,7 +16,7 @@ class DiscoverSectionTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Row(
@@ -27,14 +27,14 @@ class DiscoverSectionTabs extends StatelessWidget {
           InkWell(
             key: ValueKey<String>('feed-section-${item.name}'),
             onTap: () => onSelect(item),
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
                 color: item == section
                     ? colors.accent.withValues(alpha: 0.10)
                     : Colors.transparent,
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
               ),
               child: Text(
                 item.label,

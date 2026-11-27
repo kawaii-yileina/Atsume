@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/studio/model/studio_models.dart';
+import 'package:atsume/features/studio/model/studio_models.dart';
 
 /// 工坊模型的时间解析与健康字段映射。
 void main() {

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/shared/site_top_bar.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/shared/site_top_bar.dart';
 
 void main() {
   testWidgets('搜索框只有一层边框，导航选中是软胶囊', (tester) async {
@@ -16,7 +16,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Scaffold(
           body: SiteTopBar(
             active: SiteSection.catalog,
@@ -40,7 +40,7 @@ void main() {
       find.byKey(const ValueKey<String>('site-nav-搜索')),
     );
     final decoration = selected.decoration! as BoxDecoration;
-    expect(decoration.borderRadius, NexusRadii.pill);
+    expect(decoration.borderRadius, AtsumeRadii.pill);
     expect(decoration.color, isNot(Colors.transparent));
 
     final unselected = tester.widget<AnimatedContainer>(
@@ -61,7 +61,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Scaffold(
           body: SiteTopBar(
             active: SiteSection.gallery,
@@ -93,7 +93,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Scaffold(
           body: SiteTopBar(
             active: SiteSection.gallery,
@@ -122,7 +122,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Scaffold(
           body: SiteTopBar(
             active: SiteSection.catalog,
@@ -157,7 +157,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Scaffold(
           body: SiteTopBar(
             active: SiteSection.gallery,

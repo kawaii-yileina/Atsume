@@ -110,13 +110,16 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
       return;
     }
     setState(() => _saving = true);
+    // 先固定本次提交的内容：保存期间用户继续输入的部分不算已保存，
+    // 否则 _dirty 会变 false，关闭时不再提示，这段输入永久丢失。
+    final submitted = _code.text;
     try {
-      await _controller.saveSourceContent(id, _code.text);
+      await _controller.saveSourceContent(id, submitted);
       final history = await _controller.listHistory(id);
       if (!mounted) {
         return;
       }
-      _original = _code.text;
+      _original = submitted;
       setState(() => _history = history);
       showStudioMessage(context, '已保存并立即生效。');
     } catch (error) {
@@ -213,7 +216,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final size = MediaQuery.sizeOf(context);
     final width = math.min(1160.0, size.width * 0.94);
     final height = math.min(800.0, size.height * 0.9);
@@ -233,7 +236,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
         child: Dialog(
           backgroundColor: colors.panel,
           insetPadding: const EdgeInsets.all(24),
-          shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+          shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
           child: SizedBox(
             width: width,
             height: height,
@@ -260,7 +263,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final source = _source;
 
@@ -314,7 +317,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.labelSmall?.copyWith(
                     fontSize: 10.5,
-                    fontFamily: NexusFonts.mono,
+                    fontFamily: AtsumeFonts.mono,
                   ),
                 ),
               ],
@@ -325,7 +328,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
             tooltip: '关闭',
             icon: Icon(Icons.close, size: 18, color: colors.muted),
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: NexusRadii.sm),
+              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.sm),
             ),
           ),
         ],
@@ -355,7 +358,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -383,7 +386,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
   }
 
   Widget _buildEditor(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -414,7 +417,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
               decoration: BoxDecoration(
                 color: colors.accent.withValues(alpha: 0.07),
                 border: Border.all(color: colors.hairline),
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
               ),
               child: Row(
                 children: <Widget>[
@@ -486,7 +489,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: const RoundedRectangleBorder(
-                      borderRadius: NexusRadii.md,
+                      borderRadius: AtsumeRadii.md,
                     ),
                   ),
                   child: Text(
@@ -505,7 +508,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
               decoration: BoxDecoration(
                 color: colors.ground,
                 border: Border.all(color: colors.hairline),
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
               ),
               clipBehavior: Clip.antiAlias,
               child: TextField(
@@ -516,7 +519,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
                 minLines: null,
                 textAlignVertical: TextAlignVertical.top,
                 style: TextStyle(
-                  fontFamily: NexusFonts.mono,
+                  fontFamily: AtsumeFonts.mono,
                   fontSize: 12,
                   height: 1.55,
                   color: colors.ink,
@@ -536,7 +539,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
   }
 
   Widget _buildHistory(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -592,7 +595,7 @@ class _SourceCodeDialogState extends State<_SourceCodeDialog> {
                             Text(
                               studioTimeLabel(item.createTime),
                               style: textTheme.labelMedium?.copyWith(
-                                fontFamily: NexusFonts.mono,
+                                fontFamily: AtsumeFonts.mono,
                                 fontSize: 10.5,
                                 color: selected ? colors.accent : colors.ink,
                               ),

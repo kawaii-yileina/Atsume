@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/tokens.dart';
-import '../shared/nexus_pager.dart';
+import '../shared/atsume_pager.dart';
 import '../shared/site_top_bar.dart';
 import 'controller/catalog_search_controller.dart';
 import 'data/catalog_repository.dart';
@@ -179,7 +179,7 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return SingleChildScrollView(
@@ -272,6 +272,18 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
     return '';
   }
 
+  /// 来源失败提示；番剧搜索不查脚本源，controller 已过滤为空。
+  Widget? _buildSourceWarning() {
+    final sources = _controller.sourceWarnings;
+    if (sources.isEmpty) {
+      return null;
+    }
+    return CatalogSourceWarning(
+      sources: sources,
+      onRetry: () => unawaited(_controller.retry()),
+    );
+  }
+
   Widget _buildState(BuildContext context) {
     if (_controller.phase == SearchPhase.loading) {
       return const CatalogSkeleton();
@@ -312,7 +324,7 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
     }
     if (_controller.phase == SearchPhase.empty) {
       final tag = _controller.tag;
-      return CatalogMessageState(
+      final message = CatalogMessageState(
         title: tag != null
             ? '没有找到标签“$tag”的番剧'
             : '没有找到“${_controller.keyword}”相关的${_controller.type.label}',
@@ -342,11 +354,21 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
           ),
         ],
       );
+      final warning = _buildSourceWarning();
+      if (warning == null) {
+        return message;
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[warning, const SizedBox(height: 14), message],
+      );
     }
     if (_controller.phase == SearchPhase.ready) {
+      final warning = _buildSourceWarning();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          if (warning != null) ...<Widget>[warning, const SizedBox(height: 16)],
           LayoutBuilder(
             builder: (context, constraints) {
               // 封面主导的海报网格：按最小 150 的格子宽度推列数，最多 6 列。
@@ -379,7 +401,7 @@ class _CatalogSearchPageState extends ConsumerState<CatalogSearchPage> {
             },
           ),
           const SizedBox(height: 14),
-          NexusPager(
+          AtsumePager(
             current: _controller.current,
             hasPrevious: _controller.hasPrevious,
             hasNext: _controller.hasNext,
@@ -407,7 +429,7 @@ class _ActiveTagChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Row(
@@ -419,7 +441,7 @@ class _ActiveTagChip extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 5, 5, 5),
           decoration: BoxDecoration(
             color: colors.accent.withValues(alpha: 0.08),
-            borderRadius: NexusRadii.sm,
+            borderRadius: AtsumeRadii.sm,
             border: Border.all(color: colors.accent.withValues(alpha: 0.35)),
           ),
           child: Row(
@@ -438,7 +460,7 @@ class _ActiveTagChip extends StatelessWidget {
                 label: '清除标签 $tag',
                 child: InkWell(
                   onTap: onClear,
-                  borderRadius: NexusRadii.sm,
+                  borderRadius: AtsumeRadii.sm,
                   child: Padding(
                     padding: const EdgeInsets.all(3),
                     child: Icon(

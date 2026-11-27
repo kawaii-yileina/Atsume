@@ -4,10 +4,9 @@ import '../../design/tokens.dart';
 
 /// 搜索页与图库页共用的翻页控件。
 ///
-/// 两处原先各有一份逐字相同的实现；这里保留原来的尺寸和文案，
-/// 只把“上一页 / 下一页”的行为通过回调交给调用方。
-class NexusPager extends StatelessWidget {
-  const NexusPager({
+/// 控件只负责显示与触发，“上一页 / 下一页”的行为通过回调交给调用方。
+class AtsumePager extends StatelessWidget {
+  const AtsumePager({
     super.key,
     required this.current,
     required this.hasPrevious,
@@ -24,7 +23,7 @@ class NexusPager extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     Widget action(String label, bool enabled, VoidCallback onTap) {

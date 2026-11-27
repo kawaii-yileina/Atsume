@@ -26,7 +26,7 @@ class _CategoryMenuState extends State<MineCategoryMenu> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return MenuAnchor(
@@ -39,7 +39,7 @@ class _CategoryMenuState extends State<MineCategoryMenu> {
           EdgeInsets.symmetric(vertical: 6),
         ),
         shape: const WidgetStatePropertyAll<OutlinedBorder>(
-          RoundedRectangleBorder(borderRadius: NexusRadii.md),
+          RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         ),
         side: WidgetStatePropertyAll<BorderSide>(
           BorderSide(color: colors.hairline),
@@ -73,14 +73,14 @@ class _CategoryMenuState extends State<MineCategoryMenu> {
         message: '按内容类型筛选',
         child: InkWell(
           onTap: () => _menu.isOpen ? _menu.close() : _menu.open(),
-          borderRadius: NexusRadii.pill,
+          borderRadius: AtsumeRadii.pill,
           child: Container(
             height: 32,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: colors.panel,
               border: Border.all(color: colors.hairline),
-              borderRadius: NexusRadii.pill,
+              borderRadius: AtsumeRadii.pill,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

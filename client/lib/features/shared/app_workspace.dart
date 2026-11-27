@@ -74,9 +74,7 @@ class _AppWorkspaceState extends ConsumerState<AppWorkspace> {
       SiteSection.studio,
       SiteSection.mine,
     ];
-    final index = ordered.contains(_section)
-        ? ordered.indexOf(_section)
-        : 0;
+    final index = ordered.contains(_section) ? ordered.indexOf(_section) : 0;
     return IndexedStack(
       index: index,
       children: <Widget>[

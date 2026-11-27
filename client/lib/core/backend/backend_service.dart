@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import '../logging/app_logger.dart';
 import 'backend_exception.dart';
 import 'backend_paths.dart';
+import 'leftover_backend_reaper.dart';
+import 'local_api_auth.dart';
 
 /// 负责启动、探测与停止本地 Spring Boot 进程。
 ///
@@ -30,7 +32,8 @@ class BackendService {
   bool _stopping = false;
   bool _ready = false;
   int? _activePort;
-  final StreamController<int> _exitController = StreamController<int>.broadcast();
+  final StreamController<int> _exitController =
+      StreamController<int>.broadcast();
 
   bool get isReady => _ready;
   bool get ownsProcess => _process != null;
@@ -46,48 +49,43 @@ class BackendService {
 
   /// 启动后端。
   ///
-  /// 返回 true 表示端口上已经有一个可用的 NexusSearch 服务，本次直接复用，
-  /// 不创建新进程（热重启时很常见）。
-  Future<bool> launch() async {
+  /// 每次启动都会先清理上一次异常退出遗留的 Java 进程，再拉起新进程：
+  /// 访问令牌每次启动都不同，遗留进程无法用新令牌通信，只能通过实例文件里的
+  /// 关闭密钥请它退出。这样既能保持令牌不落盘，也不会留下孤儿进程。
+  Future<void> launch() async {
     if (_process != null) {
-      return false;
+      return;
     }
     _exitCode = null;
     _stopping = false;
     _activePort = paths.port;
+    // 令牌只发给本次实际使用的回环端口，不能按主机名泛化。
+    LocalApiAuth.bindBackendPort(paths.port);
     final setupClock = Stopwatch()..start();
     await _prepareDirectories();
     await _openLog();
     final setupMs = setupClock.elapsedMilliseconds;
 
-    final probeClock = Stopwatch()..start();
-    final reusedService = await _probe();
-    final probeMs = probeClock.elapsedMilliseconds;
-    if (reusedService) {
-      _writeLogNote('检测到端口 $port 上已有可用服务，直接复用');
-      AppLogger.instance.info(
-        '后端启动准备：目录与日志 ${setupMs}ms，端口探测 ${probeMs}ms，复用已有服务',
-      );
-      _ready = true;
-      return true;
-    }
+    final reapClock = Stopwatch()..start();
+    await _reapLeftoverBackend();
+    final reapMs = reapClock.elapsedMilliseconds;
+    AppLogger.instance.info('后端启动准备：目录与日志 ${setupMs}ms，清理遗留进程 ${reapMs}ms');
 
     final portClock = Stopwatch()..start();
     _activePort = await _selectAvailablePort();
+    LocalApiAuth.bindBackendPort(port);
     final portMs = portClock.elapsedMilliseconds;
     if (port != paths.port) {
       _writeLogNote('端口 ${paths.port} 被占用，改用 $port');
     }
-    AppLogger.instance.info(
-      '后端启动准备：目录与日志 ${setupMs}ms，端口探测 ${probeMs}ms，端口选择 ${portMs}ms',
-    );
+    AppLogger.instance.info('后端启动准备：端口选择 ${portMs}ms');
 
     if (p.isAbsolute(paths.javaPath) && !File(paths.javaPath).existsSync()) {
       final error = BackendException(
         '找不到 Java 运行时',
         detail:
             '期望路径：${paths.javaPath}\n'
-            '请安装 JRE 17 并设置 JAVA_HOME，或用 NEXUS_JAVA 指向 javaw.exe。',
+            '请安装 JRE 17 并设置 JAVA_HOME，或用 ATSUME_JAVA 指向 javaw.exe。',
       );
       AppLogger.instance.error('启动失败：${error.message}', error: error.detail);
       throw error;
@@ -98,8 +96,8 @@ class BackendService {
         '找不到后端程序',
         detail:
             '期望路径：${paths.jarPath}\n'
-            '开发环境请先在项目根目录运行 mvn -DskipTests package 生成 target/nexus-search.jar，'
-            '或用 NEXUS_BACKEND_JAR 指向已有的 jar。',
+            '开发环境请先在项目根目录运行 mvn -DskipTests package 生成 target/atsume.jar，'
+            '或用 ATSUME_BACKEND_JAR 指向已有的 jar。',
       );
       AppLogger.instance.error('启动失败：${error.message}', error: error.detail);
       throw error;
@@ -118,8 +116,10 @@ class BackendService {
         arguments,
         workingDirectory: paths.dataDir,
         environment: <String, String>{
-          'NEXUS_DESKTOP': '1',
-          'NEXUS_DATA_DIR': paths.dataDir,
+          'ATSUME_DESKTOP': '1',
+          'ATSUME_DATA_DIR': paths.dataDir,
+          // 本次会话的访问令牌：只通过环境变量传递，不进命令行，不写日志。
+          'ATSUME_LOCAL_TOKEN': LocalApiAuth.ensureToken(),
           'UPLOAD_DIR': paths.uploadDir,
           // 人机验证的浏览器 profile 也放在数据目录里，避免写用户主目录。
           'HOME': paths.browserProfileDir,
@@ -141,8 +141,6 @@ class BackendService {
     _pump(process.stdout);
     _pump(process.stderr);
     unawaited(process.exitCode.then(_onProcessExit));
-
-    return false;
   }
 
   /// 轮询接口直到后端真正可用。
@@ -168,9 +166,7 @@ class BackendService {
 
       if (await _probe()) {
         _ready = true;
-        AppLogger.instance.info(
-          '后端就绪，耗时 ${elapsed.inMilliseconds}ms，端口 $port',
-        );
+        AppLogger.instance.info('后端就绪，耗时 ${elapsed.inMilliseconds}ms，端口 $port');
         return;
       }
 
@@ -204,6 +200,8 @@ class BackendService {
         // Windows 上 kill 已经是 TerminateProcess；这里只是兜底。
         process.kill(ProcessSignal.sigkill);
       }
+      // 强制结束时 Java 的关闭钩子来不及删除实例文件，这里按 pid 校验后补删。
+      await _removeInstanceFileFor(process.pid);
     }
 
     await _closeLog();
@@ -225,7 +223,7 @@ class BackendService {
         '无法创建数据目录',
         detail:
             '${error.path ?? paths.dataDir}\n${error.message}（errno=${error.osError?.errorCode}）\n'
-            '请确认该目录可写，或用 NEXUS_DATA_DIR 指向其它可写目录。',
+            '请确认该目录可写，或用 ATSUME_DATA_DIR 指向其它可写目录。',
       );
     }
   }
@@ -245,15 +243,44 @@ class BackendService {
   Future<bool> _canBind(int candidate) async {
     ServerSocket? socket;
     try {
-      socket = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        candidate,
-      );
+      socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, candidate);
       return true;
     } on SocketException {
       return false;
     } finally {
       await socket?.close();
+    }
+  }
+
+  /// 清理上一次异常退出遗留的后端进程；细节见 [LeftoverBackendReaper]。
+  Future<void> _reapLeftoverBackend() async {
+    final problem = await LeftoverBackendReaper(
+      dataDir: paths.dataDir,
+      onNote: _writeLogNote,
+    ).reap();
+    if (problem != null) {
+      AppLogger.instance.error('后端启动被中止：$problem');
+      throw BackendException('上一次的后端进程还没有退出', detail: problem);
+    }
+  }
+
+  /// 删除刚被结束的后端写下的实例文件；pid 不匹配时保留，避免误删后继实例的记录。
+  Future<void> _removeInstanceFileFor(int backendPid) async {
+    final instanceFile = File(
+      p.join(paths.dataDir, LeftoverBackendReaper.instanceFileName),
+    );
+    try {
+      if (!await instanceFile.exists()) {
+        return;
+      }
+      final decoded = jsonDecode(await instanceFile.readAsString());
+      if (decoded is Map<String, dynamic> &&
+          (decoded['pid'] as num?)?.toInt() == backendPid) {
+        await instanceFile.delete();
+      }
+    } catch (error) {
+      // 清理失败不影响关闭流程，下次启动的清理逻辑仍会处理。
+      AppLogger.instance.debug('删除后端实例信息失败', error: error);
     }
   }
 
@@ -269,6 +296,11 @@ class BackendService {
           .getUrl(Uri.parse('http://127.0.0.1:$port/api/system/ready'))
           .timeout(const Duration(seconds: 2));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      // 就绪探针虽然豁免令牌，但带上它可以提前确认本次令牌与后端一致。
+      final token = LocalApiAuth.token;
+      if (token != null) {
+        request.headers.set(LocalApiAuth.tokenHeader, token);
+      }
       final response = await request.close().timeout(
         const Duration(seconds: 2),
       );
@@ -318,7 +350,7 @@ class BackendService {
     ];
 
     // 排查内存或 GC 问题时可以追加参数，同名参数以后出现的为准。
-    final extra = Platform.environment['NEXUS_JAVA_OPTS'];
+    final extra = Platform.environment['ATSUME_JAVA_OPTS'];
     if (extra != null && extra.trim().isNotEmpty) {
       arguments.addAll(extra.trim().split(RegExp(r'\s+')));
     }
@@ -375,7 +407,7 @@ class BackendService {
   }
 
   void _writeLogNote(String note, {AppLogLevel level = AppLogLevel.info}) {
-    _writeLog('[nexus-shell] $note');
+    _writeLog('[atsume-shell] $note');
     switch (level) {
       case AppLogLevel.debug:
         AppLogger.instance.debug('[后端] $note');

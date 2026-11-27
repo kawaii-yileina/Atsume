@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/features/discover/model/discover_filter.dart';
-import 'package:nexus_desktop/features/discover/model/discover_models.dart';
+import 'package:atsume/features/discover/model/discover_filter.dart';
+import 'package:atsume/features/discover/model/discover_models.dart';
 
 /// 筛选条件的纯逻辑：同组并集、组间交集、可取消。
 void main() {

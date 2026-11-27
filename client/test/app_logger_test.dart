@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/logging/app_logger.dart';
-import 'package:nexus_desktop/core/logging/log_redaction.dart';
+import 'package:atsume/core/logging/app_logger.dart';
+import 'package:atsume/core/logging/log_redaction.dart';
 import 'package:path/path.dart' as p;
 
 /// 日志脱敏和文件写入是排查问题的基础，单独覆盖。

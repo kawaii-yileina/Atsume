@@ -4,8 +4,10 @@ import 'package:path/path.dart' as p;
 
 /// 本地后端的路径与端口约定。
 ///
-/// 顺序与旧 Tauri 外壳保持一致，方便直接用现有构建产物启动：
-/// 数据目录取 `NEXUS_DATA_DIR`，jar 取打包目录或仓库 `target/`。
+/// 数据目录优先取启动器注入的 `ATSUME_DATA_DIR`，未注入时回退到
+/// `%APPDATA%\Atsume`（[defaultDataDir]），jar 取打包目录或仓库 `target/`。
+/// 桌面壳在 `windows/runner/main.cpp` 里按同一规则解析并写入环境变量，
+/// 两边必须保持一致，否则临时目录和后端数据库会落在不同位置。
 class BackendPaths {
   const BackendPaths({
     required this.dataDir,
@@ -39,12 +41,12 @@ class BackendPaths {
     final exeDir = p.dirname(exe);
     final cwd = workingDirectory ?? Directory.current.path;
 
-    final configuredDataDir = _nonEmpty(env['NEXUS_DATA_DIR']);
+    final configuredDataDir = _nonEmpty(env['ATSUME_DATA_DIR']);
     final dataDir = configuredDataDir == null
-        ? p.join(exeDir, 'nexus-data')
+        ? defaultDataDir(env, exeDir)
         : p.normalize(p.absolute(configuredDataDir));
 
-    final configuredPort = int.tryParse(env['NEXUS_BACKEND_PORT'] ?? '');
+    final configuredPort = int.tryParse(env['ATSUME_BACKEND_PORT'] ?? '');
     final port =
         (configuredPort != null && configuredPort > 0 && configuredPort < 65536)
         ? configuredPort
@@ -53,12 +55,12 @@ class BackendPaths {
     final jars = jarCandidates(
       exeDir: exeDir,
       workingDirectory: cwd,
-      override: _nonEmpty(env['NEXUS_BACKEND_JAR']),
+      override: _nonEmpty(env['ATSUME_BACKEND_JAR']),
     );
     final javas = javaCandidates(
       exeDir: exeDir,
       environment: env,
-      override: _nonEmpty(env['NEXUS_JAVA']),
+      override: _nonEmpty(env['ATSUME_JAVA']),
     );
 
     return BackendPaths(
@@ -68,6 +70,19 @@ class BackendPaths {
       javaPath: _firstExistingFile(javas) ?? javas.last,
       port: port,
     );
+  }
+
+  /// 默认数据目录：`%APPDATA%\Atsume`。
+  ///
+  /// 放在用户漫游目录而不是安装目录，是为了覆盖安装或换安装位置时
+  /// 收藏、观看记录、LLM 配置和 browser profile 都不丢。
+  /// 读不到 APPDATA 时退回程序目录下的 `atsume-data`，保证仍能启动。
+  static String defaultDataDir(Map<String, String> environment, String exeDir) {
+    final roamingAppData = _nonEmpty(environment['APPDATA']);
+    if (roamingAppData == null) {
+      return p.join(exeDir, 'atsume-data');
+    }
+    return p.join(roamingAppData, 'Atsume');
   }
 
   /// jar 的查找顺序，先打包布局，再开发布局。
@@ -80,13 +95,13 @@ class BackendPaths {
     if (override != null && override.isNotEmpty) {
       candidates.add(override);
     }
-    candidates.add(p.join(exeDir, 'backend', 'nexus-search.jar'));
+    candidates.add(p.join(exeDir, 'backend', 'atsume.jar'));
 
     // 开发时 exe 在 build\windows\x64\runner\Debug 下，
     // 逐级向上找仓库根的 target，最多 7 层足够覆盖不同构建配置。
     var dir = exeDir;
     for (var depth = 0; depth < 7; depth++) {
-      candidates.add(p.join(dir, 'target', 'nexus-search.jar'));
+      candidates.add(p.join(dir, 'target', 'atsume.jar'));
       final parent = p.dirname(dir);
       if (parent == dir) {
         break;
@@ -94,10 +109,8 @@ class BackendPaths {
       dir = parent;
     }
 
-    candidates.add(p.join(workingDirectory, 'target', 'nexus-search.jar'));
-    candidates.add(
-      p.join(workingDirectory, '..', 'target', 'nexus-search.jar'),
-    );
+    candidates.add(p.join(workingDirectory, 'target', 'atsume.jar'));
+    candidates.add(p.join(workingDirectory, '..', 'target', 'atsume.jar'));
     return _dedupe(candidates);
   }
 

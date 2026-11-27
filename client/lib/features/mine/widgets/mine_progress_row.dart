@@ -26,7 +26,7 @@ class _ProgressRowState extends State<MineProgressRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final entry = widget.entry;
     final meta = <String>[
@@ -51,7 +51,7 @@ class _ProgressRowState extends State<MineProgressRow> {
           child: Row(
             children: <Widget>[
               ClipRRect(
-                borderRadius: NexusRadii.sm,
+                borderRadius: AtsumeRadii.sm,
                 child: SizedBox(
                   width: 62,
                   height: 84,
@@ -92,7 +92,7 @@ class _ProgressRowState extends State<MineProgressRow> {
                           SizedBox(
                             width: 160,
                             child: ClipRRect(
-                              borderRadius: NexusRadii.pill,
+                              borderRadius: AtsumeRadii.pill,
                               child: LinearProgressIndicator(
                                 value: _progressValue(entry),
                                 minHeight: 3,
@@ -132,7 +132,7 @@ class _ProgressRowState extends State<MineProgressRow> {
                 icon: Icon(Icons.delete_outline, size: 18, color: colors.muted),
                 style: IconButton.styleFrom(
                   shape: const RoundedRectangleBorder(
-                    borderRadius: NexusRadii.sm,
+                    borderRadius: AtsumeRadii.sm,
                   ),
                 ),
               ),

@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
+import '../../../core/image/atsume_image.dart';
 import '../../../design/tokens.dart';
 import '../model/gallery_models.dart';
 
@@ -68,7 +68,7 @@ class _GalleryViewerDialogState extends State<GalleryViewerDialog> {
     return Dialog(
       backgroundColor: Colors.black,
       insetPadding: EdgeInsets.zero,
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
       child: CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _move(-1),
@@ -86,7 +86,7 @@ class _GalleryViewerDialogState extends State<GalleryViewerDialog> {
                 minScale: 1,
                 maxScale: 4,
                 child: Center(
-                  child: NexusImage(
+                  child: AtsumeImage(
                     media.imageUrl,
                     fit: BoxFit.contain,
                     errorWidget: Text(
@@ -197,7 +197,7 @@ class _ViewerArrow extends StatelessWidget {
       color: Colors.white70,
       style: IconButton.styleFrom(
         backgroundColor: Colors.black.withValues(alpha: 0.45),
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         padding: const EdgeInsets.all(10),
       ),
     );

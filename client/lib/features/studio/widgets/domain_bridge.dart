@@ -14,7 +14,7 @@ class DomainBridge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -94,7 +94,7 @@ class _DomainNodeState extends State<_DomainNode> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final empty = widget.count == 0;
 
@@ -128,7 +128,7 @@ class _DomainNodeState extends State<_DomainNode> {
                     empty ? '—' : '${widget.count}',
                     style: textTheme.titleMedium?.copyWith(
                       fontSize: 16,
-                      fontFamily: NexusFonts.mono,
+                      fontFamily: AtsumeFonts.mono,
                       color: empty
                           ? colors.strong
                           : widget.selected

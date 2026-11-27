@@ -1,5 +1,5 @@
-name: nexus_desktop
-description: "NexusSearch 桌面客户端"
+name: atsume
+description: "Atsume 桌面客户端"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 0.1.0-alpha+1
 
 environment:
   sdk: ^3.14.0
@@ -59,7 +59,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 # 本地修补版 media_kit_video：只调整 Windows 纹理重建顺序。
-# 补丁说明见 packages/media_kit_video/NEXUS_PATCH.md。
+# 补丁说明见 packages/media_kit_video/ATSUME_PATCH.md。
 dependency_overrides:
   media_kit_video:
     path: ../packages/media_kit_video

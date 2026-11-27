@@ -23,7 +23,7 @@ class _DownloadRowState extends State<MineDownloadRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final folder = widget.folder;
     final meta = <String>[
@@ -52,7 +52,7 @@ class _DownloadRowState extends State<MineDownloadRow> {
                 decoration: BoxDecoration(
                   color: colors.panel,
                   border: Border.all(color: colors.hairline),
-                  borderRadius: NexusRadii.sm,
+                  borderRadius: AtsumeRadii.sm,
                 ),
                 alignment: Alignment.center,
                 child: Icon(

@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/image/nexus_image.dart';
+import '../../../../core/image/atsume_image.dart';
 import '../../../../design/tokens.dart';
 import '../../model/work_models.dart';
 import 'work_detail_formatters.dart';
@@ -20,7 +20,7 @@ class WorkDetailCommentRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final name = comment.userName.isEmpty ? '匿名用户' : comment.userName;
     final date = formatCommentDate(comment.updatedAt);
@@ -93,7 +93,7 @@ class WorkDetailCommentScore extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Semantics(
       label: '评分 $rate 分',
@@ -138,7 +138,7 @@ class WorkDetailCommentAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final fallback = Container(
       color: colors.panel,
@@ -155,7 +155,7 @@ class WorkDetailCommentAvatar extends StatelessWidget {
         height: 38,
         child: url.isEmpty
             ? fallback
-            : NexusImage(url, placeholder: fallback, errorWidget: fallback),
+            : AtsumeImage(url, placeholder: fallback, errorWidget: fallback),
       ),
     );
   }
@@ -177,7 +177,7 @@ class WorkDetailCommentFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     if (loading) {

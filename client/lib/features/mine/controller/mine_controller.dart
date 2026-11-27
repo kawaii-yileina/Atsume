@@ -89,6 +89,12 @@ class MineController extends ChangeNotifier {
 
   bool _disposed = false;
 
+  /// 收藏/观看记录/下载各有一个请求代次：切换筛选或重新加载时自增，
+  /// 先发后到的响应据此丢弃，避免旧筛选的结果覆盖新列表。
+  int _favoriteGeneration = 0;
+  int _progressGeneration = 0;
+  int _downloadGeneration = 0;
+
   /// 首屏只加载当前分区；其余分区在用户第一次切过去时再请求。
   Future<void> initialize() async {
     await _ensureSectionLoaded(_section);
@@ -157,6 +163,7 @@ class MineController extends ChangeNotifier {
   }
 
   Future<void> reloadFavorites() async {
+    final generation = ++_favoriteGeneration;
     _favoritePhase = MinePhase.loading;
     _favoriteError = null;
     _notify();
@@ -167,6 +174,9 @@ class MineController extends ChangeNotifier {
         current: 1,
         pageSize: favoritePageSize,
       );
+      if (_disposed || generation != _favoriteGeneration) {
+        return;
+      }
       _favorites
         ..clear()
         ..addAll(page.items);
@@ -175,6 +185,9 @@ class MineController extends ChangeNotifier {
       _favoriteHasNext = page.hasNext;
       _favoritePhase = MinePhase.ready;
     } catch (error) {
+      if (_disposed || generation != _favoriteGeneration) {
+        return;
+      }
       _favoritePhase = MinePhase.failed;
       _favoriteError = _messageOf(error);
     }
@@ -185,6 +198,7 @@ class MineController extends ChangeNotifier {
     if (_favoriteLoadingMore || !_favoriteHasNext) {
       return;
     }
+    final generation = _favoriteGeneration;
     _favoriteLoadingMore = true;
     _notify();
     try {
@@ -194,11 +208,18 @@ class MineController extends ChangeNotifier {
         current: _favoritePage + 1,
         pageSize: favoritePageSize,
       );
+      // 期间切换了筛选或重新加载：这一页属于旧列表，直接丢弃。
+      if (_disposed || generation != _favoriteGeneration) {
+        return;
+      }
       _favorites.addAll(page.items);
       _favoritePage += 1;
       _favoriteTotal = page.total;
       _favoriteHasNext = page.hasNext;
     } catch (error) {
+      if (_disposed || generation != _favoriteGeneration) {
+        return;
+      }
       _favoriteError = _messageOf(error);
     } finally {
       _favoriteLoadingMore = false;
@@ -235,6 +256,7 @@ class MineController extends ChangeNotifier {
   }
 
   Future<void> reloadProgress() async {
+    final generation = ++_progressGeneration;
     _progressPhase = MinePhase.loading;
     _progressError = null;
     _notify();
@@ -244,6 +266,9 @@ class MineController extends ChangeNotifier {
         current: 1,
         pageSize: progressPageSize,
       );
+      if (_disposed || generation != _progressGeneration) {
+        return;
+      }
       _progress
         ..clear()
         ..addAll(page.items);
@@ -252,6 +277,9 @@ class MineController extends ChangeNotifier {
       _progressHasNext = page.hasNext;
       _progressPhase = MinePhase.ready;
     } catch (error) {
+      if (_disposed || generation != _progressGeneration) {
+        return;
+      }
       _progressPhase = MinePhase.failed;
       _progressError = _messageOf(error);
     }
@@ -262,6 +290,7 @@ class MineController extends ChangeNotifier {
     if (_progressLoadingMore || !_progressHasNext) {
       return;
     }
+    final generation = _progressGeneration;
     _progressLoadingMore = true;
     _notify();
     try {
@@ -270,11 +299,17 @@ class MineController extends ChangeNotifier {
         current: _progressPage + 1,
         pageSize: progressPageSize,
       );
+      if (_disposed || generation != _progressGeneration) {
+        return;
+      }
       _progress.addAll(page.items);
       _progressPage += 1;
       _progressTotal = page.total;
       _progressHasNext = page.hasNext;
     } catch (error) {
+      if (_disposed || generation != _progressGeneration) {
+        return;
+      }
       _progressError = _messageOf(error);
     } finally {
       _progressLoadingMore = false;
@@ -298,16 +333,23 @@ class MineController extends ChangeNotifier {
   }
 
   Future<void> reloadDownloads() async {
+    final generation = ++_downloadGeneration;
     _downloadPhase = MinePhase.loading;
     _downloadError = null;
     _notify();
     try {
       final folders = await scanner.scan(downloadRoot);
+      if (_disposed || generation != _downloadGeneration) {
+        return;
+      }
       _downloads
         ..clear()
         ..addAll(folders);
       _downloadPhase = MinePhase.ready;
     } catch (error) {
+      if (_disposed || generation != _downloadGeneration) {
+        return;
+      }
       _downloadPhase = MinePhase.failed;
       _downloadError = _messageOf(error);
     }

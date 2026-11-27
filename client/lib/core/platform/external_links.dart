@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 /// 用系统浏览器打开外部链接。
 ///
 /// 小说和漫画暂时没有内置阅读器，章节点击后交给系统浏览器处理；
@@ -40,6 +42,11 @@ Future<bool> openExternalUrl(String url) async {
 Future<bool> openDirectory(String path) async {
   final trimmed = path.trim();
   if (trimmed.isEmpty || !Platform.isWindows) {
+    return false;
+  }
+  // 相对路径会按进程工作目录解析，可能打开源码目录或系统目录；
+  // 这里只接受绝对路径，和注释承诺保持一致。
+  if (!p.isAbsolute(trimmed)) {
     return false;
   }
   final directory = Directory(trimmed);

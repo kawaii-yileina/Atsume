@@ -8,7 +8,7 @@ class GallerySkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -29,7 +29,7 @@ class GallerySkeleton extends StatelessWidget {
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: colors.panel,
-                          borderRadius: NexusRadii.md,
+                          borderRadius: AtsumeRadii.md,
                         ),
                       ),
                     ),
@@ -39,7 +39,7 @@ class GallerySkeleton extends StatelessWidget {
                       width: width * 0.72,
                       decoration: BoxDecoration(
                         color: colors.panel,
-                        borderRadius: NexusRadii.sm,
+                        borderRadius: AtsumeRadii.sm,
                       ),
                     ),
                     const SizedBox(height: 7),
@@ -48,7 +48,7 @@ class GallerySkeleton extends StatelessWidget {
                       width: width * 0.4,
                       decoration: BoxDecoration(
                         color: colors.panel,
-                        borderRadius: NexusRadii.sm,
+                        borderRadius: AtsumeRadii.sm,
                       ),
                     ),
                   ],

@@ -18,7 +18,7 @@ enum AppLogLevel {
   final String label;
 }
 
-/// 客户端日志：追加写入 `nexus-data/logs/client.log`，超过上限后轮转。
+/// 客户端日志：追加写入数据目录下的 `logs/client.log`，超过上限后轮转。
 ///
 /// 设计取舍：
 /// - 不引入额外日志依赖，避免为几十行写入增加体积和维护面；
@@ -159,9 +159,8 @@ class AppLogger {
       try {
         await Directory(directory).create(recursive: true);
         await _rotateIfNeeded(directory);
-        await File(
-          p.join(directory, fileName),
-        ).writeAsString('$line\n', mode: FileMode.writeOnlyAppend);
+        await File(p.join(directory, fileName))
+            .writeAsString('$line\n', mode: FileMode.writeOnlyAppend);
       } catch (writeError) {
         _reportWriteFailure(writeError);
       }

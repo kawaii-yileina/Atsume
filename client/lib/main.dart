@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
@@ -7,9 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
-import 'app/nexus_app.dart';
+import 'app/atsume_app.dart';
 import 'core/backend/backend_controller.dart';
 import 'core/backend/backend_paths.dart';
+import 'core/backend/local_api_auth.dart';
 import 'core/diagnostics/startup_timeline.dart';
 import 'core/instance/single_instance.dart';
 import 'core/logging/app_logger.dart';
@@ -31,6 +32,8 @@ Future<void> main(List<String> arguments) async {
   StartupTimeline.mark('Dart 入口');
   WidgetsFlutterBinding.ensureInitialized();
   final paths = BackendPaths.resolve();
+  // 令牌必须在任何网络请求之前生成：后端启动参数、接口请求和图片下载都要用它。
+  LocalApiAuth.ensureToken();
   final logger = AppLogger.instance;
   logger.init(logDirectory: p.join(paths.dataDir, 'logs'));
   StartupTimeline.mark('日志就绪');
@@ -56,6 +59,7 @@ Future<void> main(List<String> arguments) async {
   };
 
   // 单实例：第二次启动只负责把已有窗口叫到前面，然后退出。
+  // 必须排在数据迁移之前，否则两个进程会同时向目标目录复制同一个数据库。
   _instanceGuard = await SingleInstanceGuard.acquire(
     dataDir: paths.dataDir,
     onActivate: _focusExistingWindow,
@@ -72,7 +76,7 @@ Future<void> main(List<String> arguments) async {
   await settings.load();
   StartupTimeline.mark('设置加载完成');
   // 播放内核采用懒初始化：首帧渲染后再由 MediaKitPlayerEngine 加载 libmpv。
-  // 之前在 runApp 之前同步初始化，libmpv 会阻塞平台线程，窗口只剩白屏。
+  // 同步初始化会阻塞平台线程，窗口只剩白屏。
 
   final probeMode = arguments.contains('--probe');
   final theaterMode = arguments.contains('--theater');
@@ -160,7 +164,9 @@ Future<void> main(List<String> arguments) async {
       appSettingsProvider.overrideWith((ref) => settings),
       discoverInitialContentTypeProvider.overrideWithValue(initialDiscoverType),
       if (initialDiscoverSection != null)
-        discoverInitialSectionProvider.overrideWithValue(initialDiscoverSection),
+        discoverInitialSectionProvider.overrideWithValue(
+          initialDiscoverSection,
+        ),
       if (studioSection != StudioSection.compose)
         studioInitialSectionProvider.overrideWithValue(studioSection),
     ],
@@ -177,7 +183,7 @@ Future<void> main(List<String> arguments) async {
   runApp(
     UncontrolledProviderScope(
       container: container,
-      child: NexusApp(
+      child: AtsumeApp(
         home: home,
         initialSection: studioMode
             ? SiteSection.studio

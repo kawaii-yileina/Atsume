@@ -25,7 +25,7 @@ class WorkDetailChapterDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final units = detail.units;
     final isComic = detail.summary.type == WorkType.comic;
@@ -39,7 +39,7 @@ class WorkDetailChapterDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: colors.panel,
       insetPadding: const EdgeInsets.all(24),
-      shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+      shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
       child: SizedBox(
         width: 620,
         height: height,
@@ -71,7 +71,7 @@ class WorkDetailChapterDialog extends StatelessWidget {
                     icon: Icon(Icons.close, size: 18, color: colors.muted),
                     style: IconButton.styleFrom(
                       shape: const RoundedRectangleBorder(
-                        borderRadius: NexusRadii.sm,
+                        borderRadius: AtsumeRadii.sm,
                       ),
                     ),
                   ),
@@ -117,7 +117,7 @@ class WorkDetailChapterDialog extends StatelessWidget {
                               ? null
                               : () => _openUrl(context, unit.url),
                           hoverColor: colors.accent.withValues(alpha: 0.04),
-                          borderRadius: NexusRadii.sm,
+                          borderRadius: AtsumeRadii.sm,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,

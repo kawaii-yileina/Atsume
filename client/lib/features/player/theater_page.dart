@@ -399,7 +399,7 @@ class _TheaterPageState extends ConsumerState<TheaterPage> {
                             ),
                             decoration: BoxDecoration(
                               color: const Color(0xD9140B0A),
-                              borderRadius: NexusRadii.md,
+                              borderRadius: AtsumeRadii.md,
                             ),
                             child: Text(
                               _playback.error!,
@@ -410,13 +410,7 @@ class _TheaterPageState extends ConsumerState<TheaterPage> {
                           ),
                         ),
                       ),
-                    TheaterPanels(
-                      playback: _playback,
-                      danmaku: _danmaku,
-                      chrome: _chrome,
-                      onOpenDanmakuSource: () =>
-                          unawaited(_openDanmakuSource()),
-                    ),
+                    TheaterPanels(playback: _playback, chrome: _chrome),
                   ],
                 ),
               );

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/player/render_target_policy.dart';
+import 'package:atsume/core/player/render_target_policy.dart';
 
 /// 窗口尺寸变化时只在必要时重建纹理或重挂 VSR 滤镜，避免画面反复卡顿。
 void main() {
@@ -52,25 +52,16 @@ void main() {
 
   group('VSR 滤镜重挂判断', () {
     test('还没有挂过滤镜时需要挂载', () {
-      expect(
-        shouldReapplyRtxScale(appliedScale: null, targetScale: 2),
-        isTrue,
-      );
+      expect(shouldReapplyRtxScale(appliedScale: null, targetScale: 2), isTrue);
     });
 
     test('窗口缩小或变化很小时沿用原倍率', () {
-      expect(
-        shouldReapplyRtxScale(appliedScale: 2, targetScale: 1.3),
-        isFalse,
-      );
+      expect(shouldReapplyRtxScale(appliedScale: 2, targetScale: 1.3), isFalse);
       expect(
         shouldReapplyRtxScale(appliedScale: 2, targetScale: null),
         isFalse,
       );
-      expect(
-        shouldReapplyRtxScale(appliedScale: 2, targetScale: 2.1),
-        isFalse,
-      );
+      expect(shouldReapplyRtxScale(appliedScale: 2, targetScale: 2.1), isFalse);
     });
 
     test('窗口明显变大时需要更高倍率', () {

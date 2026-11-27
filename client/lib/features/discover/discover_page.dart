@@ -76,7 +76,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   Future<void> _bootstrap() async {
-    // 旧版只缓存热门榜单，文件格式已不兼容；顺手删掉，避免白占空间。
+    // 清理不兼容的旧版热门快照，避免白占空间。
     unawaited(ref.read(discoverCacheStoreProvider).removeLegacyHotSnapshot());
     // 先用本地快照占住首屏（放送表 + 本季热门），再去等后端数据；
     // 有缓存时页面不出现加载态，快照过期由页面底部的“数据更新于 …”说明。
@@ -257,7 +257,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     final isDrama = _controller.contentType == DiscoverContentType.drama;
@@ -423,7 +423,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   /// 筛选按钮：面板里的数字只统计当前页签的候选。
-  Widget _buildFilterButton(NexusColors colors) {
+  Widget _buildFilterButton(AtsumeColors colors) {
     final filter = _controller.filter;
     final isArchive = _controller.section == DiscoverFeedSection.archive;
     final counts = _countsFor(_controller.section);
@@ -441,7 +441,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         elevation: const WidgetStatePropertyAll<double>(10),
         shape: WidgetStatePropertyAll<OutlinedBorder>(
           RoundedRectangleBorder(
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
             side: BorderSide(color: colors.hairline),
           ),
         ),
@@ -489,7 +489,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   /// 已选条件以标签形式排在页签下方，每个都能单独移除。
-  Widget _buildSelectedFilters(NexusColors colors) {
+  Widget _buildSelectedFilters(AtsumeColors colors) {
     final filter = _controller.filter;
     final children = <Widget>[];
     for (final group in DiscoverTagGroup.values) {
@@ -569,7 +569,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget _buildToday(
     BuildContext context,
     DiscoverFeed feed,
-    NexusColors colors,
+    AtsumeColors colors,
   ) {
     // 热门缓存先到时，放送表可能还没回来；不要误报“这一天没有番剧”。
     if (feed.week.isEmpty && _controller.showingCachedAnime) {
@@ -650,7 +650,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget _buildHot(
     BuildContext context,
     DiscoverFeed feed,
-    NexusColors colors,
+    AtsumeColors colors,
   ) {
     final all = _controller.rawHot;
     if (all.isEmpty) {
@@ -711,7 +711,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     );
   }
 
-  Widget _buildArchive(BuildContext context, NexusColors colors) {
+  Widget _buildArchive(BuildContext context, AtsumeColors colors) {
     final years = _controller.archiveYears;
     if (years.isEmpty) {
       return DiscoverEmptyBlock(
@@ -792,7 +792,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     );
   }
 
-  Widget _buildDrama(BuildContext context, NexusColors colors) {
+  Widget _buildDrama(BuildContext context, AtsumeColors colors) {
     final feed = _controller.dramaFeed;
     if (feed == null) {
       return DiscoverEmptyBlock(

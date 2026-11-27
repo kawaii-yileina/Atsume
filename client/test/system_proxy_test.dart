@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/network/system_proxy.dart';
+import 'package:atsume/core/network/system_proxy.dart';
 
 void main() {
   test('解析普通 host:port 和协议分段写法', () {

@@ -15,7 +15,7 @@ class WorkDetailTabBar extends StatelessWidget {
   });
 
   final WorkDetailTab active;
-  final NexusColors colors;
+  final AtsumeColors colors;
   final ValueChanged<WorkDetailTab> onSelected;
 
   @override
@@ -53,7 +53,7 @@ class _TabButton extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final NexusColors colors;
+  final AtsumeColors colors;
   final VoidCallback onTap;
 
   @override
@@ -65,7 +65,7 @@ class _TabButton extends StatelessWidget {
       button: true,
       child: InkWell(
         onTap: onTap,
-        borderRadius: NexusRadii.sm,
+        borderRadius: AtsumeRadii.sm,
         child: Container(
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -99,7 +99,7 @@ class WorkDetailTabBarHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.child,
   });
 
-  final NexusColors colors;
+  final AtsumeColors colors;
   final Widget child;
 
   @override

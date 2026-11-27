@@ -1,17 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/core/settings/app_settings.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart'
+import 'package:atsume/core/settings/app_settings.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart'
     show CatalogException;
-import 'package:nexus_desktop/features/favorites/model/favorite_status.dart';
-import 'package:nexus_desktop/features/mine/data/download_scanner.dart';
-import 'package:nexus_desktop/features/mine/data/mine_repository.dart';
-import 'package:nexus_desktop/features/mine/mine_page.dart';
-import 'package:nexus_desktop/features/mine/model/content_category.dart';
-import 'package:nexus_desktop/features/mine/model/mine_models.dart';
+import 'package:atsume/features/favorites/model/favorite_status.dart';
+import 'package:atsume/features/mine/data/download_scanner.dart';
+import 'package:atsume/features/mine/data/mine_repository.dart';
+import 'package:atsume/features/mine/mine_page.dart';
+import 'package:atsume/features/mine/model/content_category.dart';
+import 'package:atsume/features/mine/model/mine_models.dart';
 
 /// 固定返回下载条目的扫描器，避免 widget 测试依赖真实磁盘 IO。
 class FakeDownloadScanner extends DownloadScanner {
@@ -145,7 +145,7 @@ Future<void> _pumpPage(
         appSettingsProvider.overrideWith((ref) => settings),
       ],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: MinePage(onNavigate: (_) {}, scanner: scanner),
       ),
     ),

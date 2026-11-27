@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/backend/local_api_client.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/core/backend/local_api_client.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
 
 /// 详情页图片统一走后端图片代理，避免 Flutter 直连 Bangumi 图床。
 void main() {

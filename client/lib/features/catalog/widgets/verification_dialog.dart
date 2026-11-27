@@ -178,7 +178,7 @@ class _VerificationDialogState extends State<VerificationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final hasSession = _session != null;
 
@@ -187,7 +187,7 @@ class _VerificationDialogState extends State<VerificationDialog> {
       child: Dialog(
         backgroundColor: colors.panel,
         insetPadding: const EdgeInsets.all(24),
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         child: SizedBox(
           width: 520,
           child: Column(
@@ -281,7 +281,7 @@ class _VerificationDialogState extends State<VerificationDialog> {
                         backgroundColor: colors.accent,
                         foregroundColor: colors.onAccent,
                         shape: const RoundedRectangleBorder(
-                          borderRadius: NexusRadii.md,
+                          borderRadius: AtsumeRadii.md,
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,

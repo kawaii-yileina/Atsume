@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../design/tokens.dart';
 import '../catalog/widgets/catalog_states.dart';
-import '../shared/nexus_pager.dart';
+import '../shared/atsume_pager.dart';
 import '../shared/site_top_bar.dart';
 import 'controller/gallery_search_controller.dart';
 import 'data/gallery_repository.dart';
@@ -144,7 +144,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return SingleChildScrollView(
@@ -232,6 +232,18 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     return '';
   }
 
+  /// 图库搜索全部由脚本源提供，失败时直接提示，不伪装成“没有结果”。
+  Widget? _buildSourceWarning() {
+    final sources = _controller.sourceWarnings;
+    if (sources.isEmpty) {
+      return null;
+    }
+    return CatalogSourceWarning(
+      sources: sources,
+      onRetry: () => unawaited(_controller.retry()),
+    );
+  }
+
   Widget _buildState(BuildContext context) {
     if (_controller.phase == GalleryPhase.loading) {
       return const GallerySkeleton();
@@ -286,7 +298,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
       );
     }
     if (_controller.phase == GalleryPhase.empty) {
-      return CatalogMessageState(
+      final message = CatalogMessageState(
         title: '没有找到“${_controller.keyword}”相关的${_controller.type.label}',
         message: _controller.selectedSource == null
             ? '图库来源对关键词比较敏感，可以换角色名、作品名或英文标签再试。'
@@ -310,11 +322,21 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
           ),
         ],
       );
+      final warning = _buildSourceWarning();
+      if (warning == null) {
+        return message;
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[warning, const SizedBox(height: 14), message],
+      );
     }
     if (_controller.phase == GalleryPhase.ready) {
+      final warning = _buildSourceWarning();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          if (warning != null) ...<Widget>[warning, const SizedBox(height: 16)],
           LayoutBuilder(
             builder: (context, constraints) {
               final columns = (constraints.maxWidth / 200).floor().clamp(2, 6);
@@ -352,7 +374,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
             },
           ),
           const SizedBox(height: 18),
-          NexusPager(
+          AtsumePager(
             current: _controller.current,
             hasPrevious: _controller.hasPrevious,
             hasNext: _controller.hasNext,
@@ -379,7 +401,7 @@ class _GalleryIdleState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Padding(
@@ -411,7 +433,7 @@ class _GalleryIdleState extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         border: Border.all(color: colors.hairline),
-                        borderRadius: NexusRadii.md,
+                        borderRadius: AtsumeRadii.md,
                       ),
                       child: Text(keyword, style: textTheme.bodyMedium),
                     ),

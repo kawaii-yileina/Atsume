@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/image/nexus_image.dart';
+import '../../../../core/image/atsume_image.dart';
 import '../../../../design/tokens.dart';
 import '../../model/gallery_models.dart';
 
@@ -30,7 +30,7 @@ class _ImagePlateState extends State<GalleryImagePlate> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -53,7 +53,7 @@ class _ImagePlateState extends State<GalleryImagePlate> {
               if (_hovered)
                 InkWell(
                   onTap: widget.onDownload,
-                  borderRadius: NexusRadii.sm,
+                  borderRadius: AtsumeRadii.sm,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -89,15 +89,15 @@ class _ImagePlateState extends State<GalleryImagePlate> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
             child: AnimatedContainer(
-              duration: NexusDurations.fast,
+              duration: AtsumeDurations.fast,
               decoration: BoxDecoration(
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
                 border: Border.all(
                   color: _hovered ? colors.accent : colors.hairline,
                 ),
               ),
               clipBehavior: Clip.antiAlias,
-              child: NexusImage(
+              child: AtsumeImage(
                 widget.media.imageUrl,
                 width: double.infinity,
                 fit: BoxFit.fitWidth,

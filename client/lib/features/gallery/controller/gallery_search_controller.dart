@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../catalog/data/catalog_repository.dart' show CatalogException;
-import '../../catalog/model/work_models.dart' show CatalogSource;
+import '../../catalog/model/work_models.dart'
+    show CatalogSource, SearchSourceHealth;
 import '../data/gallery_repository.dart';
 import '../model/gallery_models.dart';
 
@@ -33,6 +34,7 @@ class GallerySearchController extends ChangeNotifier {
   Set<String> _favoritedKeys = const <String>{};
   String? _error;
   String? _errorDetail;
+  List<SearchSourceHealth> _sourceWarnings = const <SearchSourceHealth>[];
   String? _sourcesError;
   bool _sourcesLoading = false;
   bool _disposed = false;
@@ -50,6 +52,18 @@ class GallerySearchController extends ChangeNotifier {
   Set<String> get favoritedKeys => _favoritedKeys;
   String? get error => _error;
   String? get errorDetail => _errorDetail;
+
+  /// 当前选中来源下需要提示的失败来源；未选中时提示全部。
+  List<SearchSourceHealth> get sourceWarnings {
+    final selected = _selectedSource;
+    if (selected == null) {
+      return _sourceWarnings;
+    }
+    return _sourceWarnings
+        .where((item) => item.name == selected)
+        .toList(growable: false);
+  }
+
   String? get sourcesError => _sourcesError;
   bool get sourcesLoading => _sourcesLoading;
 
@@ -68,12 +82,13 @@ class GallerySearchController extends ChangeNotifier {
   }
 
   Future<void> loadSources() async {
+    final requestedType = _type;
     _sourcesLoading = true;
     _sourcesError = null;
     _notify();
     try {
-      final sources = await repository.listSources(_type);
-      if (_disposed) {
+      final sources = await repository.listSources(requestedType);
+      if (_disposed || requestedType != _type) {
         return;
       }
       _sources = sources;
@@ -82,15 +97,17 @@ class GallerySearchController extends ChangeNotifier {
         _selectedSource = null;
       }
     } catch (error) {
-      if (_disposed) {
+      if (_disposed || requestedType != _type) {
         return;
       }
       // 来源列表失败不阻塞搜索，但要把原因留下来，不能显示成“没有配置来源”。
       _sources = const <CatalogSource>[];
       _sourcesError = error is CatalogException ? error.message : '图库来源读取失败';
     } finally {
-      _sourcesLoading = false;
-      _notify();
+      if (!_disposed && requestedType == _type) {
+        _sourcesLoading = false;
+        _notify();
+      }
     }
   }
 
@@ -107,6 +124,8 @@ class GallerySearchController extends ChangeNotifier {
     if (_type == type) {
       return;
     }
+    // 切换类型即让在途搜索失效，避免旧类型的结果写进新列表。
+    _requestId++;
     _type = type;
     _selectedSource = null;
     _items = const <GalleryEntry>[];
@@ -114,6 +133,7 @@ class GallerySearchController extends ChangeNotifier {
     _current = 1;
     _error = null;
     _errorDetail = null;
+    _sourceWarnings = const <SearchSourceHealth>[];
     _notify();
     await loadSources();
     if (_keyword.isNotEmpty) {
@@ -181,6 +201,8 @@ class GallerySearchController extends ChangeNotifier {
   }
 
   void clear() {
+    // 清空后，之前发出的搜索请求即使失败也不能把页面改成“检索失败”。
+    _requestId++;
     _keyword = '';
     _current = 1;
     _items = const <GalleryEntry>[];
@@ -188,6 +210,7 @@ class GallerySearchController extends ChangeNotifier {
     _phase = GalleryPhase.idle;
     _error = null;
     _errorDetail = null;
+    _sourceWarnings = const <SearchSourceHealth>[];
     _notify();
   }
 
@@ -196,6 +219,7 @@ class GallerySearchController extends ChangeNotifier {
     _phase = GalleryPhase.loading;
     _error = null;
     _errorDetail = null;
+    _sourceWarnings = const <SearchSourceHealth>[];
     _notify();
 
     try {
@@ -214,6 +238,7 @@ class GallerySearchController extends ChangeNotifier {
       _items = page.items;
       _total = page.total;
       _favoritedKeys = page.favoritedKeys;
+      _sourceWarnings = page.sourceWarnings;
       _phase = page.items.isEmpty ? GalleryPhase.empty : GalleryPhase.ready;
     } catch (error) {
       if (_disposed || requestId != _requestId) {
@@ -221,6 +246,7 @@ class GallerySearchController extends ChangeNotifier {
       }
       _items = const <GalleryEntry>[];
       _phase = GalleryPhase.failed;
+      _sourceWarnings = const <SearchSourceHealth>[];
       if (error is CatalogException) {
         _error = error.message;
         _errorDetail = error.detail;

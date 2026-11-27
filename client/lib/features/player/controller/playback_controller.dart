@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/logging/app_logger.dart';
 import '../../../core/player/player_engine.dart';
 import '../model/playback_session.dart';
 
@@ -202,6 +203,7 @@ class PlaybackController extends ChangeNotifier {
     if (_rtxAvailable == available) {
       return;
     }
+    AppLogger.instance.info('RTX VSR 可用性更新：${available ? '可用' : '不可用'}');
     _rtxAvailable = available;
     if (!available && _shaderQuality == ShaderQuality.rtxVsr) {
       unawaited(setShaderQuality(ShaderQuality.balanced));
@@ -750,6 +752,8 @@ class PlaybackController extends ChangeNotifier {
   }
 
   void _fail(String message, {bool loadFailure = false}) {
+    // 播放失败既要在界面上可见，也要能事后从日志里查到原因。
+    AppLogger.instance.warn('播放失败：$message');
     _error = message;
     if (loadFailure) {
       _loadFailed = true;

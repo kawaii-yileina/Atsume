@@ -54,7 +54,7 @@ class SiteTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Container(
       height: 60,
@@ -171,7 +171,7 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     final text = Text(
@@ -190,10 +190,10 @@ class _NavItem extends StatelessWidget {
       child: InkWell(
         onTap: enabled ? onTap : null,
         hoverColor: Colors.transparent,
-        borderRadius: NexusRadii.pill,
+        borderRadius: AtsumeRadii.pill,
         child: AnimatedContainer(
           key: ValueKey<String>('site-nav-$label'),
-          duration: NexusDurations.fast,
+          duration: AtsumeDurations.fast,
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 10 : 14,
             vertical: 7,
@@ -204,7 +204,7 @@ class _NavItem extends StatelessWidget {
             color: selected
                 ? colors.accent.withValues(alpha: 0.10)
                 : Colors.transparent,
-            borderRadius: NexusRadii.pill,
+            borderRadius: AtsumeRadii.pill,
           ),
           child: text,
         ),
@@ -223,20 +223,20 @@ class _SettingsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Tooltip(
       message: '设置',
       child: InkWell(
         onTap: () => showDownloadSettingsDialog(context),
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         child: Container(
           width: 34,
           height: 34,
           decoration: BoxDecoration(
             color: colors.ground,
             border: Border.all(color: colors.hairline),
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
           ),
           alignment: Alignment.center,
           child: Icon(Icons.settings_outlined, size: 18, color: colors.ink),
@@ -313,7 +313,7 @@ class _SearchFieldState extends State<_SearchField> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     // 单层输入框：外框负责圆角、填充和焦点环，内层 TextField 必须显式关闭
@@ -332,12 +332,12 @@ class _SearchFieldState extends State<_SearchField> {
         key: const ValueKey<String>('site-search'),
         width: widget.width,
         child: AnimatedContainer(
-          duration: NexusDurations.fast,
+          duration: AtsumeDurations.fast,
           height: 38,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             color: colors.ground,
-            borderRadius: NexusRadii.pill,
+            borderRadius: AtsumeRadii.pill,
             border: Border.all(color: borderColor),
           ),
           child: Row(

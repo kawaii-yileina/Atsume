@@ -1,3 +1,5 @@
+import '../../catalog/model/work_models.dart' show SearchSourceHealth;
+
 /// 图库支持的内容类型。
 ///
 /// `album` 是整组图集（Cosplay、Telegraph 等），`illustration` 是单张插画
@@ -125,6 +127,7 @@ class GallerySearchPage {
     required this.current,
     required this.pageSize,
     this.favoritedKeys = const <String>{},
+    this.sourceWarnings = const <SearchSourceHealth>[],
   });
 
   final List<GalleryEntry> items;
@@ -134,6 +137,9 @@ class GallerySearchPage {
 
   /// 后端回填的已收藏复合键（`类型:内容键`）。
   final Set<String> favoritedKeys;
+
+  /// 本次搜索中失败或降级的来源；用于提示结果可能不完整。
+  final List<SearchSourceHealth> sourceWarnings;
 
   bool get hasPrevious => current > 1;
 

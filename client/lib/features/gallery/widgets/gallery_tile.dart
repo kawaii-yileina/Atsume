@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/image/nexus_image.dart';
+import '../../../core/image/atsume_image.dart';
 import '../../../design/tokens.dart';
 import '../../favorites/widgets/favorite_menu_button.dart';
 import '../model/gallery_models.dart';
@@ -34,7 +34,7 @@ class _GalleryTileState extends State<GalleryTile> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final entry = widget.entry;
 
@@ -55,10 +55,10 @@ class _GalleryTileState extends State<GalleryTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             AnimatedContainer(
-              duration: NexusDurations.base,
+              duration: AtsumeDurations.base,
               curve: Curves.easeOut,
               decoration: BoxDecoration(
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
                 border: Border.all(
                   color: _hovered ? colors.accent : colors.hairline,
                 ),
@@ -157,7 +157,7 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final fallback = Container(
       color: colors.panel,
@@ -172,6 +172,6 @@ class _Preview extends StatelessWidget {
     if (url.isEmpty) {
       return fallback;
     }
-    return NexusImage(url, placeholder: fallback, errorWidget: fallback);
+    return AtsumeImage(url, placeholder: fallback, errorWidget: fallback);
   }
 }

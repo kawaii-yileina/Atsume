@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/shared/site_top_bar.dart';
-import 'package:nexus_desktop/features/studio/data/studio_repository.dart';
-import 'package:nexus_desktop/features/studio/model/studio_models.dart';
-import 'package:nexus_desktop/features/studio/studio_page.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/shared/site_top_bar.dart';
+import 'package:atsume/features/studio/data/studio_repository.dart';
+import 'package:atsume/features/studio/model/studio_models.dart';
+import 'package:atsume/features/studio/studio_page.dart';
 
 /// 测试用脚本工坊仓库：所有数据在内存里，便于验证交互而不是网络。
 class FakeStudioRepository implements StudioRepository {
@@ -41,6 +41,7 @@ class FakeStudioRepository implements StudioRepository {
   final List<int> appliedRevisions = <int>[];
   final List<int> deletedRevisions = <int>[];
   final List<String> savedSourceContents = <String>[];
+  final List<String> importedScripts = <String>[];
   final List<int> rolledBackHistories = <int>[];
   final List<String> savedLlmRoles = <String>[];
   final List<String> savedCredentialHosts = <String>[];
@@ -58,6 +59,21 @@ class FakeStudioRepository implements StudioRepository {
       name: name,
       content: scriptContents[name] ?? '// 内置脚本',
       origin: 'classpath',
+    );
+  }
+
+  @override
+  Future<StudioSource> importScript({
+    required String content,
+    required bool overwrite,
+  }) async {
+    importedScripts.add(content);
+    return const StudioSource(
+      scriptName: 'imported',
+      displayName: '导入脚本',
+      searchType: 'anime',
+      id: 99,
+      origin: 'db',
     );
   }
 
@@ -100,11 +116,8 @@ class FakeStudioRepository implements StudioRepository {
     }
     final source = sources.firstWhere(
       (item) => item.scriptName == name,
-      orElse: () => StudioSource(
-        scriptName: name,
-        displayName: name,
-        searchType: '',
-      ),
+      orElse: () =>
+          StudioSource(scriptName: name, displayName: name, searchType: ''),
     );
     return source.health;
   }
@@ -280,7 +293,7 @@ Future<void> _pumpStudio(
     ProviderScope(
       overrides: [studioRepositoryProvider.overrideWithValue(repository)],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: StudioPage(onNavigate: (SiteSection section) {}),
       ),
     ),
@@ -331,7 +344,8 @@ void main() {
     expect(find.textContaining('点「启用」即可生效'), findsOneWidget);
   });
 
-  testWidgets('接入新站会提交任务并切到任务分区', (tester) async {    final repository = FakeStudioRepository(llmConfigs: _configuredRoles());
+  testWidgets('接入新站会提交任务并切到任务分区', (tester) async {
+    final repository = FakeStudioRepository(llmConfigs: _configuredRoles());
     await _pumpStudio(tester, repository);
 
     await tester.enterText(find.byType(TextField).at(0), '按角色名搜索图集');

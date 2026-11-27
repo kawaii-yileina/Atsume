@@ -1,10 +1,10 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(nexus_desktop LANGUAGES CXX)
+project(atsume LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "nexus_desktop")
+set(BINARY_NAME "atsume")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -90,13 +90,13 @@ endif()
 # media_kit 自带的 libmpv 是 0.36，项目统一使用 vendor 目录里的 0.42。
 # 必须覆盖安装到 exe 同目录：media_kit_video 的 Windows 插件在链接期就导入了
 # libmpv-2.dll，运行时不能出现第二份同名 dll，否则直接崩溃。
-set(NEXUS_MPV_DLL
+set(ATSUME_MPV_DLL
   "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/mpv/windows-x64/libmpv-2.dll")
-if(NOT EXISTS "${NEXUS_MPV_DLL}")
+if(NOT EXISTS "${ATSUME_MPV_DLL}")
   message(FATAL_ERROR
     "缺少 vendor/mpv/windows-x64/libmpv-2.dll，请按 vendor/mpv/README.md 放置后再构建。")
 endif()
-install(FILES "${NEXUS_MPV_DLL}"
+install(FILES "${ATSUME_MPV_DLL}"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   RENAME "libmpv-2.dll"
   COMPONENT Runtime)

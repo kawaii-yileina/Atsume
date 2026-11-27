@@ -6,7 +6,7 @@ import '../model/work_models.dart';
 /// 搜索页左侧筛选：内容类型与来源。
 ///
 /// 不展示假的年份/数量；后端没有提供的筛选条件不画。
-/// 具体布局由 [NexusFilterRail] 统一实现，这里只做作品类型到中立选项的映射。
+/// 具体布局由 [AtsumeFilterRail] 统一实现，这里只做作品类型到中立选项的映射。
 class CatalogFilterRail extends StatelessWidget {
   const CatalogFilterRail({
     super.key,
@@ -27,7 +27,7 @@ class CatalogFilterRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NexusFilterRail(
+    return AtsumeFilterRail(
       // 搜索页筛选栏的原始宽度，抽公共组件时保持不变。
       width: 176,
       typeChoices: <FilterRailChoice>[

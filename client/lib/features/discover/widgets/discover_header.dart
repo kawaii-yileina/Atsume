@@ -20,7 +20,7 @@ class DiscoverHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -90,14 +90,14 @@ class _ContentTypeTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.ground,
-        borderRadius: NexusRadii.pill,
+        borderRadius: AtsumeRadii.pill,
         border: Border.all(color: colors.hairline),
       ),
       child: Row(
@@ -107,7 +107,7 @@ class _ContentTypeTabs extends StatelessWidget {
             InkWell(
               key: ValueKey<String>('content-type-${type.name}'),
               onTap: () => onSelect(type),
-              borderRadius: NexusRadii.pill,
+              borderRadius: AtsumeRadii.pill,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
                 curve: Curves.easeOut,
@@ -119,7 +119,7 @@ class _ContentTypeTabs extends StatelessWidget {
                   color: type == contentType
                       ? colors.accent.withValues(alpha: 0.12)
                       : Colors.transparent,
-                  borderRadius: NexusRadii.pill,
+                  borderRadius: AtsumeRadii.pill,
                 ),
                 child: Text(
                   type.label,

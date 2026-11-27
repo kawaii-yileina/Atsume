@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/player/player_engine.dart';
-import 'package:nexus_desktop/core/player/shader_library.dart';
+import 'package:atsume/core/player/player_engine.dart';
+import 'package:atsume/core/player/shader_library.dart';
 
 /// 超分档位引用的资源必须随包存在，否则用户切到该档位才报错太晚。
 void main() {
@@ -30,9 +30,7 @@ void main() {
     );
     for (final entry in ShaderLibrary.liveActionChains.entries) {
       for (final name in entry.value) {
-        final data = await rootBundle.load(
-          'assets/shaders/live_action/$name',
-        );
+        final data = await rootBundle.load('assets/shaders/live_action/$name');
         expect(
           data.lengthInBytes,
           greaterThan(1000),

@@ -5,6 +5,7 @@ import '../controller/playback_controller.dart';
 import '../controller/player_danmaku_controller.dart';
 import '../theater_style.dart';
 import 'danmaku_glyph.dart';
+import 'danmaku_settings_panel.dart';
 import 'theater_controls.dart';
 import 'theater_menu.dart';
 import 'theater_seek_bar.dart';
@@ -142,13 +143,9 @@ class TheaterBottomBar extends StatelessWidget {
                       onPressed: danmaku.hasComments ? danmaku.toggle : null,
                     ),
                   ),
-                  Tooltip(
-                    message: '弹幕源：${danmaku.sourceName}',
-                    child: TheaterTextAction(
-                      label: danmaku.sourceName,
-                      active: danmaku.sourceId == 'bilibili',
-                      onPressed: onOpenDanmakuSource,
-                    ),
+                  TheaterDanmakuControl(
+                    danmaku: danmaku,
+                    onOpenSource: onOpenDanmakuSource,
                   ),
                   _ShaderMenu(playback: playback),
                   SpeedMenu(playback: playback),

@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/image/disk_image_cache.dart';
-import 'package:nexus_desktop/core/image/nexus_image.dart';
+import 'package:atsume/core/image/disk_image_cache.dart';
+import 'package:atsume/core/image/atsume_image.dart';
 import 'package:path/path.dart' as p;
 
 /// 封面磁盘缓存：命中、过期、容量淘汰和清理都必须可预测。
@@ -88,9 +88,8 @@ void main() {
     // 明确访问时间顺序：1 最旧，3 最新
     final base = DateTime(2026, 11, 25, 10);
     for (var index = 0; index < urls.length; index++) {
-      await File(
-        filled.pathForUrl(urls[index]),
-      ).setLastModified(base.add(Duration(minutes: index)));
+      await File(filled.pathForUrl(urls[index]))
+          .setLastModified(base.add(Duration(minutes: index)));
     }
 
     final limited = buildCache(maxBytes: 250);
@@ -104,7 +103,10 @@ void main() {
 
   test('清空缓存后目录不再占用空间', () async {
     final cache = buildCache();
-    await cache.write('https://example.test/a.png', Uint8List.fromList(<int>[1]));
+    await cache.write(
+      'https://example.test/a.png',
+      Uint8List.fromList(<int>[1]),
+    );
     expect(await cache.currentBytes(), greaterThan(0));
 
     await cache.clear();
@@ -122,9 +124,9 @@ void main() {
   });
 
   test('图片 Provider 按 URL 与缩放比比较，避免重复解码', () {
-    const first = NexusImageProvider('https://example.test/a.jpg');
-    const second = NexusImageProvider('https://example.test/a.jpg');
-    const other = NexusImageProvider('https://example.test/b.jpg');
+    const first = AtsumeImageProvider('https://example.test/a.jpg');
+    const second = AtsumeImageProvider('https://example.test/a.jpg');
+    const other = AtsumeImageProvider('https://example.test/b.jpg');
 
     expect(first, equals(second));
     expect(first.hashCode, equals(second.hashCode));

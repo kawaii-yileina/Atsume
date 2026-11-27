@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../design/tokens.dart';
 import '../../favorites/model/favorite_status.dart';
 import '../../favorites/widgets/favorite_menu_button.dart';
-import '../../shared/nexus_cover.dart';
+import '../../shared/atsume_cover.dart';
 import '../model/mine_models.dart';
 
 class MineFavoriteTile extends StatefulWidget {
@@ -27,7 +27,7 @@ class _FavoriteTileState extends State<MineFavoriteTile> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final entry = widget.entry;
     final meta = <String>[
@@ -51,10 +51,10 @@ class _FavoriteTileState extends State<MineFavoriteTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             AnimatedContainer(
-              duration: NexusDurations.base,
+              duration: AtsumeDurations.base,
               curve: Curves.easeOut,
               decoration: BoxDecoration(
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
                 border: Border.all(
                   color: _hovered ? colors.accent : colors.hairline,
                 ),
@@ -65,7 +65,7 @@ class _FavoriteTileState extends State<MineFavoriteTile> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: <Widget>[
-                    NexusCover(
+                    AtsumeCover(
                       url: entry.coverUrl,
                       placeholder: coverFallback,
                       emptyWidget: coverFallback,

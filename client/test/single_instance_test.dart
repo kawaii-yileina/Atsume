@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nexus_desktop/core/instance/single_instance.dart';
+import 'package:atsume/core/instance/single_instance.dart';
 import 'package:path/path.dart' as p;
 
 /// 单实例守卫：第二个进程退出并把已有窗口叫到前面。
@@ -18,7 +18,7 @@ void main() {
         'single_instance_${DateTime.now().microsecondsSinceEpoch}',
       ),
     );
-    dataDir = p.join(root.path, 'nexus-data');
+    dataDir = p.join(root.path, 'atsume-data');
   });
 
   tearDown(() {

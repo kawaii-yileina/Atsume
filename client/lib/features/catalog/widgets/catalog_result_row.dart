@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
-import '../../shared/nexus_cover.dart';
+import '../../shared/atsume_cover.dart';
 import '../model/work_models.dart';
 
 /// 索引结果的一格。
@@ -23,7 +23,7 @@ class CatalogResultRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     // 元信息拆成两行，而不是让一整串信息自然折行：
@@ -51,7 +51,7 @@ class CatalogResultRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       hoverColor: colors.accent.withValues(alpha: 0.04),
-      borderRadius: NexusRadii.md,
+      borderRadius: AtsumeRadii.md,
       child: Padding(
         padding: const EdgeInsets.all(2),
         child: Column(
@@ -61,13 +61,13 @@ class CatalogResultRow extends StatelessWidget {
             AspectRatio(
               aspectRatio: 2 / 3,
               child: ClipRRect(
-                borderRadius: NexusRadii.md,
+                borderRadius: AtsumeRadii.md,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border.all(color: colors.hairline),
-                    borderRadius: NexusRadii.md,
+                    borderRadius: AtsumeRadii.md,
                   ),
-                  child: NexusCover(
+                  child: AtsumeCover(
                     url: item.coverUrl,
                     placeholder: coverFallback,
                     emptyWidget: coverFallback,

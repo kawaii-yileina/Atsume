@@ -17,7 +17,7 @@ class DiscoverSelectedTagChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Semantics(
@@ -26,7 +26,7 @@ class DiscoverSelectedTagChip extends StatelessWidget {
         padding: const EdgeInsets.only(left: 10, right: 2),
         decoration: BoxDecoration(
           color: colors.accent.withValues(alpha: 0.08),
-          borderRadius: NexusRadii.sm,
+          borderRadius: AtsumeRadii.sm,
           border: Border.all(color: colors.accent.withValues(alpha: 0.22)),
         ),
         child: Row(
@@ -44,7 +44,7 @@ class DiscoverSelectedTagChip extends StatelessWidget {
               message: '移除「$tag」',
               child: InkWell(
                 onTap: onRemove,
-                borderRadius: NexusRadii.sm,
+                borderRadius: AtsumeRadii.sm,
                 child: Padding(
                   padding: const EdgeInsets.all(4),
                   child: Icon(

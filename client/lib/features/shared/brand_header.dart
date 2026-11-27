@@ -13,14 +13,14 @@ class BrandHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Row(
       mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
       children: <Widget>[
         Text(
-          'NEXUSSEARCH',
+          'ATSUME',
           style: (textTheme.displaySmall ?? const TextStyle()).copyWith(
             fontSize: compact ? 13 : 14,
             fontWeight: FontWeight.w500,

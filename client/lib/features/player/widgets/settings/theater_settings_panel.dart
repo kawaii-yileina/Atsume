@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/player/player_engine.dart';
 import '../../../../design/tokens.dart';
 import '../../controller/playback_controller.dart';
-import '../../controller/player_danmaku_controller.dart';
 import 'theater_panel_common.dart';
 import 'theater_video_info_section.dart';
 
@@ -14,14 +13,10 @@ class TheaterSettingsPanel extends StatefulWidget {
   const TheaterSettingsPanel({
     super.key,
     required this.playback,
-    required this.danmaku,
-    required this.onOpenDanmakuSource,
     required this.onClose,
   });
 
   final PlaybackController playback;
-  final PlayerDanmakuController danmaku;
-  final VoidCallback onOpenDanmakuSource;
   final VoidCallback onClose;
 
   @override
@@ -48,10 +43,9 @@ class _TheaterSettingsPanelState extends State<TheaterSettingsPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final playback = widget.playback;
-    final danmaku = widget.danmaku;
     final diagnostics = playback.diagnostics;
     final audioTracks = diagnostics?.audioTracks ?? const <PlayerTrack>[];
     final subtitleTracks = diagnostics?.subtitleTracks ?? const <PlayerTrack>[];
@@ -281,121 +275,6 @@ class _TheaterSettingsPanelState extends State<TheaterSettingsPanel> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 26),
-                const TheaterSectionTitle(title: '弹幕'),
-                Row(
-                  children: <Widget>[
-                    Text('显示弹幕', style: textTheme.labelSmall),
-                    const Spacer(),
-                    Text(
-                      danmaku.loading
-                          ? '加载中…'
-                          : danmaku.statusMessage.isEmpty
-                          ? danmaku.sourceName
-                          : danmaku.statusMessage,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: danmaku.error == null
-                            ? colors.muted
-                            : colors.danger,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: <Widget>[
-                    TheaterChoiceChip(
-                      key: const ValueKey<String>('danmaku-on'),
-                      label: '开启',
-                      selected: danmaku.enabled,
-                      onTap: () => danmaku.setEnabled(true),
-                    ),
-                    const SizedBox(width: 6),
-                    TheaterChoiceChip(
-                      key: const ValueKey<String>('danmaku-off'),
-                      label: '关闭',
-                      selected: !danmaku.enabled,
-                      onTap: () => danmaku.setEnabled(false),
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: widget.onOpenDanmakuSource,
-                      style: TextButton.styleFrom(
-                        foregroundColor: colors.accent,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: textTheme.bodySmall,
-                      ),
-                      child: Text('来源：${danmaku.sourceName}'),
-                    ),
-                  ],
-                ),
-                if (danmaku.error != null &&
-                    danmaku.error!.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Text(
-                    danmaku.error!,
-                    style: textTheme.bodySmall?.copyWith(color: colors.danger),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Text('字号', style: textTheme.labelSmall),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final size in <double>[16, 18, 20, 22])
-                      TheaterChoiceChip(
-                        label: '${size.round()}',
-                        selected: danmaku.fontSize == size,
-                        onTap: () => danmaku.setFontSize(size),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text('透明度', style: textTheme.labelSmall),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final value in <double>[0.4, 0.6, 0.8, 1.0])
-                      TheaterChoiceChip(
-                        label: value == 1.0
-                            ? '不透明'
-                            : '${(value * 100).round()}%',
-                        selected: (danmaku.opacity - value).abs() < 0.01,
-                        onTap: () => danmaku.setOpacity(value),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text('显示区域', style: textTheme.labelSmall),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final value in <double>[0.5, 0.75, 1.0])
-                      TheaterChoiceChip(
-                        label: value == 1.0
-                            ? '全屏'
-                            : '${(value * 100).round()}%',
-                        selected: (danmaku.displayArea - value).abs() < 0.01,
-                        onTap: () => danmaku.setDisplayArea(value),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '弹幕绘制在画面上层，命中区域不会挡住播放与控件操作。',
-                  style: textTheme.bodySmall?.copyWith(color: colors.muted),
-                ),
                 const SizedBox(height: 26),
                 TheaterVideoInfoSection(playback: playback),
               ],

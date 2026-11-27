@@ -24,7 +24,7 @@ class FilterRailChoice {
 class FilterRailSource {
   const FilterRailSource({required this.name, required this.displayName});
 
-  /// 用于和 [NexusFilterRail.selectedSource] 比较的稳定标识。
+  /// 用于和 [AtsumeFilterRail.selectedSource] 比较的稳定标识。
   final String name;
 
   /// 展示给用户的来源名称。
@@ -33,10 +33,9 @@ class FilterRailSource {
 
 /// 搜索页与图库页共用的左侧筛选栏。
 ///
-/// 两处原先各有一份几乎相同的实现，差别只在宽度和来源错误提示。
-/// 宽度作为参数保留原值，错误提示只在传入 [sourcesError] 时出现。
-class NexusFilterRail extends StatelessWidget {
-  const NexusFilterRail({
+/// 宽度由调用方决定，来源错误提示只在传入 [sourcesError] 时出现。
+class AtsumeFilterRail extends StatelessWidget {
+  const AtsumeFilterRail({
     super.key,
     required this.width,
     required this.typeChoices,
@@ -59,7 +58,7 @@ class NexusFilterRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return SizedBox(
@@ -151,22 +150,22 @@ class _RailButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,
       hoverColor: colors.hairline.withValues(alpha: 0.45),
-      borderRadius: NexusRadii.md,
+      borderRadius: AtsumeRadii.md,
       child: AnimatedContainer(
-        duration: NexusDurations.fast,
+        duration: AtsumeDurations.fast,
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
           color: selected
               ? colors.accent.withValues(alpha: 0.10)
               : Colors.transparent,
-          borderRadius: NexusRadii.md,
+          borderRadius: AtsumeRadii.md,
         ),
         child: Text(
           label,

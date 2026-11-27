@@ -153,12 +153,12 @@ class _MinePageState extends ConsumerState<MinePage> {
   }
 
   Future<void> _confirmDeleteProgress(ProgressEntry entry) async {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: colors.panel,
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.lg),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.lg),
         title: const Text('删除这条记录？'),
         content: Text('只会移除「${entry.title}」的观看记录，不会删除作品、收藏或下载的文件。'),
         actions: <Widget>[
@@ -199,7 +199,7 @@ class _MinePageState extends ConsumerState<MinePage> {
     if (!mounted) {
       return;
     }
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), width: 360, backgroundColor: colors.ink),
     );
@@ -299,7 +299,7 @@ class _MinePageState extends ConsumerState<MinePage> {
   }
 
   Widget _buildFavorites(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -454,7 +454,7 @@ class _MinePageState extends ConsumerState<MinePage> {
   }
 
   Widget _buildProgressBody(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     if (_controller.progressPhase == MinePhase.loading) {
       return const Padding(
@@ -519,7 +519,7 @@ class _MinePageState extends ConsumerState<MinePage> {
   }
 
   Widget _buildDownloads(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -531,7 +531,7 @@ class _MinePageState extends ConsumerState<MinePage> {
           decoration: BoxDecoration(
             color: colors.panel,
             border: Border.all(color: colors.hairline),
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
           ),
           child: Row(
             children: <Widget>[
@@ -545,7 +545,7 @@ class _MinePageState extends ConsumerState<MinePage> {
                       _controller.downloadRoot,
                       maxLines: 2,
                       style: textTheme.bodySmall?.copyWith(
-                        fontFamily: NexusFonts.mono,
+                        fontFamily: AtsumeFonts.mono,
                         fontSize: 11.5,
                       ),
                     ),

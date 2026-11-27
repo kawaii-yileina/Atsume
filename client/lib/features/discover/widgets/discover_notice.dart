@@ -17,7 +17,7 @@ class DiscoverNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -25,7 +25,7 @@ class DiscoverNotice extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: colors.panel,
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         border: Border.all(color: colors.hairline),
       ),
       child: Row(

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../logging/app_logger.dart';
 import 'player_bootstrap.dart';
 import 'player_engine.dart';
 import 'player_source.dart';
@@ -24,7 +25,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
     initializePlayerRuntime();
     _player = Player(
       configuration: const PlayerConfiguration(
-        title: 'NexusSearch',
+        title: 'Atsume',
         // 超分编译失败时 mpv 会写 warn/error 日志，只在 error 级别会漏掉一部分。
         logLevel: MPVLogLevel.warn,
       ),
@@ -61,12 +62,23 @@ class MediaKitPlayerEngine implements PlayerEngine {
   int? _outputHeight;
   int? _appliedWidth;
   int? _appliedHeight;
+
+  /// 释放开始后置 true。所有异步回调先检查这个标志，避免在
+  /// `_player.dispose()` 之后继续访问 mpv / 视频纹理。
+  bool _disposed = false;
+
+  /// `open()` 之后延迟回设输出尺寸的定时器，必须在释放时取消。
+  final List<Timer> _openTimers = <Timer>[];
+
   /// 是否有一次输出尺寸调整正在进行，避免着色器编译和渲染目标重建并发。
   bool _outputApplying = false;
+
   /// 上一次输出尺寸调整结束的时间，用来判断视频输出是否已经稳定。
   DateTime _lastOutputSettledAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// 当前实际挂到 d3d11vpp 上的放大倍率；窗口尺寸变化时据此决定要不要重挂滤镜。
   double? _appliedRtxScale;
+
   /// 着色器/滤镜变更的串行队列，避免自动应用和手动切档交错执行。
   Future<void> _shaderGate = Future<void>.value();
 
@@ -121,6 +133,9 @@ class MediaKitPlayerEngine implements PlayerEngine {
   /// 每次重建都会销毁并重新注册 GPU 纹理，必然有一帧卡顿，所以防抖时间
   /// 放到 260ms：用户拖拽窗口的过程中不再反复重建，松手后只重建一次。
   void _scheduleOutputResize(int width, int height) {
+    if (_disposed) {
+      return;
+    }
     if (width <= 1 || height <= 1) {
       return;
     }
@@ -139,12 +154,18 @@ class MediaKitPlayerEngine implements PlayerEngine {
     }
     _resizeTimer?.cancel();
     _resizeTimer = Timer(const Duration(milliseconds: 260), () {
+      if (_disposed) {
+        return;
+      }
       unawaited(_applyOutputSize(width, height));
     });
   }
 
   /// 视频参数变化后重新申请窗口尺寸；libmpv 会把输出重置成源分辨率。
   void _reapplyOutputSize() {
+    if (_disposed) {
+      return;
+    }
     final width = _outputWidth;
     final height = _outputHeight;
     if (width == null || height == null) {
@@ -152,6 +173,9 @@ class MediaKitPlayerEngine implements PlayerEngine {
     }
     _resizeTimer?.cancel();
     _resizeTimer = Timer(const Duration(milliseconds: 260), () {
+      if (_disposed) {
+        return;
+      }
       unawaited(_applyOutputSize(width, height, force: true));
     });
   }
@@ -162,11 +186,17 @@ class MediaKitPlayerEngine implements PlayerEngine {
     int height, {
     bool force = false,
   }) async {
+    if (_disposed) {
+      return;
+    }
     // 上一次重建还没结束就再来一次，会把两次纹理重建叠在一起，画面会连续卡顿。
     // 这里先排队，等当前这次结束后再按最新尺寸处理。
     if (_outputApplying) {
       _resizeTimer?.cancel();
       _resizeTimer = Timer(const Duration(milliseconds: 140), () {
+        if (_disposed) {
+          return;
+        }
         unawaited(_applyOutputSize(width, height, force: force));
       });
       return;
@@ -174,6 +204,10 @@ class MediaKitPlayerEngine implements PlayerEngine {
     _outputApplying = true;
     try {
       await _videoController.platform.future;
+      // 等待平台实现期间播放器可能已经释放，后续 setSize 会访问已销毁的纹理。
+      if (_disposed) {
+        return;
+      }
       // 等待期间窗口可能又变了，用最新目标尺寸覆盖旧请求。
       if (_outputWidth != width || _outputHeight != height) {
         return;
@@ -183,6 +217,9 @@ class MediaKitPlayerEngine implements PlayerEngine {
         return;
       }
       await _videoController.setSize(width: width, height: height);
+      if (_disposed) {
+        return;
+      }
       _appliedWidth = width;
       _appliedHeight = height;
       // 只在实际尺寸变化时重算 VSR 倍率；open 后的强制回设尺寸不重算，
@@ -192,8 +229,14 @@ class MediaKitPlayerEngine implements PlayerEngine {
       }
     } catch (_) {
       // 刚启动或全屏切换时纹理可能还没准备好，稍后重试一次。
+      if (_disposed) {
+        return;
+      }
       _resizeTimer?.cancel();
       _resizeTimer = Timer(const Duration(milliseconds: 600), () {
+        if (_disposed) {
+          return;
+        }
         final targetWidth = _outputWidth;
         final targetHeight = _outputHeight;
         if (targetWidth != null &&
@@ -213,8 +256,16 @@ class MediaKitPlayerEngine implements PlayerEngine {
   /// 队列本身总是正常结束：单个操作失败只把错误交回调用方，
   /// 不会让后续操作卡在已失败的 Future 上。
   Future<T> _serializeShaderWork<T>(Future<T> Function() work) {
+    if (_disposed) {
+      return Future<T>.error(StateError('播放器已释放，操作已取消'));
+    }
     final result = Completer<T>();
     _shaderGate = _shaderGate.then((_) async {
+      // 排队期间可能已经进入释放流程：此时 work() 会访问已释放的 mpv。
+      if (_disposed) {
+        result.completeError(StateError('播放器已释放，操作已取消'));
+        return;
+      }
       try {
         result.complete(await work());
       } catch (error, stackTrace) {
@@ -232,9 +283,16 @@ class MediaKitPlayerEngine implements PlayerEngine {
   Future<void> _waitForStableVideoOutput(NativePlayer native) async {
     const maxAttempts = 20;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
-      final configured =
-          (await _readNativeProperty(native, 'vo-configured')).trim();
-      final outWidth = int.tryParse(
+      // 释放开始后不必再等输出稳定，直接交还给释放流程。
+      if (_disposed) {
+        return;
+      }
+      final configured = (await _readNativeProperty(
+        native,
+        'vo-configured',
+      )).trim();
+      final outWidth =
+          int.tryParse(
             (await _readNativeProperty(native, 'video-out-params/w')).trim(),
           ) ??
           0;
@@ -276,11 +334,19 @@ class MediaKitPlayerEngine implements PlayerEngine {
   Stream<int?> get videoWidthStream => _player.stream.width;
 
   @override
-  Future<void> initialize() => _initialization ??= _configureMpv();
+  Future<void> initialize() {
+    if (_disposed) {
+      return Future<void>.value();
+    }
+    return _initialization ??= _configureMpv();
+  }
 
   Future<void> _configureMpv() async {
     final native = _player.platform;
     if (native is! NativePlayer) {
+      return;
+    }
+    if (_disposed) {
       return;
     }
     // RTX VSR 的 d3d11vpp 需要 D3D11 硬件帧；auto-safe 在部分机器上会
@@ -294,9 +360,25 @@ class MediaKitPlayerEngine implements PlayerEngine {
     await _applyScaling(fullscreen: false);
   }
 
+  /// 当前正在进行的 open 调用。释放时要等它结束，避免 `_player.open`
+  /// 与 `_player.dispose()` 并发。
+  Future<void>? _openFuture;
+
   @override
-  Future<void> open(PlayerSource source) async {
+  Future<void> open(PlayerSource source) {
+    final operation = _open(source);
+    _openFuture = operation;
+    return operation;
+  }
+
+  Future<void> _open(PlayerSource source) async {
+    if (_disposed) {
+      return;
+    }
     await initialize();
+    if (_disposed) {
+      return;
+    }
     await _player.open(
       Media(
         source.url,
@@ -304,6 +386,14 @@ class MediaKitPlayerEngine implements PlayerEngine {
       ),
       play: true,
     );
+    if (_disposed) {
+      return;
+    }
+    // 换源时上一组延迟回设任务已经没有意义，先取消再登记新的。
+    for (final timer in _openTimers) {
+      timer.cancel();
+    }
+    _openTimers.clear();
     final targetWidth = _outputWidth;
     final targetHeight = _outputHeight;
     if (targetWidth != null &&
@@ -312,14 +402,21 @@ class MediaKitPlayerEngine implements PlayerEngine {
       unawaited(_applyOutputSize(targetWidth, targetHeight));
     }
     // libmpv 在文件加载完成前后会重新设置输出尺寸，稳定后再强制要回窗口尺寸。
+    // 定时器必须持有引用：播放器可能在 2 秒内就被释放，回调不能继续访问纹理。
     for (final delay in <int>[900, 2200]) {
-      Timer(Duration(milliseconds: delay), () {
+      late final Timer timer;
+      timer = Timer(Duration(milliseconds: delay), () {
+        _openTimers.remove(timer);
+        if (_disposed) {
+          return;
+        }
         final width = _outputWidth;
         final height = _outputHeight;
         if (width != null && height != null) {
           unawaited(_applyOutputSize(width, height, force: true));
         }
       });
+      _openTimers.add(timer);
     }
   }
 
@@ -502,6 +599,11 @@ class MediaKitPlayerEngine implements PlayerEngine {
       targetWidth: _outputWidth,
       targetHeight: _outputHeight,
     );
+    // RTX VSR 失败时界面只显示一句结论，排查需要原始尺寸和倍率，这里落一份日志。
+    AppLogger.instance.info(
+      'RTX VSR 尝试：源 ${sourceWidth ?? '未知'}x${sourceHeight ?? '未知'}，'
+      '目标 ${_outputWidth ?? '未知'}x${_outputHeight ?? '未知'}，倍率 ${scale ?? '无'}',
+    );
 
     // 窗口缩小时不重挂滤镜：当前倍率已经把画面放大到超过显示尺寸，
     // 再重算只会多一次滤镜重建、画面卡一下。只有窗口明显变大、
@@ -528,6 +630,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
           '当前画面渲染尺寸 ${_outputWidth}x$_outputHeight 不比视频 '
           '${sourceWidth}x$sourceHeight 大，RTX VSR 没有放大空间。'
           '请全屏或放大播放窗口后再选这一档。';
+      AppLogger.instance.warn('RTX VSR 未启用：$_shaderError');
       throw StateError(_shaderError);
     }
 
@@ -542,13 +645,18 @@ class MediaKitPlayerEngine implements PlayerEngine {
     final gpuApi = await _readNativeProperty(native, 'gpu-api');
 
     final filter =
-        '@nexus-vsr:d3d11vpp=format=nv12:scale=$scale:scaling-mode=nvidia';
+        '@atsume-vsr:d3d11vpp=format=nv12:scale=$scale:scaling-mode=nvidia';
+    AppLogger.instance.info(
+      'RTX VSR 挂载滤镜：$filter（解码：${hwdec.isEmpty ? '未知' : hwdec}，'
+      '渲染：${gpuApi.isEmpty ? '未知' : gpuApi}）',
+    );
     _captureRtxLog = true;
     try {
       await native.setProperty('vf', filter);
     } on Exception catch (error) {
       _captureRtxLog = false;
       _shaderError = 'mpv 不接受 RTX VSR 滤镜：$error';
+      AppLogger.instance.warn('RTX VSR 未启用：$_shaderError');
       throw StateError(_shaderError);
     }
 
@@ -556,6 +664,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
     if (!applied.contains('d3d11vpp')) {
       _captureRtxLog = false;
       _shaderError = 'mpv 没有挂上 RTX VSR 滤镜（当前解码：$hwdec，渲染：$gpuApi）。';
+      AppLogger.instance.warn('RTX VSR 未启用：$_shaderError vf=$applied');
       throw StateError(_shaderError);
     }
 
@@ -580,6 +689,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
 
     if (_shaderLog.isNotEmpty) {
       _shaderError = _shaderLog.join('；');
+      AppLogger.instance.warn('RTX VSR 未启用：mpv 报告 $_shaderError');
       await _removeRtxVsr(native);
       throw StateError(_shaderError);
     }
@@ -589,6 +699,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
           'RTX VSR 滤镜已挂载，但没有产生放大后的画面'
           '（解码：${hwdec.isEmpty ? '未知' : hwdec}，渲染：'
           '${gpuApi.isEmpty ? '未知' : gpuApi}）。';
+      AppLogger.instance.warn('RTX VSR 未启用：$_shaderError 倍率=$scale');
       await _removeRtxVsr(native);
       throw StateError(_shaderError);
     }
@@ -598,6 +709,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
     _appliedRtxScale = scale;
     _activeRtxStyle = style;
     _shaderError = '';
+    AppLogger.instance.info('RTX VSR 已生效：倍率 $scale，输出已放大');
     return ShaderApplyResult(
       quality: ShaderQuality.rtxVsr,
       shaderCount: 0,
@@ -611,14 +723,20 @@ class MediaKitPlayerEngine implements PlayerEngine {
   /// 只在窗口明显变大、现有倍率不够用时重挂；窗口缩小时由
   /// [_applyRtxVsr] 直接沿用原倍率，避免每次拖拽都重建滤镜。
   void _scheduleRtxRescale() {
+    if (_disposed) {
+      return;
+    }
     _vsrRescaleTimer?.cancel();
     _vsrRescaleTimer = Timer(const Duration(milliseconds: 700), () {
+      if (_disposed) {
+        return;
+      }
       unawaited(_rescaleRtx());
     });
   }
 
   Future<void> _rescaleRtx() async {
-    if (!_shaderRtx || _rtxRescaling) {
+    if (_disposed || !_shaderRtx || _rtxRescaling) {
       return;
     }
     final native = _player.platform;
@@ -658,7 +776,7 @@ class MediaKitPlayerEngine implements PlayerEngine {
     _appliedRtxScale = null;
     try {
       final current = await native.getProperty('vf');
-      if (current.contains('nexus-vsr')) {
+      if (current.contains('atsume-vsr')) {
         await native.setProperty('vf', '');
       }
     } on Exception {
@@ -887,13 +1005,16 @@ class MediaKitPlayerEngine implements PlayerEngine {
     // 否则滤镜挂上但驱动拒绝时用户看不到任何提示。
     final rtxRelated =
         lower.contains('d3d11vpp') ||
-        lower.contains('nexus-vsr') ||
+        lower.contains('atsume-vsr') ||
         lower.contains('rtx') ||
         lower.contains('nvidia') ||
         ((lower.contains('hwupload') || lower.contains('autoconvert')) &&
             _captureRtxLog);
     if (rtxRelated && (failed || (_captureRtxLog && log.level == 'error'))) {
       _addShaderLog(text);
+      // libmpv/驱动只说一次的关键原因（例如驱动未开启超分）必须落盘，
+      // 否则下一次会话只能看到“不可用”，无从判断原因。
+      AppLogger.instance.warn('mpv/驱动 RTX 日志：$text');
       if (_shaderRtx && !_captureRtxLog) {
         // 切换时没报错，但后续帧被滤镜链禁用：主动通知页面回退。
         _shaderRtx = false;
@@ -931,11 +1052,46 @@ class MediaKitPlayerEngine implements PlayerEngine {
 
   @override
   Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
     _resizeTimer?.cancel();
+    _resizeTimer = null;
     _vsrRescaleTimer?.cancel();
+    _vsrRescaleTimer = null;
+    for (final timer in _openTimers) {
+      timer.cancel();
+    }
+    _openTimers.clear();
+    AppLogger.instance.info('开始释放播放器');
+
+    // 先让已经在跑的操作结束，再释放 player。
+    // 排队但尚未执行的操作会看到 _disposed 直接放弃，不会访问已释放的 mpv。
+    final initialization = _initialization;
+    if (initialization != null) {
+      try {
+        await initialization;
+      } catch (error) {
+        AppLogger.instance.warn('播放器初始化在释放前失败：$error');
+      }
+    }
+    final openFuture = _openFuture;
+    if (openFuture != null) {
+      try {
+        await openFuture;
+      } catch (error) {
+        AppLogger.instance.warn('打开片源在释放前失败：$error');
+      }
+    }
+    await _shaderGate;
+
     await _videoParamsSubscription.cancel();
     await _logSubscription.cancel();
-    await _shaderFailures.close();
+    if (!_shaderFailures.isClosed) {
+      await _shaderFailures.close();
+    }
     await _player.dispose();
+    AppLogger.instance.info('播放器已释放');
   }
 }

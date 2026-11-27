@@ -1,5 +1,5 @@
-import 'package:nexus_desktop/features/favorites/data/favorite_repository.dart';
-import 'package:nexus_desktop/features/favorites/model/favorite_status.dart';
+import 'package:atsume/features/favorites/data/favorite_repository.dart';
+import 'package:atsume/features/favorites/model/favorite_status.dart';
 
 /// 测试用收藏仓库：记录最后一次收藏参数，不访问本地服务。
 class FakeFavoriteRepository implements FavoriteRepository {

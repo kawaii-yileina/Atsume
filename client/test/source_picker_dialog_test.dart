@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/catalog/controller/work_detail_controller.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
-import 'package:nexus_desktop/features/catalog/widgets/source_picker_dialog.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/catalog/controller/work_detail_controller.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/widgets/source_picker_dialog.dart';
 
 import 'fake_catalog_repository.dart';
 
@@ -40,7 +40,7 @@ void main() {
     SourceSelection? picked;
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async {
@@ -101,7 +101,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () => showDialog<SourceSelection>(
@@ -160,7 +160,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () => showDialog<SourceSelection>(

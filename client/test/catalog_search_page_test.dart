@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/catalog/data/catalog_repository.dart';
-import 'package:nexus_desktop/features/catalog/model/work_models.dart';
-import 'package:nexus_desktop/features/catalog/search_page.dart';
-import 'package:nexus_desktop/features/catalog/widgets/catalog_result_row.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/catalog/data/catalog_repository.dart';
+import 'package:atsume/features/catalog/model/work_models.dart';
+import 'package:atsume/features/catalog/search_page.dart';
+import 'package:atsume/features/catalog/widgets/catalog_result_row.dart';
 
 import 'fake_catalog_repository.dart';
 
@@ -23,7 +23,7 @@ Future<void> _pumpPage(
     ProviderScope(
       overrides: [catalogRepositoryProvider.overrideWithValue(repository)],
       child: MaterialApp(
-        theme: buildNexusTheme(NexusPalette.light),
+        theme: buildAtsumeTheme(AtsumePalette.light),
         home: const CatalogSearchPage(),
       ),
     ),
@@ -139,6 +139,65 @@ void main() {
 
     expect(find.text('来源连接超时'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
+  });
+
+  testWidgets('部分来源失败时提示来源和原因，不静默减少结果', (tester) async {
+    final repository = FakeCatalogRepository(
+      sources: const <CatalogSource>[
+        CatalogSource(name: 'drama-a', displayName: '甲来源'),
+      ],
+      items: <WorkItem>[
+        const WorkItem(
+          contentType: 'drama',
+          title: '测试剧集',
+          detailUrl: 'https://example.test/drama/1',
+          sourceName: '甲来源',
+        ),
+      ],
+      total: 1,
+      sourceWarnings: const <SearchSourceHealth>[
+        SearchSourceHealth(
+          name: 'drama-b',
+          displayName: '乙来源',
+          status: 'WATCH',
+          lastFailureReason: '连接超时',
+        ),
+      ],
+    );
+    await _pumpPage(tester, repository);
+
+    await tester.tap(find.text('影视'));
+    await tester.pumpAndSettle();
+    await _search(tester, '测试');
+
+    expect(find.text('部分来源最近请求失败'), findsOneWidget);
+    expect(find.textContaining('乙来源 · 最近失败：连接超时'), findsOneWidget);
+    expect(find.text('测试剧集'), findsOneWidget);
+  });
+
+  testWidgets('空结果且来源失败时同时说明没有结果和失败原因', (tester) async {
+    final repository = FakeCatalogRepository(
+      sources: const <CatalogSource>[
+        CatalogSource(name: 'drama-a', displayName: '甲来源'),
+      ],
+      sourceWarnings: const <SearchSourceHealth>[
+        SearchSourceHealth(
+          name: 'drama-a',
+          displayName: '甲来源',
+          status: 'DEGRADED',
+          lastFailureReason: '站点返回 503',
+        ),
+      ],
+    );
+    await _pumpPage(tester, repository);
+
+    await tester.tap(find.text('影视'));
+    await tester.pumpAndSettle();
+    await _search(tester, '没有这个作品');
+
+    expect(find.textContaining('没有找到'), findsOneWidget);
+    expect(find.text('部分来源最近请求失败'), findsOneWidget);
+    expect(find.textContaining('甲来源 · 连续失败：站点返回 503'), findsOneWidget);
   });
 
   testWidgets('没有来源的类型给出明确说明', (tester) async {

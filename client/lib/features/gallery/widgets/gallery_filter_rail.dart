@@ -6,7 +6,7 @@ import '../model/gallery_models.dart';
 
 /// 图库左侧筛选：内容类型与来源。
 ///
-/// 具体布局由 [NexusFilterRail] 统一实现，这里只做图库类型到中立选项的映射。
+/// 具体布局由 [AtsumeFilterRail] 统一实现，这里只做图库类型到中立选项的映射。
 class GalleryFilterRail extends StatelessWidget {
   const GalleryFilterRail({
     super.key,
@@ -31,7 +31,7 @@ class GalleryFilterRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NexusFilterRail(
+    return AtsumeFilterRail(
       // 图库页筛选栏的原始宽度，抽公共组件时保持不变。
       width: 168,
       typeChoices: <FilterRailChoice>[

@@ -131,6 +131,60 @@ int? _asInt(Object? value) {
   return int.tryParse(value?.toString() ?? '');
 }
 
+/// 单个来源在最近一次搜索中的健康状态。
+///
+/// 后端只返回失败、降级或等待验证的来源；健康来源不会出现在列表里。
+class SearchSourceHealth {
+  const SearchSourceHealth({
+    required this.name,
+    required this.displayName,
+    this.status = '',
+    this.failureCount = 0,
+    this.lastFailureReason = '',
+    this.lastFailureStage = '',
+    this.verificationPending = false,
+  });
+
+  final String name;
+  final String displayName;
+
+  /// HEALTHY / WATCH / DEGRADED / UNAVAILABLE / VERIFICATION
+  final String status;
+  final int failureCount;
+  final String lastFailureReason;
+  final String lastFailureStage;
+  final bool verificationPending;
+
+  String get statusText => switch (status) {
+    'WATCH' => '最近失败',
+    'DEGRADED' => '连续失败',
+    'UNAVAILABLE' => '暂时冷却',
+    'VERIFICATION' => '需要人机验证',
+    _ => '状态异常',
+  };
+
+  String get reasonText {
+    if (verificationPending) {
+      return '需要完成人机验证';
+    }
+    final reason = lastFailureReason.trim();
+    return reason.isEmpty ? statusText : '$statusText：$reason';
+  }
+
+  factory SearchSourceHealth.fromJson(Map<String, dynamic> json) {
+    return SearchSourceHealth(
+      name: json['name'] as String? ?? '',
+      displayName:
+          json['displayName'] as String? ?? json['name'] as String? ?? '',
+      status: json['status'] as String? ?? '',
+      failureCount: (json['failureCount'] as num?)?.toInt() ?? 0,
+      lastFailureReason: json['lastFailureReason'] as String? ?? '',
+      lastFailureStage: json['lastFailureStage'] as String? ?? '',
+      verificationPending: json['verificationPending'] as bool? ?? false,
+    );
+  }
+}
+
 /// 一页搜索结果。`total` 对脚本源可能只是当前页的估计值。
 class WorkSearchPage {
   const WorkSearchPage({
@@ -138,12 +192,16 @@ class WorkSearchPage {
     required this.total,
     required this.current,
     required this.pageSize,
+    this.sourceWarnings = const <SearchSourceHealth>[],
   });
 
   final List<WorkItem> items;
   final int total;
   final int current;
   final int pageSize;
+
+  /// 本次搜索中失败或降级的来源；用于提示结果可能不完整。
+  final List<SearchSourceHealth> sourceWarnings;
 
   bool get hasPrevious => current > 1;
 

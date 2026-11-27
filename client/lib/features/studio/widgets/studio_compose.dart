@@ -127,7 +127,7 @@ class _StudioComposeSectionState extends State<StudioComposeSection> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final mode = _controller.composeMode;
     final aiReady = _controller.aiAvailable;
@@ -226,7 +226,7 @@ class _StudioComposeSectionState extends State<StudioComposeSection> {
             decoration: BoxDecoration(
               color: colors.panel,
               border: Border.all(color: colors.hairline),
-              borderRadius: NexusRadii.md,
+              borderRadius: AtsumeRadii.md,
             ),
             child: Row(
               children: <Widget>[
@@ -239,7 +239,7 @@ class _StudioComposeSectionState extends State<StudioComposeSection> {
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.bodySmall?.copyWith(
                       fontFamily: _selectedSource!.sourceUrl.isNotEmpty
-                          ? NexusFonts.mono
+                          ? AtsumeFonts.mono
                           : null,
                       fontSize: 11.5,
                       color: colors.muted,
@@ -320,7 +320,7 @@ class _ModeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Row(
@@ -333,9 +333,9 @@ class _ModeSwitch extends StatelessWidget {
             padding: const EdgeInsets.only(right: 8),
             child: InkWell(
               onTap: () => onChanged(item.$1),
-              borderRadius: NexusRadii.pill,
+              borderRadius: AtsumeRadii.pill,
               child: AnimatedContainer(
-                duration: NexusDurations.fast,
+                duration: AtsumeDurations.fast,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 7,
@@ -345,7 +345,7 @@ class _ModeSwitch extends StatelessWidget {
                   border: Border.all(
                     color: mode == item.$1 ? colors.accent : colors.hairline,
                   ),
-                  borderRadius: NexusRadii.pill,
+                  borderRadius: AtsumeRadii.pill,
                 ),
                 child: Text(
                   item.$2,
@@ -375,18 +375,18 @@ class _ChoiceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: NexusRadii.pill,
+      borderRadius: AtsumeRadii.pill,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? colors.accent.withValues(alpha: 0.10) : null,
           border: Border.all(color: selected ? colors.accent : colors.hairline),
-          borderRadius: NexusRadii.pill,
+          borderRadius: AtsumeRadii.pill,
         ),
         child: Text(
           label,
@@ -415,7 +415,7 @@ class _SourcePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return MenuAnchor(
@@ -428,7 +428,7 @@ class _SourcePicker extends StatelessWidget {
           EdgeInsets.symmetric(vertical: 6),
         ),
         shape: const WidgetStatePropertyAll<OutlinedBorder>(
-          RoundedRectangleBorder(borderRadius: NexusRadii.md),
+          RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         ),
         side: WidgetStatePropertyAll<BorderSide>(
           BorderSide(color: colors.hairline),
@@ -491,13 +491,13 @@ class _SourcePicker extends StatelessWidget {
       ],
       child: InkWell(
         onTap: () => menu.isOpen ? menu.close() : menu.open(),
-        borderRadius: NexusRadii.md,
+        borderRadius: AtsumeRadii.md,
         child: Container(
           height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             border: Border.all(color: colors.hairline),
-            borderRadius: NexusRadii.md,
+            borderRadius: AtsumeRadii.md,
           ),
           child: Row(
             children: <Widget>[
@@ -528,7 +528,7 @@ class _WorkflowSteps extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     const steps = <(String, String)>[
       ('01', '读取站点'),
@@ -556,7 +556,7 @@ class _WorkflowSteps extends StatelessWidget {
                     Text(
                       step.$1,
                       style: textTheme.labelSmall?.copyWith(
-                        fontFamily: NexusFonts.mono,
+                        fontFamily: AtsumeFonts.mono,
                         color: colors.strong,
                       ),
                     ),
@@ -585,7 +585,7 @@ class _ActiveTasksPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
     final active = controller.tasks.where((task) => task.running).toList();
     if (active.isEmpty) {

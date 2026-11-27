@@ -1,29 +1,29 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nexus_desktop/design/theme.dart';
-import 'package:nexus_desktop/design/tokens.dart';
-import 'package:nexus_desktop/features/shared/filter_rail.dart';
-import 'package:nexus_desktop/features/shared/nexus_cover.dart';
-import 'package:nexus_desktop/features/shared/nexus_pager.dart';
-import 'package:nexus_desktop/core/image/nexus_image.dart';
+import 'package:atsume/design/theme.dart';
+import 'package:atsume/design/tokens.dart';
+import 'package:atsume/features/shared/filter_rail.dart';
+import 'package:atsume/features/shared/atsume_cover.dart';
+import 'package:atsume/features/shared/atsume_pager.dart';
+import 'package:atsume/core/image/atsume_image.dart';
 
-/// 包一层站点主题，保证组件读到 NexusColors 扩展。
+/// 包一层站点主题，保证组件读到 AtsumeColors 扩展。
 Widget _host(Widget child) {
   return MaterialApp(
-    theme: buildNexusTheme(NexusPalette.light),
+    theme: buildAtsumeTheme(AtsumePalette.light),
     home: Scaffold(body: Center(child: child)),
   );
 }
 
 void main() {
-  group('NexusPager', () {
+  group('AtsumePager', () {
     testWidgets('显示当前页，并回调上一页/下一页', (tester) async {
       var previous = 0;
       var next = 0;
 
       await tester.pumpWidget(
         _host(
-          NexusPager(
+          AtsumePager(
             current: 3,
             hasPrevious: true,
             hasNext: true,
@@ -47,7 +47,7 @@ void main() {
 
       await tester.pumpWidget(
         _host(
-          NexusPager(
+          AtsumePager(
             current: 1,
             hasPrevious: false,
             hasNext: true,
@@ -67,13 +67,13 @@ void main() {
     });
   });
 
-  group('NexusFilterRail', () {
+  group('AtsumeFilterRail', () {
     testWidgets('渲染类型与来源，选中状态跟随参数', (tester) async {
       String? selected;
 
       await tester.pumpWidget(
         _host(
-          NexusFilterRail(
+          AtsumeFilterRail(
             width: 176,
             typeChoices: <FilterRailChoice>[
               FilterRailChoice(label: '番剧', selected: true, onTap: () {}),
@@ -107,7 +107,7 @@ void main() {
 
       await tester.pumpWidget(
         _host(
-          NexusFilterRail(
+          AtsumeFilterRail(
             width: 168,
             typeChoices: const <FilterRailChoice>[],
             sources: const <FilterRailSource>[],
@@ -128,7 +128,7 @@ void main() {
     testWidgets('来源加载中不显示空状态', (tester) async {
       await tester.pumpWidget(
         _host(
-          NexusFilterRail(
+          AtsumeFilterRail(
             width: 176,
             typeChoices: const <FilterRailChoice>[],
             sources: const <FilterRailSource>[],
@@ -144,11 +144,11 @@ void main() {
     });
   });
 
-  group('NexusCover', () {
+  group('AtsumeCover', () {
     testWidgets('地址为空时使用 emptyWidget', (tester) async {
       await tester.pumpWidget(
         _host(
-          const NexusCover(
+          const AtsumeCover(
             url: '',
             placeholder: Text('占位'),
             emptyWidget: Text('空封面'),
@@ -160,21 +160,21 @@ void main() {
       expect(find.text('占位'), findsNothing);
     });
 
-    testWidgets('地址非空时交给 NexusImage 处理加载与失败', (tester) async {
+    testWidgets('地址非空时交给 AtsumeImage 处理加载与失败', (tester) async {
       await tester.pumpWidget(
         _host(
-          const NexusCover(
+          const AtsumeCover(
             url: 'https://example.com/cover.jpg',
             placeholder: Text('占位'),
           ),
         ),
       );
 
-      expect(find.byType(NexusImage), findsOneWidget);
+      expect(find.byType(AtsumeImage), findsOneWidget);
     });
 
     testWidgets('不可用兜底显示说明性图标', (tester) async {
-      await tester.pumpWidget(_host(const NexusCoverUnavailable()));
+      await tester.pumpWidget(_host(const AtsumeCoverUnavailable()));
 
       expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
     });

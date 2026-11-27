@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../design/tokens.dart';
+import '../model/work_models.dart';
 
 /// 搜索加载中的骨架行。
 class CatalogSkeleton extends StatelessWidget {
@@ -8,7 +9,7 @@ class CatalogSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
 
     return Column(
       children: List<Widget>.generate(3, (index) {
@@ -25,7 +26,7 @@ class CatalogSkeleton extends StatelessWidget {
                 height: 90,
                 decoration: BoxDecoration(
                   color: colors.panel,
-                  borderRadius: NexusRadii.md,
+                  borderRadius: AtsumeRadii.md,
                 ),
               ),
               const SizedBox(width: 18),
@@ -38,7 +39,7 @@ class CatalogSkeleton extends StatelessWidget {
                       width: index == 0 ? 240 : 180,
                       decoration: BoxDecoration(
                         color: colors.panel,
-                        borderRadius: NexusRadii.sm,
+                        borderRadius: AtsumeRadii.sm,
                       ),
                     ),
                     const SizedBox(height: 9),
@@ -47,7 +48,7 @@ class CatalogSkeleton extends StatelessWidget {
                       width: 130,
                       decoration: BoxDecoration(
                         color: colors.panel,
-                        borderRadius: NexusRadii.sm,
+                        borderRadius: AtsumeRadii.sm,
                       ),
                     ),
                   ],
@@ -74,7 +75,7 @@ class CatalogIdleState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return Padding(
@@ -106,7 +107,7 @@ class CatalogIdleState extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         border: Border.all(color: colors.hairline),
-                        borderRadius: NexusRadii.md,
+                        borderRadius: AtsumeRadii.md,
                       ),
                       child: Text(keyword, style: textTheme.bodyMedium),
                     ),
@@ -160,6 +161,105 @@ class CatalogMessageState extends StatelessWidget {
   }
 }
 
+/// 来源失败提示：告诉用户结果可能不完整，并给出失败来源和原因。
+///
+/// 只负责展示，不在这里判断哪些来源应该提示；过滤规则放在 controller，
+/// 避免页面和搜索状态各维护一套判断。
+class CatalogSourceWarning extends StatelessWidget {
+  const CatalogSourceWarning({super.key, required this.sources, this.onRetry});
+
+  final List<SearchSourceHealth> sources;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (sources.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
+    final textTheme = Theme.of(context).textTheme;
+    final visible = sources.take(3).toList(growable: false);
+    final hiddenCount = sources.length - visible.length;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: colors.accent.withValues(alpha: 0.06),
+        border: Border.all(color: colors.accent.withValues(alpha: 0.28)),
+        borderRadius: AtsumeRadii.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline, size: 17, color: colors.accent),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '部分来源最近请求失败',
+                  style: textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    color: colors.ink,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '下面这些来源没有正常返回结果，当前结果可能不完整。',
+                  style: textTheme.bodySmall?.copyWith(
+                    fontSize: 11.5,
+                    color: colors.muted,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                for (final source in visible)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      '${source.displayName} · ${source.reasonText}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        fontSize: 10.5,
+                        color: colors.muted,
+                      ),
+                    ),
+                  ),
+                if (hiddenCount > 0)
+                  Text(
+                    '另有 $hiddenCount 个来源也失败了',
+                    style: textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      color: colors.muted,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (onRetry != null) ...<Widget>[
+            const SizedBox(width: 10),
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.accent,
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              child: const Text('重试', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// 与站点其他按钮一致的描边操作。
 class CatalogAction extends StatelessWidget {
   const CatalogAction({
@@ -175,7 +275,7 @@ class CatalogAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<NexusColors>()!;
+    final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
 
     return OutlinedButton(
@@ -184,7 +284,7 @@ class CatalogAction extends StatelessWidget {
         foregroundColor: primary ? colors.onAccent : colors.ink,
         backgroundColor: primary ? colors.accent : Colors.transparent,
         side: BorderSide(color: primary ? colors.accent : colors.hairline),
-        shape: const RoundedRectangleBorder(borderRadius: NexusRadii.md),
+        shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
