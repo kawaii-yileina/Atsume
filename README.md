@@ -57,6 +57,8 @@ Atsume 不在远端跑业务服务。客户端启动时带起一个只监听本�
 vendor/mpv/windows-x64/libmpv-2.dll
 ```
 
+`media_kit_libs_windows_video` 在构建时提供的是 libmpv 0.36 的头文件和导入库，运行时要的是这份 0.42 DLL。发布目录里只能有一份 `libmpv-2.dll`，两份同名文件同时存在会直接崩溃。
+
 [media-kit 的预编译发布](https://github.com/media-kit/libmpv-win32-video-cmake/releases) 里，`mpv-dev-x86_64-*.7z` 解压后就包含 `libmpv-2.dll`。发布页给的是较新的构建，和 `0.1.0-alpha` 使用的 `v0.42.0-102-g9c3a0f903` 不是同一份，SHA-256 见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。换版本后请至少跑一遍播放、HLS 和超分。
 
 文件缺失时，CMake 会直接报错并提示这个路径，不会生成一个能启动但播不了视频的包。
@@ -79,6 +81,8 @@ flutter analyze
 flutter test
 flutter build windows --release
 ```
+
+客户端使用仓库内的 `packages/media_kit_video`（`media_kit_video 2.0.1` 的副本），修补了 Windows 上切换分辨率时的纹理重建顺序、输出尺寸覆盖和渲染上下文释放问题。构建时会自动使用这份副本，不需要额外配置。补丁范围和升级注意事项见 [ATSUME_PATCH.md](./packages/media_kit_video/ATSUME_PATCH.md)。
 
 ### 打包
 

@@ -94,7 +94,7 @@ set(ATSUME_MPV_DLL
   "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/mpv/windows-x64/libmpv-2.dll")
 if(NOT EXISTS "${ATSUME_MPV_DLL}")
   message(FATAL_ERROR
-    "缺少 vendor/mpv/windows-x64/libmpv-2.dll，请按 vendor/mpv/README.md 放置后再构建。")
+    "缺少 vendor/mpv/windows-x64/libmpv-2.dll，请按 README.md 的“准备 libmpv”一节放置后再构建。")
 endif()
 install(FILES "${ATSUME_MPV_DLL}"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
