@@ -1,0 +1,87 @@
+name: Bug 反馈
+description: 提交一个问题反馈。
+title: '[BUG]: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索 [Issues 列表](https://github.com/kawaii-yileina/atsume/issues)，确认没有重复问题。
+        如果用的不是最新版本，请先更新再试一次。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 发生了什么，你期望的结果是什么。
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Atsume 版本
+      description: 设置页的“关于”里可以看到版本号。
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows 版本
+      description: 例如 Windows 11 24H2。
+    validations:
+      required: true
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: 显卡与驱动
+      description: 播放、超分、黑屏类问题请填写显卡型号和驱动版本，例如 NVIDIA RTX 4060，驱动 610.47。
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 出现……
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 设置页可以“复制诊断报告”或“打开日志目录”，把内容贴在这里。文件较大时可以打包上传。
+      value: |
+        <details open><summary>日志</summary>
+
+        ```text
+        在这里粘贴日志
+        ```
+
+        </details>
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图
+      description: 有截图更容易定位问题。
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已经搜索过 Issues，没有发现重复问题。
+          required: true
+        - label: 我使用的是最新版本，问题仍然存在。
+          required: true
