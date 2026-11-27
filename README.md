@@ -45,3 +45,14 @@ GPL-3.0，见 [LICENSE](./LICENSE)。随包组件与许可证说明见 [THIRD_PA
 
 - 提交代码或脚本前请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)；
 - 安全问题报告方式见 [SECURITY.md](./SECURITY.md)。
+
+## 致谢
+
+- [media-kit](https://github.com/media-kit/media-kit)：跨平台播放和 Flutter 纹理输出。
+- [mpv](https://github.com/mpv-player/mpv) 与 [FFmpeg](https://ffmpeg.org/)：解码、渲染和媒体处理。
+- [Anime4K](https://github.com/bloc97/Anime4K)：超分着色器。
+- [Bangumi](https://bangumi.tv/)：番剧元数据。
+- [弹弹play](https://www.dandanplay.com/) 与 [哔哩哔哩](https://www.bilibili.com/)：弹幕数据。
+- [Kazumi](https://github.com/Predidit/Kazumi)：弹幕图标素材。
+- [Flutter](https://flutter.dev/)、[Spring Boot](https://spring.io/projects/spring-boot) 与 [SQLite](https://sqlite.org/)：客户端、本地后端和数据存储。
+- 感谢所有提交 Issue 和 PR 的人。

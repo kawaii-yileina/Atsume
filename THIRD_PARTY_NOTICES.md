@@ -54,6 +54,10 @@ Flutter 构建会生成 `data/flutter_assets/NOTICES.Z`，其中包含 Flutter S
 
 `client/assets/images/danmaku_on.svg`、`danmaku_off.svg`、`danmaku_setting.svg` 来自 [Kazumi](https://github.com/Predidit/Kazumi)，只调整了描边颜色。Kazumi 以 GPL-3.0 发布。
 
+## 超分着色器
+
+`client/assets/shaders/anime4k/` 下的 GLSL 文件来自 [Anime4K](https://github.com/bloc97/Anime4K)，使用 MIT 许可证。许可证文本保留在同目录的 `LICENSE-Anime4K.txt`。
+
 ## 本地修补的 media_kit_video
 
 `packages/media_kit_video/` 是 `media_kit_video 2.0.1` 的本地副本，上游使用 MIT 许可证。修改集中在：
