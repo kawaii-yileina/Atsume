@@ -1,4 +1,0 @@
-node_modules
-dev.log
-*.env
-# 注意：dist/ 不再忽略——Dockerfile 直接 COPY 预构建产物 dist/
