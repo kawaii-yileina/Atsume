@@ -12,6 +12,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# 下载近 100MB 时进度条本身很拖速度，这里只保留最后的结果输出。
+$ProgressPreference = "SilentlyContinue"
+
 # Windows PowerShell 5.1 默认可能不启用 TLS 1.2，GitHub 会直接拒绝连接。
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -26,7 +29,7 @@ if ([string]::IsNullOrWhiteSpace($Url)) {
     $Url = $env:ATSUME_LIBMPV_URL
 }
 if ([string]::IsNullOrWhiteSpace($Url)) {
-    $Url = "https://github.com/kawaii-yileina/atsume/releases/download/v0.1.0-alpha/libmpv-2.dll"
+    $Url = "https://github.com/kawaii-yileina/atsume/releases/download/libmpv-0.42.0/libmpv-2.dll"
 }
 
 # 已存在且校验通过时直接复用，避免重复下载近 100MB。
