@@ -4,13 +4,11 @@ target/
 !**/src/test/**/target/
 
 ### IntelliJ IDEA ###
-.idea/modules.xml
-.idea/jarRepositories.xml
-.idea/compiler.xml
-.idea/libraries/
+.idea/
 *.iws
 *.iml
 *.ipr
+*.class
 
 ### Eclipse ###
 .apt_generated
@@ -41,19 +39,17 @@ build/
 src/main/resources/application-local.yml
 *.env
 .env
-data/
-logs/
-uploads/
+/data/
+/logs/
+/uploads/
 ### ǰ�˲��� ###
-frontend/node_modules/
-frontend/dist/
 
 ### ������ʱ�ļ� ###
 bom.xml
 cp.txt
 cp2.txt
 web.json
-nexus-search.jar
+atsume.jar
 *.local.log
 
 ### 桌面端构建产物 ###
@@ -73,10 +69,18 @@ client/.flutter-plugins
 client/.flutter-plugins-dependencies
 client/windows/flutter/ephemeral/
 dist/
-nexus-data/
+atsume-data/
 browser-profiles/
 *.db
 *.db-shm
 *.db-wal
 credential.key
 *.log
+
+### 内部文档与第三方源码（不进入开源仓库） ###
+/AGENTS.md
+/AGENT.md
+/DESKTOP_PLAN.md
+/doc/
+/Atsume_*.md
+/vendor/
