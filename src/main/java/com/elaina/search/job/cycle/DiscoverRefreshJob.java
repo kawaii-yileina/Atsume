@@ -22,7 +22,7 @@ public class DiscoverRefreshJob {
 
     private final DiscoverService discoverService;
 
-    @Scheduled(fixedDelayString = "${nexus.discover.refresh-interval-millis:3600000}",
+    @Scheduled(fixedDelayString = "${atsume.discover.refresh-interval-millis:3600000}",
             initialDelay = 90_000L)
     public void run() {
         try {

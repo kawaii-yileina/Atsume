@@ -43,9 +43,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 生效脚本源实现（A4.1）
- * 可见性规则：内置源 owner 为 NULL 且 PUBLIC；AI 新源默认 PRIVATE；
- * 已存在源在 apply 时沿用原可见性，杜绝"私有化公开源"。
+ * 生效脚本源实现：脚本全文与元数据都存在本地库，启用后直接进入注册表。
+ * AI 修订或导入覆盖前会保存快照，误启用后可以回退。
  *
  * @author elaina
  */
@@ -55,7 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ScriptSourceServiceImpl implements ScriptSourceService {
 
     private static final Pattern META_PATTERN =
-            Pattern.compile("/\\*\\s*nexus-script\\s*(\\{.*?})\\s*\\*/", Pattern.DOTALL);
+            Pattern.compile("/\\*\\s*atsume-script\\s*(\\{.*?})\\s*\\*/", Pattern.DOTALL);
 
     /**
      * 每个源保留的快照数量：够回退到近几次修改，又不会让本地库无限膨胀。
@@ -115,7 +114,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
                 ErrorCode.PARAMS_ERROR, "修订版本不合法");
         ScriptMeta meta = ScriptMetaParser.parse(revision.getContent());
         ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
-                ErrorCode.PARAMS_ERROR, "脚本缺少 nexus-script 元数据");
+                ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
         ThrowUtils.throwIf(SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null,
                 ErrorCode.PARAMS_ERROR, "脚本 searchType 非法");
 
@@ -154,6 +153,38 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
                 source.getScriptName(), revision.getId(), creating);
         // 脚本内容变了，旧的失败次数不再代表当前版本
         healthTracker.reset(source.getScriptName());
+        return source;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ScriptSource importScript(String content, boolean overwrite) {
+        ScriptMeta meta = validateImportedContent(content);
+        ScriptSource existing = getByName(meta.getName());
+        ThrowUtils.throwIf(existing != null && !overwrite,
+                ErrorCode.PARAMS_ERROR, "同名脚本已存在：" + meta.getName());
+
+        boolean creating = existing == null;
+        if (!creating) {
+            // 覆盖前先留快照，用户误导入后可以回到原来的内容。
+            snapshotBeforeChange(existing, content, "导入覆盖前");
+        }
+        ScriptSource source = creating ? new ScriptSource() : existing;
+        source.setScriptName(meta.getName());
+        source.setSearchType(meta.getSearchType());
+        source.setStatus(ScriptSourceStatusEnum.ACTIVE.getValue());
+        // 导入内容不是由修订流水线产生的，清掉旧修订指针，避免历史修订和当前内容对不上。
+        source.setActiveRevisionId(null);
+        source.setFailureCount(0);
+        source.setLastReloadTime(LocalDateTime.now());
+        applyContent(source, content, meta);
+        if (creating) {
+            scriptSourceMapper.insert(source);
+        } else {
+            scriptSourceMapper.updateById(source);
+        }
+        healthTracker.reset(source.getScriptName());
+        log.info("script source imported, name={}, creating={}", source.getScriptName(), creating);
         return source;
     }
 
@@ -247,7 +278,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         ScriptSource source = scriptSourceMapper.selectById(id);
         ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "脚本源不存在");
         ScriptMeta meta = ScriptMetaParser.parse(source.getContent());
-        ThrowUtils.throwIf(meta == null, ErrorCode.PARAMS_ERROR, "脚本缺少 nexus-script 元数据");
+        ThrowUtils.throwIf(meta == null, ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
         List<String> allowedHosts = meta.getAllowedHosts() == null ? List.of() : meta.getAllowedHosts();
         List<String> normalized = new ArrayList<>();
         if (imageProxyHosts != null) {
@@ -344,7 +375,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         ScriptSourceHistory history = historyMapper.selectById(historyId);
         ThrowUtils.throwIf(history == null || !Objects.equals(history.getSourceId(), source.getId()),
                 ErrorCode.NOT_FOUND_ERROR, "历史版本不存在");
-        // 旧版本同样要过当前校验规则：静态扫描规则升级后，历史内容不一定仍然合格。
+        // 回滚内容同样要过当前校验规则：静态扫描规则升级后，历史内容不一定仍然合格。
         ScriptMeta meta = validateContent(source, history.getContent());
         snapshotBeforeChange(source, history.getContent(), "回退前");
         applyContent(source, history.getContent(), meta);
@@ -358,6 +389,22 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     }
 
     /**
+     * 校验导入内容：导入没有既有源可对照，因此只校验元数据、类型和静态规则。
+     */
+    private ScriptMeta validateImportedContent(String content) {
+        ThrowUtils.throwIf(StrUtil.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
+        ScriptMeta meta = ScriptMetaParser.parse(content);
+        ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
+                ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
+        ThrowUtils.throwIf(SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null,
+                ErrorCode.PARAMS_ERROR, "脚本 searchType 非法");
+        StaticAnalysisResult analysis = staticAnalyzer.analyze(content);
+        ThrowUtils.throwIf(!analysis.passed(), ErrorCode.PARAMS_ERROR,
+                "静态扫描未通过：" + String.join("；", analysis.violations()));
+        return meta;
+    }
+
+    /**
      * 校验用户提交/回退的脚本内容：元数据、脚本名、类型和静态扫描都通过才允许落库。
      * 校验放在写入之前，避免坏脚本进入注册表后整个源消失。
      */
@@ -365,7 +412,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         ThrowUtils.throwIf(StrUtil.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
         ScriptMeta meta = ScriptMetaParser.parse(content);
         ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
-                ErrorCode.PARAMS_ERROR, "脚本缺少 nexus-script 元数据");
+                ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
         ThrowUtils.throwIf(!source.getScriptName().equals(meta.getName()),
                 ErrorCode.PARAMS_ERROR, "脚本名不可修改（脚本名是注册表寻址键）");
         ThrowUtils.throwIf(SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null,
@@ -427,7 +474,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     }
 
     /**
-     * 重写脚本头部 nexus-script 元数据 JSON：定位注释块内 JSON 区间后按 editor 修改再拼回
+     * 重写脚本头部 atsume-script 元数据 JSON：定位注释块内 JSON 区间后按 editor 修改再拼回
      */
     private String rewriteMetaJson(ScriptSource source, Consumer<ObjectNode> editor) {
         Matcher matcher = META_PATTERN.matcher(source.getContent());

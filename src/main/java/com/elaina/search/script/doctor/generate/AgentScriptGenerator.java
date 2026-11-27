@@ -74,7 +74,7 @@ public class AgentScriptGenerator implements ScriptGenerator {
 
     @Override
     public GeneratedScript generate(ScriptGenerationRequest request) {
-        ThrowUtils.throwIf(!available(), ErrorCode.OPERATION_ERROR, "脚本生成模型不可用（请检查 nexus.llm/nexus.ai 配置）");
+        ThrowUtils.throwIf(!available(), ErrorCode.OPERATION_ERROR, "脚本生成模型不可用（请检查 atsume.llm/atsume.ai 配置）");
         long start = System.currentTimeMillis();
         String instruction = buildInstruction(request);
         String content = null;

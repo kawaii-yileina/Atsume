@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +30,8 @@ import com.elaina.search.script.health.ScriptStage;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.script.model.ScriptRegistry;
+import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.OkHttpEgressTransport;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.DisplayName;
@@ -223,6 +224,71 @@ class WorkDetailServiceTest {
         verify(monitor, never()).onSuccess("camstreams", ScriptStage.PLAYBACK);
     }
 
+    @Test
+    @DisplayName("带详情地址探测时直接探测该地址，不依赖标题搜索结果")
+    void should_probe_detail_url_directly() throws Exception {
+        HttpServer media = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        media.createContext("/video", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "video/mp4");
+            exchange.sendResponseHeaders(206, -1);
+            exchange.close();
+        });
+        media.start();
+        try {
+            String mediaUrl = "http://127.0.0.1:" + media.getAddress().getPort() + "/video";
+            String detailUrl = "http://127.0.0.1:" + media.getAddress().getPort()
+                    + "/videos/17/yaorenneko-footjob-shoejob-03/";
+
+            ScriptProperties properties = new ScriptProperties();
+            ScriptRegistry registry = mock(ScriptRegistry.class);
+            WorkGroupLookup lookup = mock(WorkGroupLookup.class);
+            WorkDetailCache cache = mock(WorkDetailCache.class);
+
+            ScriptMeta meta = new ScriptMeta();
+            meta.setName("camstreams");
+            meta.setDisplayName("CamStreams");
+            meta.setSearchType("drama");
+            meta.setAllowedHosts(List.of("127.0.0.1"));
+            ScriptDefinition definition = new ScriptDefinition(meta, null, "memory:camstreams.js",
+                    "function detail(url) { return {}; }");
+
+            when(registry.getDefinitions()).thenReturn(List.of(definition));
+            // 模拟真实情况：按标题搜索第一页匹配不到这个作品，分组结果为空。
+            when(lookup.find(anyString(), anyString(), any(), any())).thenReturn(null);
+            when(registry.invokeDetail(eq("camstreams"), eq(detailUrl), any()))
+                    .thenReturn(Map.of(
+                            "summary", Map.of("title", "Yaorenneko Footjob Shoejob 03"),
+                            "units", List.of(Map.of("type", "EPISODE", "index", 1,
+                                    "title", "正片", "url", mediaUrl)),
+                            "resources", List.of()));
+
+            WorkDetailService service = new WorkDetailService(
+                    properties, registry, lookup, cache, null) {
+                @Override
+                boolean probeTargetAllowed(URI uri, ScriptDefinition script) {
+                    // 测试直连本机 HTTP 服务，只放行回环地址。
+                    return "127.0.0.1".equals(uri.getHost());
+                }
+            };
+            List<WorkSourceStreamVO> events = new java.util.ArrayList<>();
+            service.streamSources("Yaorenneko Footjob Shoejob 03", "drama", detailUrl,
+                    SearchContext.empty(), events::add);
+
+            WorkSourceStreamVO ready = events.stream()
+                    .filter(event -> "READY".equals(event.getStage()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals(detailUrl, ready.getDetailUrl());
+            assertEquals("CamStreams", ready.getSourceName());
+            assertTrue(Boolean.TRUE.equals(ready.getAvailable()));
+            assertTrue(ready.getUnits().size() == 1);
+
+            verify(registry).invokeDetail(eq("camstreams"), eq(detailUrl), any());
+        } finally {
+            media.stop(0);
+        }
+    }
+
     /**
      * 用本机 HTTP 服务模拟真实的直链跳转，避免单元测试依赖外网。
      * 校验规则由测试注入，只放行回环地址，验证重定向逐跳校验本身。
@@ -262,10 +328,9 @@ class WorkDetailServiceTest {
         WorkDetailService service = new WorkDetailService(
                 properties, registry, lookup, cache, null) {
             @Override
-            HttpClient probeHttpClient() {
-                return HttpClient.newBuilder()
-                        .followRedirects(HttpClient.Redirect.NEVER)
-                        .build();
+            EgressTransport probeTransport() {
+                // 测试直连本机 HTTP 服务，不经过系统代理。
+                return OkHttpEgressTransport.forRequests(4_000L, "direct", "", 0, List.of());
             }
 
             @Override

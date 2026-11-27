@@ -53,10 +53,22 @@ class CredentialCipherTest {
     }
 
     @Test
-    @DisplayName("非法密钥长度启动即失败")
-    void should_reject_invalid_key_length() {
+    @DisplayName("密钥长度非法时只关闭凭据功能，不阻断后端启动")
+    void should_disable_on_invalid_key_length() {
         ScriptProperties properties = new ScriptProperties();
         properties.setCredentialKey(Base64.getEncoder().encodeToString(new byte[10]));
-        assertThrows(IllegalStateException.class, () -> new CredentialCipher(properties));
+        CredentialCipher cipher = new CredentialCipher(properties);
+        assertFalse(cipher.isEnabled());
+        assertThrows(IllegalStateException.class, () -> cipher.encrypt("x"));
+    }
+
+    @Test
+    @DisplayName("密钥文件被截断成非法 Base64 时降级为关闭凭据功能")
+    void should_disable_on_malformed_base64() {
+        ScriptProperties properties = new ScriptProperties();
+        properties.setCredentialKey("not-base64!!");
+        CredentialCipher cipher = new CredentialCipher(properties);
+        assertFalse(cipher.isEnabled());
+        assertThrows(IllegalStateException.class, () -> cipher.decrypt("x"));
     }
 }

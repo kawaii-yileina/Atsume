@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 import com.elaina.search.utils.text.JsonUtils;
 
 /**
- * 脚本头部元数据解析器（{@code /* nexus-script {...} *&#47;} 注释块）
+ * 脚本头部元数据解析器（{@code /* atsume-script {...} *&#47;} 注释块）
  * 注册表装载、修订落库、静态扫描共用同一解析逻辑，避免重复正则与解析漂移。
  *
  * @author elaina
@@ -17,7 +17,7 @@ public final class ScriptMetaParser {
      * 脚本头部元数据注释块的正则（DOTALL 支持多行 JSON）
      */
     private static final Pattern META_PATTERN =
-            Pattern.compile("/\\*\\s*nexus-script\\s*(\\{.*?})\\s*\\*/", Pattern.DOTALL);
+            Pattern.compile("/\\*\\s*atsume-script\\s*(\\{.*?})\\s*\\*/", Pattern.DOTALL);
 
     private ScriptMetaParser() {
     }

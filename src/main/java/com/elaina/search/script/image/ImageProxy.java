@@ -58,6 +58,22 @@ public interface ImageProxy {
     }
 
     /**
+     * 带来源脚本的代理拉取：来源可识别时只允许该脚本声明的主机。
+     */
+    ImageProxyResult fetch(String sourceUrl, String credentialHost, String sourceName);
+
+    /**
+     * 同时带 Referer 主机和来源脚本的展示地址。
+     */
+    String toDisplayUrl(String sourceUrl, String credentialHost, String sourceName);
+
+    /**
+     * 按脚本声明的图片代理主机生成带来源的展示地址。
+     * 单独命名是为了和 (url, credentialHost, sourceName) 区分，避免 null 实参产生重载歧义。
+     */
+    String toDisplayUrlForHosts(String sourceUrl, List<String> imageProxyHosts, String sourceName);
+
+    /**
      * 空实现（未启用代理时的默认值，便于构造器注入与单测）。
      */
     ImageProxy IDENTITY = new ImageProxy() {
@@ -75,6 +91,22 @@ public interface ImageProxy {
         public ImageProxyResult fetch(String sourceUrl) {
             throw new com.elaina.search.exception.BusinessException(
                     com.elaina.search.common.ErrorCode.OPERATION_ERROR, "图片代理未启用");
+        }
+
+        @Override
+        public ImageProxyResult fetch(String sourceUrl, String credentialHost, String sourceName) {
+            return fetch(sourceUrl);
+        }
+
+        @Override
+        public String toDisplayUrl(String sourceUrl, String credentialHost, String sourceName) {
+            return sourceUrl;
+        }
+
+        @Override
+        public String toDisplayUrlForHosts(String sourceUrl, List<String> imageProxyHosts,
+                                           String sourceName) {
+            return sourceUrl;
         }
     };
 }

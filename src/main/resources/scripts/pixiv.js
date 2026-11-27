@@ -1,4 +1,4 @@
-/* nexus-script
+/* atsume-script
 {
   "name": "pixiv",
   "searchType": "illustration",

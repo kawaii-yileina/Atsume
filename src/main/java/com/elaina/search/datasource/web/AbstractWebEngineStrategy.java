@@ -184,8 +184,10 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
                 .userAgent(userAgent(request))
                 .followRedirects(false)
                 .ignoreHttpErrors(true);
-        if (request.hasSession() && isSafeHeaderValue(request.cookieHeader())) {
-            connection.header("Cookie", request.cookieHeader());
+        // 每一跳按目标主机取 Cookie：跳转到第三方站点时不能带上验证站点的登录态。
+        String cookie = request.cookieHeader(uri.getHost());
+        if (isSafeHeaderValue(cookie)) {
+            connection.header("Cookie", cookie);
         }
         return connection.execute();
     }

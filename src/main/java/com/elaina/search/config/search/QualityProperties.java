@@ -5,12 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * 搜索质量配置（nexus.search.quality.*，A4.2 搜索质量基建）
+ * 搜索质量配置（atsume.search.quality.*，A4.2 搜索质量基建）
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.search.quality")
+@ConfigurationProperties(prefix = "atsume.search.quality")
 public class QualityProperties {
 
     private DeadLink deadLink = new DeadLink();

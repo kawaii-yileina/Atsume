@@ -59,4 +59,13 @@ class ScriptEgressGuardTest {
         guard.cache("k", 200, "body");
         assertNull(guard.getCached("k"));
     }
+
+    @Test
+    @DisplayName("响应体超过单条上限时不缓存")
+    void should_not_cache_oversized_body() {
+        ScriptEgressGuard guard = new ScriptEgressGuard(new ScriptProperties());
+        String oversized = "a".repeat(512 * 1024 + 1);
+        guard.cache("big", 200, oversized);
+        assertNull(guard.getCached("big"));
+    }
 }

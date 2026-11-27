@@ -12,9 +12,9 @@ import com.elaina.search.model.vo.personal.FavoriteItemVO;
 import com.elaina.search.model.vo.search.SearchVO;
 
 /**
- * 跨源收藏服务（创新特性①：跨源统一收藏 + 标签归一）。
+ * 跨源收藏服务：跨源统一收藏 + 标签归一。
  *
- * 桌面版单用户，所有方法都不再接收用户 ID。
+ * 桌面版单用户，收藏接口只按内容键操作，不需要用户 ID。
  *
  * @author elaina
  */

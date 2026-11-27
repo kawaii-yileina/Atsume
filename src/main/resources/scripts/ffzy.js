@@ -1,4 +1,4 @@
-/* nexus-script
+/* atsume-script
 {
   "name": "ffzy",
   "searchType": "drama",

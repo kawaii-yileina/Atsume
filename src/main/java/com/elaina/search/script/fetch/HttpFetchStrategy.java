@@ -1,14 +1,9 @@
 package com.elaina.search.script.fetch;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -20,7 +15,11 @@ import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.service.egress.EgressAllowlistService;
-import com.elaina.search.utils.http.SafeHttpClientFactory;
+import com.elaina.search.utils.http.ResponseLimits;
+import com.elaina.search.utils.http.egress.EgressRequest;
+import com.elaina.search.utils.http.egress.EgressResponse;
+import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.OkHttpEgressTransport;
 import com.elaina.search.utils.http.policy.UrlMessages;
 import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
@@ -56,7 +55,7 @@ public class HttpFetchStrategy implements FetchStrategy {
 
     private final FetchProperties fetchProperties;
 
-    private final HttpClient httpClient;
+    private final EgressTransport transport;
 
     private final Set<String> allowedHosts;
 
@@ -73,18 +72,18 @@ public class HttpFetchStrategy implements FetchStrategy {
     }
 
     /**
-     * 包内可见的测试构造器：允许注入 HttpClient，避免拒绝路径测试真的出网。
-     * 生产环境由上面的构造器统一构建带代理的客户端。
+     * 包内可见的测试构造器：允许注入出网层，避免拒绝路径测试真的出网。
+     * 生产环境由上面的构造器统一构建带 DNS 固定的传输层。
      */
     HttpFetchStrategy(ScriptProperties scriptProperties, FetchProperties fetchProperties,
-                      EgressAllowlistService egressAllowlist, HttpClient httpClient) {
+                      EgressAllowlistService egressAllowlist, EgressTransport transport) {
         this.scriptProperties = scriptProperties;
         this.fetchProperties = fetchProperties;
         this.egressAllowlist = egressAllowlist;
         this.allowedHosts = scriptProperties.getAllowedHosts().stream()
                 .map(host -> host.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
-        this.httpClient = httpClient == null ? buildHttpClient() : httpClient;
+        this.transport = transport == null ? buildTransport() : transport;
     }
 
     /**
@@ -121,16 +120,13 @@ public class HttpFetchStrategy implements FetchStrategy {
                 || (egressAllowlist != null && egressAllowlist.isAllowed(host));
     }
 
-    private HttpClient buildHttpClient() {
-        HttpClient.Builder builder = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofMillis(fetchProperties.getTimeoutMillis()));
-        builder.proxy(SafeHttpClientFactory.selector(
+    private EgressTransport buildTransport() {
+        return OkHttpEgressTransport.forRequests(
+                fetchProperties.getTimeoutMillis(),
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts()));
-        return builder.build();
+                scriptProperties.getProxyBypassHosts());
     }
 
     @Override
@@ -178,10 +174,9 @@ public class HttpFetchStrategy implements FetchStrategy {
         ThrowUtils.throwIf(requestBytes != null && requestBytes.length > max,
                 ErrorCode.PARAMS_ERROR, "请求体超过上限");
 
-        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofMillis(fetchProperties.getTimeoutMillis()))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/json,application/xml,*/*;q=0.8");
+        Map<String, String> requestHeaders = new LinkedHashMap<>();
+        requestHeaders.put("User-Agent", USER_AGENT);
+        requestHeaders.put("Accept", "text/html,application/json,application/xml,*/*;q=0.8");
         boolean hasContentType = false;
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
@@ -193,40 +188,32 @@ public class HttpFetchStrategy implements FetchStrategy {
                     if ("content-type".equalsIgnoreCase(name)) {
                         hasContentType = true;
                     }
-                    builder.header(name, entry.getValue());
+                    requestHeaders.put(name, entry.getValue());
                 }
             }
         }
-        if ("POST".equals(method)) {
-            if (!hasContentType) {
-                builder.header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-            }
-            builder.POST(HttpRequest.BodyPublishers.ofByteArray(
-                    requestBytes == null ? new byte[0] : requestBytes));
-        } else {
-            builder.GET();
+        if ("POST".equals(method) && !hasContentType) {
+            requestHeaders.put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
         }
-        try {
-            HttpResponse<byte[]> response = httpClient.send(builder.build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
-            String contentType = response.headers().firstValue("content-type").orElse("")
+        EgressRequest request = new EgressRequest(method, uri, requestHeaders, requestBytes);
+        try (EgressResponse response = transport.send(request)) {
+            String rawContentType = response.header("content-type");
+            String contentType = rawContentType
                     .split(";")[0].trim().toLowerCase(Locale.ROOT);
-            ThrowUtils.throwIf(response.statusCode() < 200 || response.statusCode() >= 300,
-                    ErrorCode.OPERATION_ERROR, "抓取失败: HTTP " + response.statusCode());
+            ThrowUtils.throwIf(response.status() < 200 || response.status() >= 300,
+                    ErrorCode.OPERATION_ERROR, "抓取失败: HTTP " + response.status());
             ThrowUtils.throwIf(!contentType.isEmpty() && !contentType.startsWith("text/")
                     && !ALLOWED_CONTENT_TYPES.contains(contentType),
                     ErrorCode.OPERATION_ERROR, "响应类型不允许: " + contentType);
-            byte[] body = response.body();
-            String text = body == null ? "" : new String(
-                    body.length > max ? java.util.Arrays.copyOf(body, max) : body,
-                    StandardCharsets.UTF_8);
-            return new FetchResult(response.statusCode(), contentType, text, uri.toString());
+            String text = ResponseLimits.readText(response.body(), max, rawContentType);
+            return new FetchResult(response.status(), contentType, text, uri.toString());
+        } catch (ResponseLimits.ResponseTooLargeException e) {
+            log.warn("fetch exceeded limit, method={}, host={}, limit={}",
+                    method, host, e.limitBytes());
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "响应超过上限");
         } catch (IOException e) {
             log.warn("fetch failed, method={}, host={}, reason={}", method, host, e.getMessage());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "抓取失败");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "抓取被中断");
         }
     }
 }

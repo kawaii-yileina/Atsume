@@ -83,6 +83,19 @@ public class BrowserPageFetcher {
         return profileRoot;
     }
 
+    /**
+     * 浏览器临时目录放在数据目录下。
+     *
+     * 直接 {@code java -jar} 启动时 {@code java.io.tmpdir} 通常是 C 盘的
+     * 用户临时目录，Chrome 的 profile 和下载文件会写进去，违反“不写 C 盘”的约束。
+     */
+    private Path createWorkDir() throws IOException {
+        Path parent = profileRoot.getParent();
+        Path base = parent == null ? profileRoot : parent.resolve("tmp");
+        Files.createDirectories(base);
+        return Files.createTempDirectory(base, "atsume-chrome-");
+    }
+
     public CrawlerProperties.Browser browserOptions() {
         return browser;
     }
@@ -167,8 +180,8 @@ public class BrowserPageFetcher {
      * 选择“可用内存”的判定口径。
      *
      * Linux 容器里用 cgroup 限额；Windows 和 macOS 没有 cgroup，必须用系统空闲内存。
-     * 早期实现退回到 JVM 堆余量，但桌面版 `-Xmx160m` 时堆余量永远小于 256MB 的阈值，
-     * 结果浏览器抓取被永久跳过，需要渲染的源（AGE、GiriGiriLove）就搜不出任何结果。
+     * 不能退回到 JVM 堆余量：桌面版 `-Xmx160m` 时堆余量永远小于 256MB 的阈值，
+     * 会让浏览器抓取被永久跳过，需要渲染的源（AGE、GiriGiriLove）搜不出任何结果。
      */
     static long chooseAvailableMemory(Long cgroupAvailable, long systemFreeBytes, long heapHeadroomBytes) {
         if (cgroupAvailable != null) {
@@ -229,7 +242,6 @@ public class BrowserPageFetcher {
                                List<String> ignoreText) {
         Path workDir = null;
         ProfileLease profileLease = null;
-        Process process = null;
         // 直连列表里的站点（默认包含 agedm.io）必须明确关闭浏览器代理。
         // 只传 --proxy-bypass-list 在“未显式指定代理、浏览器改用系统代理”时不生效，
         // 会表现为搜索页被代理节点返回 502。
@@ -241,146 +253,25 @@ public class BrowserPageFetcher {
                         browser.getRemoteDebuggingUrl(), url, browser.getTimeoutMillis());
                 return rejectChallenge(rendered, ignoreSelectors, ignoreText);
             }
-            workDir = Files.createTempDirectory("nexus-chrome-");
-            Path output = workDir.resolve("page.html");
+            workDir = createWorkDir();
             profileLease = acquireProfile(url, workDir);
-            if (browser.getHeadlessFlag() == null || browser.getHeadlessFlag().isBlank()) {
-                Document rendered = CdpPageFetcher.fetch(chromePath, url,
-                        direct ? null : proxy, direct,
-                        profileLease.profile(), browser, browser.getTimeoutMillis());
-                return rejectChallenge(rendered, ignoreSelectors, ignoreText);
-            }
-            Path stealthExtension = createStealthExtension(workDir);
-
-            List<String> command = new ArrayList<>();
-            command.add(chromePath);
-            if (browser.getHeadlessFlag() != null && !browser.getHeadlessFlag().isBlank()) {
-                command.add(browser.getHeadlessFlag());
-            }
-            command.add("--disable-gpu");
-            command.add("--no-sandbox");
-            command.add("--disable-dev-shm-usage");
-            command.add("--disable-blink-features=AutomationControlled");
-            command.add("--disable-features=AutomationControlled,IsolateOrigins,site-per-process");
-            command.add("--exclude-switches=enable-automation");
-            command.add("--disable-infobars");
-            command.add("--mute-audio");
-            command.add("--window-size=1365,900");
-            command.add("--no-first-run");
-            command.add("--no-default-browser-check");
-            command.add("--user-data-dir=" + profileLease.profile());
-            command.add("--lang=" + browser.getLanguage());
-            command.add("--disable-extensions-except=" + stealthExtension);
-            command.add("--load-extension=" + stealthExtension);
-            command.add("--user-agent=" + crawlerProperties.getUserAgent());
-            if (direct) {
-                command.add("--no-proxy-server");
-            } else {
-                if (proxy != null && !proxy.isBlank()) {
-                    command.add("--proxy-server=" + proxy);
-                }
-                if (browser.getProxyBypassList() != null
-                        && !browser.getProxyBypassList().isBlank()) {
-                    command.add("--proxy-bypass-list=" + browser.getProxyBypassList());
-                }
-            }
-            command.add("--virtual-time-budget=" + browser.getVirtualTimeBudgetMillis());
-            command.add("--dump-dom");
-            command.add(url);
-
-            ProcessBuilder builder = new ProcessBuilder(command);
-            builder.redirectOutput(output.toFile());
-            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-            process = builder.start();
-            boolean finished = process.waitFor(browser.getTimeoutMillis(), TimeUnit.MILLISECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                log.warn("browser fetch timeout, host={}", safeHost(url));
-                return null;
-            }
-            int exit = process.exitValue();
-            if (exit != 0) {
-                log.warn("browser fetch exit={}, host={}", exit, safeHost(url));
-                return null;
-            }
-            if (!Files.exists(output) || Files.size(output) == 0) {
-                log.warn("browser fetch empty page, host={}", safeHost(url));
-                return null;
-            }
-            byte[] bytes;
-            try (InputStream in = Files.newInputStream(output)) {
-                bytes = in.readNBytes(crawlerProperties.getMaxBodySize());
-            }
-            Document document = Jsoup.parse(new String(bytes, StandardCharsets.UTF_8), url);
-            return rejectChallenge(document, ignoreSelectors, ignoreText);
+            // 统一走 CDP：只有拿到页面最终地址才能校验重定向后的目标，
+            // 也避免依赖 Chrome 的 --load-extension（新版 Chrome 已逐步禁用）。
+            Document rendered = CdpPageFetcher.fetch(chromePath, url,
+                    direct ? null : proxy, direct,
+                    profileLease.profile(), browser, browser.getTimeoutMillis());
+            return rejectChallenge(rendered, ignoreSelectors, ignoreText);
         } catch (IOException e) {
             log.warn("browser fetch failed, host={}, reason={}", safeHost(url), e.getMessage());
-            return null;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            log.warn("browser fetch interrupted, host={}", safeHost(url));
             return null;
         } catch (RuntimeException e) {
             log.warn("browser fetch runtime failure, host={}, reason={}",
                     safeHost(url), e.getClass().getSimpleName());
             return null;
         } finally {
-            if (process != null && process.isAlive()) {
-                ProcessHandle handle = process.toHandle();
-                handle.descendants().forEach(ProcessHandle::destroyForcibly);
-                handle.destroyForcibly();
-            }
             releaseProfile(profileLease);
             deleteQuietly(workDir);
         }
-    }
-
-    private Path createStealthExtension(Path workDir) throws IOException {
-        Path extension = workDir.resolve("stealth-extension");
-        Files.createDirectories(extension);
-        String manifest = """
-                {
-                  "manifest_version": 3,
-                  "name": "nexus-stealth",
-                  "version": "1.0.0",
-                  "content_scripts": [
-                    {
-                      "matches": ["<all_urls>"],
-                      "js": ["stealth.js"],
-                      "run_at": "document_start",
-                      "all_frames": true
-                    }
-                  ]
-                }
-                """;
-        String script = """
-                (() => {
-                  try {
-                    Object.defineProperty(Navigator.prototype, 'webdriver', {
-                      get: () => undefined,
-                      configurable: true
-                    });
-                  } catch (e) {}
-                  try {
-                    Object.defineProperty(navigator, 'languages', {
-                      get: () => ['zh-CN', 'zh'],
-                      configurable: true
-                    });
-                  } catch (e) {}
-                  try {
-                    Object.defineProperty(navigator, 'plugins', {
-                      get: () => [1, 2, 3, 4, 5],
-                      configurable: true
-                    });
-                  } catch (e) {}
-                  try {
-                    window.chrome = window.chrome || { runtime: {} };
-                  } catch (e) {}
-                })();
-                """;
-        Files.writeString(extension.resolve("manifest.json"), manifest, StandardCharsets.UTF_8);
-        Files.writeString(extension.resolve("stealth.js"), script, StandardCharsets.UTF_8);
-        return extension;
     }
 
     private ProfileLease acquireProfile(String url, Path workDir) throws IOException {
@@ -391,7 +282,7 @@ public class BrowserPageFetcher {
         }
         Path profile = profileRoot.resolve(safeHost(url));
         Files.createDirectories(profile);
-        Path lockFile = profile.resolve(".nexus.lock");
+        Path lockFile = profile.resolve(".atsume.lock");
         FileChannel channel = FileChannel.open(lockFile,
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         FileLock lock;
@@ -541,7 +432,7 @@ public class BrowserPageFetcher {
         if (configured != null && !configured.isBlank()) {
             return Path.of(configured);
         }
-        return Path.of(System.getProperty("user.home"), ".nexus", "browser-profiles");
+        return Path.of(System.getProperty("user.home"), ".atsume", "browser-profiles");
     }
 
     private void deleteQuietly(Path dir) {

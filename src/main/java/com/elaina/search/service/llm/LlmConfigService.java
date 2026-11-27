@@ -15,7 +15,7 @@ import com.elaina.search.model.vo.script.LlmConfigVO;
 public interface LlmConfigService {
 
     /**
-     * 解析角色最终生效配置（DB 覆盖 > 配置文件 > nexus.ai 回退）
+     * 解析角色最终生效配置（DB 覆盖 > 配置文件 > atsume.ai 回退）
      */
     ResolvedLlmConfig resolve(LlmRole role);
 

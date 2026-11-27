@@ -236,7 +236,7 @@ public final class BrowserChallengeDetector {
     /**
      * 页面是否已经有足够的正常内容。
      *
-     * 阈值比旧版更宽：只要出现多条链接、较长正文、搜索结果容器，
+     * 判定阈值：只要出现多条链接、较长正文、搜索结果容器，
      * 或文章/视频/表格主体，就认为这是内容页，不按验证页处理。
      */
     private static boolean hasSubstantialContent(Document document, String body, int linkCount) {

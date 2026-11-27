@@ -4,13 +4,18 @@ import com.elaina.search.datasource.web.engine.WebEngineRequest;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.elaina.search.common.PageRequest;
 import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
@@ -33,6 +38,17 @@ import org.springframework.stereotype.Component;
 @Component
 @Slf4j
 public class WebSearchDataSource implements TypedDataSource<WebResult> {
+
+    /**
+     * 每个引擎单次取回的候选条数。引擎本身一次只解析一页 SERP（通常 10 条左右），
+     * 这里给一个统一上限，既不会漏掉一页里的结果，也避免被超大 pageSize 放大抓取成本。
+     */
+    private static final int RESULTS_PER_ENGINE = 30;
+
+    /**
+     * 单页最大条数，复用通用分页上限，防止前端传入极端值导致本地切片下标溢出。
+     */
+    private static final int RESULTS_PER_PAGE_MAX = (int) PageRequest.MAX_PAGE_SIZE;
 
     private final WebEngineRegistry webEngineRegistry;
 
@@ -71,31 +87,30 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
     public IPage<WebResult> doSearch(SearchQuery query) {
         String searchText = query.searchText();
         SearchContext context = query.context();
-        int limit = (int) Math.min(query.pageSize(), 20);
-        List<WebResult> merged = new ArrayList<>();
+        long pageNum = Math.max(1L, Math.min(query.pageNum(), PageRequest.MAX_CURRENT));
+        long pageSize = Math.max(1L, Math.min(query.pageSize(), RESULTS_PER_PAGE_MAX));
+        // 每个引擎一次只给一页搜索结果，没有翻页参数；这里固定取满一屏候选，
+        // 由本地按 pageNum 切片。同一查询多次翻页都命中同一份缓存，不会重复抓取。
+        int limit = RESULTS_PER_ENGINE;
+        Map<String, List<WebResult>> byEngine = new ConcurrentHashMap<>();
         List<CompletableFuture<Void>> futures = new ArrayList<>();
 
         for (WebEngineStrategy strategy : webEngineRegistry.getEngines()) {
             WebEngineRequest request = engineRequest(strategy, context);
-            // 缓存键由引擎名、关键词、本页取数上限和会话后缀组成：引擎要隔离，各自结果不同；
-            // limit 要带上，否则大分页和小分页会互相串结果；cacheSuffix 由登录用户身份决定，
-            // 保证登录态和匿名态、不同用户之间不会看到对方的抓取结果。
+            // 缓存键由引擎名、关键词、取数上限和会话后缀组成：引擎要隔离，各自结果不同；
+            // cacheSuffix 区分匿名与带验证 Cookie 的会话，两类抓取结果不会混用。
             String cacheKey = strategy.engine() + ":" + searchText + ":" + limit
                     + request.cacheSuffix();
             futures.add(CompletableFuture.runAsync(() -> {
                 List<WebResult> cached = resultCache.getIfPresent(cacheKey);
                 if (cached != null) {
-                    synchronized (merged) {
-                        merged.addAll(cached);
-                    }
+                    byEngine.put(strategy.engine(), cached);
                     return;
                 }
                 try {
                     List<WebResult> results = strategy.search(searchText, limit, request);
                     resultCache.put(cacheKey, results);
-                    synchronized (merged) {
-                        merged.addAll(results);
-                    }
+                    byEngine.put(strategy.engine(), results);
                 } catch (Exception e) {
                     log.warn("web engine degraded, engine={}, keyword length={}",
                             strategy.engine(), searchText.length());
@@ -109,8 +124,24 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
         // 反而可能让线程池里留下继续运行的孤儿任务。
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
 
-        Page<WebResult> page = new Page<>(query.pageNum(), query.pageSize(), merged.size());
-        page.setRecords(merged);
+        // 按引擎注册顺序合并并按 URL 去重：并发任务完成顺序不固定，若直接按完成顺序追加，
+        // 同一查询两次翻页的合并顺序会不同，第 2 页可能重复第 1 页的内容。
+        List<WebResult> merged = new ArrayList<>();
+        Set<String> seenUrls = new HashSet<>();
+        for (WebEngineStrategy strategy : webEngineRegistry.getEngines()) {
+            for (WebResult result : byEngine.getOrDefault(strategy.engine(), List.of())) {
+                String key = result.url() == null ? "" : result.url();
+                if (seenUrls.add(key)) {
+                    merged.add(result);
+                }
+            }
+        }
+
+        long from = (pageNum - 1) * pageSize;
+        List<WebResult> records = from >= merged.size() ? List.of()
+                : merged.subList((int) from, (int) Math.min(merged.size(), from + pageSize));
+        Page<WebResult> page = new Page<>(pageNum, pageSize, merged.size());
+        page.setRecords(new ArrayList<>(records));
         return page;
     }
 
@@ -168,7 +199,7 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
     private WebEngineRequest engineRequest(WebEngineStrategy strategy, SearchContext context) {
         CaptchaChallengeCollector challenges = context == null ? null : context.challenges();
         String engine = strategy.engine();
-        return new WebEngineRequest(cookieStore.cookieHeader(engine),
-                cookieStore.userAgent(engine), challenges);
+        return new WebEngineRequest(host -> cookieStore.cookieHeader(engine, host),
+                cookieStore.userAgent(engine), challenges, cookieStore.sessionSuffix(engine));
     }
 }

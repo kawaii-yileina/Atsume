@@ -32,9 +32,9 @@ public enum ScriptRevisionEventTypeEnum {
 
     REQUEST_PUBLIC("REQUEST_PUBLIC", "申请公开"),
 
-    ADMIN_APPROVE("ADMIN_APPROVE", "管理员放行"),
+    ADMIN_APPROVE("ADMIN_APPROVE", "人工放行"),
 
-    ADMIN_REJECT("ADMIN_REJECT", "管理员驳回"),
+    ADMIN_REJECT("ADMIN_REJECT", "人工驳回"),
 
     DISABLE("DISABLE", "禁用"),
 

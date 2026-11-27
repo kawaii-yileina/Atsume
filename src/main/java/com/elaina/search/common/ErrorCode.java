@@ -12,6 +12,7 @@ public enum ErrorCode {
 
     SUCCESS(0, "ok"),
     PARAMS_ERROR(40000, "请求参数错误"),
+    UNAUTHORIZED_ERROR(40100, "本地接口未授权"),
     FORBIDDEN_ERROR(40301, "禁止访问"),
     VERIFICATION_REQUIRED(40302, "需要人机验证"),
     NOT_FOUND_ERROR(40400, "请求数据不存在"),

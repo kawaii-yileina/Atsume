@@ -64,7 +64,7 @@ class FfzyScriptHostsTest {
         ScriptProperties properties = new ScriptProperties();
         for (String host : PLAYBACK_HOSTS) {
             assertTrue(SafeHttpClientFactory.hostBypassed(host, properties.getProxyBypassHosts()),
-                    "nexus.script.proxy-bypass-hosts 缺少播放域名: " + host);
+                    "atsume.script.proxy-bypass-hosts 缺少播放域名: " + host);
         }
     }
 }

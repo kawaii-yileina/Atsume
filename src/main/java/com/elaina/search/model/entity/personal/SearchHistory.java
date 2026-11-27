@@ -10,7 +10,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 用户搜索历史（需求 R10）
+ * 本机搜索历史
  *
  * 同一用户同一关键词只保留一条，重复搜索刷新 updateTime；
  * 热词与相关搜索由本表聚合，不另设统计表。

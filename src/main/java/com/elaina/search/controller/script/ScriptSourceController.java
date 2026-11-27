@@ -11,6 +11,7 @@ import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.entity.script.ScriptSource;
 import com.elaina.search.model.enums.ScriptSourceStatusEnum;
 import com.elaina.search.model.vo.script.ScriptSourceHistoryVO;
+import com.elaina.search.model.vo.script.ScriptSourceVO;
 import com.elaina.search.script.model.ScriptRegistry;
 import com.elaina.search.service.script.ScriptSourceService;
 
@@ -38,6 +39,23 @@ public class ScriptSourceController {
     private final ScriptSourceService scriptSourceService;
 
     private final ScriptRegistry scriptRegistry;
+
+    /**
+     * 导入外部脚本：内容先经过元数据和静态扫描校验，再写入本机脚本源。
+     *
+     * 同名时由调用方显式传 overwrite=true；覆盖前服务会保留旧内容快照。
+     */
+    @PostMapping("/import")
+    public BaseResponse<ScriptSourceVO> importScript(@RequestBody Map<String, Object> body) {
+        Object raw = body == null ? null : body.get("content");
+        if (!(raw instanceof String content) || content.isBlank()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "content 不能为空");
+        }
+        boolean overwrite = body != null && Boolean.TRUE.equals(body.get("overwrite"));
+        ScriptSource source = scriptSourceService.importScript(content, overwrite);
+        scriptRegistry.reload();
+        return ResultUtils.success(scriptSourceService.toVo(source));
+    }
 
     @GetMapping("/{id}/content")
     public BaseResponse<Map<String, Object>> getContent(@PathVariable long id) {

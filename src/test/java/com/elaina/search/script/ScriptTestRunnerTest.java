@@ -25,7 +25,7 @@ class ScriptTestRunnerTest {
             new ScriptTestRunner(new GalleryScriptEngine(new ScriptProperties()));
 
     private static final String OFFLINE_SCRIPT = """
-            /* nexus-script
+            /* atsume-script
             {"name":"t","searchType":"illustration","allowedHosts":["example.com"]}
             */
             function search(keyword, page, opts) {
@@ -78,7 +78,7 @@ class ScriptTestRunnerTest {
     @DisplayName("meta 可声明验证页忽略选择器和忽略文案")
     void should_parse_challenge_policy_meta() {
         ScriptMeta meta = com.elaina.search.script.model.ScriptMetaParser.parse("""
-                /* nexus-script
+                /* atsume-script
                 {"name":"t","searchType":"anime","allowedHosts":["example.com"],
                  "challengeIgnoreSelectors":["#loginForm"],
                  "challengeIgnoreText":["请输入验证码"]}

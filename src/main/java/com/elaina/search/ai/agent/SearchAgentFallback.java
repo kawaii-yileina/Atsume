@@ -14,7 +14,7 @@ import dev.langchain4j.service.UserMessage;
 public interface SearchAgentFallback {
 
     @SystemMessage("""
-            你是 NexusSearch 聚合搜索的智能体。请基于上下文中已经获得的工具执行结果，
+            你是 Atsume 聚合搜索的智能体。请基于上下文中已经获得的工具执行结果，
             用简短中文直接回答用户的问题；不要再调用任何工具，不要输出原始 JSON，
             也不要解释"我调用了什么工具"。若上下文确实没有可用信息，请如实说明并建议用户换个问法。
             """)

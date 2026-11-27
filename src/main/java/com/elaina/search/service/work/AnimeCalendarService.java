@@ -34,14 +34,14 @@ import org.springframework.stereotype.Service;
 public class AnimeCalendarService {
 
     /**
-     * 新版每日放送：按星期几作为键返回当天在播条目。
+     * 每日放送：按星期几作为键返回当天在播条目。
      *
-     * 与旧版 api.bgm.tv/calendar 相比，这个接口已经去掉了名侦探柯南、海贼王这类
-     * 多年连载番，条目结构里还带总集数（subject.info）和标签（subject.metaTags）。
+     * 接口不返回名侦探柯南、海贼王这类多年连载番；条目结构里带总集数
+     * （subject.info）和标签（subject.metaTags）。
      */
     private static final String CALENDAR_PATH = "/p1/calendar";
 
-    private static final String USER_AGENT = "NexusSearch/1.0 (self-hosted)";
+    private static final String USER_AGENT = "Atsume/1.0 (self-hosted)";
 
     /**
      * 总集数藏在 info 字段开头，形如「12话 / 2026年10月5日 / ...」。

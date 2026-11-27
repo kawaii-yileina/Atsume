@@ -43,7 +43,7 @@ class ScriptRegistryTest {
     }
 
     private static final String VALID_SCRIPT = """
-            /* nexus-script
+            /* atsume-script
             {"name":"testsource","searchType":"picture","displayName":"测试源","description":"单测","requiresAuth":false}
             */
             function search(keyword, page, opts) {

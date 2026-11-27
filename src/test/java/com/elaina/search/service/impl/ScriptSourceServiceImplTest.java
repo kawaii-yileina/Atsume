@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,6 +20,7 @@ import com.elaina.search.mapper.script.ScriptSourceMapper;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptSource;
+import com.elaina.search.model.entity.script.ScriptSourceHistory;
 import com.elaina.search.model.enums.ScriptSourceStatusEnum;
 import com.elaina.search.script.analyze.ScriptStaticAnalyzer;
 import com.elaina.search.script.analyze.StaticAnalysisResult;
@@ -37,7 +39,7 @@ import org.junit.jupiter.api.Test;
 class ScriptSourceServiceImplTest {
 
     private static final String SCRIPT_CONTENT = """
-            /* nexus-script
+            /* atsume-script
             {"name":"foo","searchType":"illustration","displayName":"示例","requiresAuth":false,
              "allowedHosts":["example.com"]}
             */
@@ -54,6 +56,8 @@ class ScriptSourceServiceImplTest {
 
     private com.elaina.search.mapper.script.ScriptSourceHistoryMapper historyMapper;
 
+    private com.elaina.search.quality.health.SourceHealthTracker healthTracker;
+
     private ScriptSourceServiceImpl service;
 
     @BeforeEach
@@ -62,10 +66,10 @@ class ScriptSourceServiceImplTest {
         devTaskService = mock(ScriptDevTaskService.class);
         staticAnalyzer = mock(ScriptStaticAnalyzer.class);
         historyMapper = mock(com.elaina.search.mapper.script.ScriptSourceHistoryMapper.class);
+        healthTracker = mock(com.elaina.search.quality.health.SourceHealthTracker.class);
         when(staticAnalyzer.analyze(any())).thenReturn(StaticAnalysisResult.pass());
         service = new ScriptSourceServiceImpl(scriptSourceMapper, historyMapper,
-                devTaskService, staticAnalyzer,
-                mock(com.elaina.search.quality.health.SourceHealthTracker.class));
+                devTaskService, staticAnalyzer, healthTracker);
     }
 
     private ScriptRevision revision() {
@@ -135,6 +139,59 @@ class ScriptSourceServiceImplTest {
         when(scriptSourceMapper.updateById(any(ScriptSource.class))).thenReturn(1);
         assertTrue(service.updateImageProxyFlag(1L, true));
         assertEquals(Boolean.TRUE, ScriptMetaParser.parse(source.getContent()).getImageProxy());
+    }
+
+    @Test
+    @DisplayName("导入脚本：新脚本写成启用状态")
+    void should_import_new_script_as_active_source() {
+        when(scriptSourceMapper.selectOne(any())).thenReturn(null);
+        when(scriptSourceMapper.insert(any(ScriptSource.class))).thenReturn(1);
+
+        ScriptSource imported = service.importScript(SCRIPT_CONTENT, false);
+
+        assertEquals("foo", imported.getScriptName());
+        assertEquals("illustration", imported.getSearchType());
+        assertEquals(ScriptSourceStatusEnum.ACTIVE.getValue(), imported.getStatus());
+        assertEquals(SCRIPT_CONTENT, imported.getContent());
+        verify(scriptSourceMapper).insert(any(ScriptSource.class));
+        verify(healthTracker).reset("foo");
+    }
+
+    @Test
+    @DisplayName("导入脚本：同名未确认覆盖时拒绝")
+    void should_reject_import_when_name_exists_without_overwrite() {
+        when(scriptSourceMapper.selectOne(any())).thenReturn(existing());
+
+        assertThrows(BusinessException.class, () -> service.importScript(SCRIPT_CONTENT, false));
+
+        verify(scriptSourceMapper, never()).insert(any(ScriptSource.class));
+        verify(scriptSourceMapper, never()).updateById(any(ScriptSource.class));
+    }
+
+    @Test
+    @DisplayName("导入脚本：覆盖前保留旧内容快照")
+    void should_snapshot_existing_content_before_overwrite_import() {
+        ScriptSource existing = existing();
+        existing.setContent("old content");
+        when(scriptSourceMapper.selectOne(any())).thenReturn(existing);
+        when(scriptSourceMapper.updateById(any(ScriptSource.class))).thenReturn(1);
+
+        ScriptSource imported = service.importScript(SCRIPT_CONTENT, true);
+
+        assertEquals(SCRIPT_CONTENT, imported.getContent());
+        verify(historyMapper).insert(any(ScriptSourceHistory.class));
+        verify(scriptSourceMapper).updateById(any(ScriptSource.class));
+    }
+
+    @Test
+    @DisplayName("导入脚本：静态扫描不通过时拒绝")
+    void should_reject_import_when_static_analysis_fails() {
+        when(staticAnalyzer.analyze(any()))
+                .thenReturn(StaticAnalysisResult.fail(List.of("forbidden")));
+
+        assertThrows(BusinessException.class, () -> service.importScript(SCRIPT_CONTENT, false));
+
+        verify(scriptSourceMapper, never()).insert(any(ScriptSource.class));
     }
 
     @Test

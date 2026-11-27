@@ -29,7 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * LLM 角色配置实现：优先级 DB 覆盖 > 配置文件角色 > nexus.ai 回退
+ * LLM 角色配置实现：优先级 DB 覆盖 > 配置文件角色 > atsume.ai 回退
  * 保存/重置后发布变更事件，注册表运行时刷新（不重启即可换模型/提供商）。
  *
  * @author elaina
@@ -72,7 +72,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
             return new ResolvedLlmConfig(role, file.getBaseUrl(), file.getApiKey(), file.getModel(),
                     file.getTemperature(), file.getMaxTokens(), file.getTimeoutSeconds(), true, "CONFIG");
         }
-        // 回退 nexus.ai（保持既有单模型配置可用）
+        // 回退 atsume.ai（保持既有单模型配置可用）
         return new ResolvedLlmConfig(role, aiProperties.getBaseUrl(), aiProperties.getApiKey(),
                 aiProperties.getModel(),
                 file == null ? 0.2 : file.getTemperature(),
@@ -119,7 +119,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
         entity.setEnabled(request.getEnabled() == null || request.getEnabled());
         if (StrUtil.isNotBlank(request.getApiKey())) {
             ThrowUtils.throwIf(!credentialCipher.isEnabled(), ErrorCode.OPERATION_ERROR,
-                    "服务端未配置加密密钥（nexus.script.credential-key），无法保存 API Key");
+                    "服务端未配置加密密钥（atsume.script.credential-key），无法保存 API Key");
             entity.setApiKeyCipher(credentialCipher.encrypt(request.getApiKey().trim()));
         } else if (existing == null || StrUtil.isBlank(existing.getApiKeyCipher())) {
             throw new com.elaina.search.exception.BusinessException(

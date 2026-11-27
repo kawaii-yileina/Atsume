@@ -42,7 +42,7 @@ public class AnimeMetaVO implements Serializable {
     /**
      * 带人数的标签，按 Bangumi 返回顺序（通常按人数倒序）。
      *
-     * tags 保留纯文本，收藏等旧逻辑继续使用；新详情页优先读 tagStats。
+     * tags 为纯文本标签，保留旧字段兼容；详情页优先读带人数的 tagStats。
      */
     private List<AnimeTagVO> tagStats;
 

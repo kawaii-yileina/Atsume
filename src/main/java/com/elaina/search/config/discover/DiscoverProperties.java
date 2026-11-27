@@ -12,7 +12,7 @@ import lombok.Data;
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.discover")
+@ConfigurationProperties(prefix = "atsume.discover")
 public class DiscoverProperties {
 
     /**

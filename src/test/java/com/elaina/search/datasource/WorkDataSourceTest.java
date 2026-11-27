@@ -50,7 +50,7 @@ class WorkDataSourceTest {
     }
 
     private String meta(String name, String displayName, String extra) {
-        return "/* nexus-script\n{\"name\":\"" + name + "\",\"searchType\":\"novel\","
+        return "/* atsume-script\n{\"name\":\"" + name + "\",\"searchType\":\"novel\","
                 + "\"displayName\":\"" + displayName + "\",\"allowedHosts\":[\"example.com\"]"
                 + extra + "}\n*/";
     }
@@ -108,10 +108,17 @@ class WorkDataSourceTest {
 
         String last = script("last", "末页源", """
                 function search(k, p, o) {
-                  return { items: [
-                    { title: 'L1', detailUrl: 'https://example.com/l1' },
-                    { title: 'L2', detailUrl: 'https://example.com/l2' }
-                  ], hasNext: false };
+                  if (p === 2) {
+                    return { items: [
+                      { title: 'L1', detailUrl: 'https://example.com/l1' },
+                      { title: 'L2', detailUrl: 'https://example.com/l2' }
+                    ], hasNext: false };
+                  }
+                  var items = [];
+                  for (var i = 0; i < 10; i++) {
+                    items.push({ title: 'P' + i, detailUrl: 'https://example.com/p' + i });
+                  }
+                  return { items: items, hasNext: true };
                 }
                 """, "");
         WorkDataSource viaLast = dataSource(registry(last));

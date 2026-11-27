@@ -10,7 +10,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 管理员可实时维护的出网白名单。
+ * 用户可实时维护的出网白名单。
  *
  * @author elaina
  */

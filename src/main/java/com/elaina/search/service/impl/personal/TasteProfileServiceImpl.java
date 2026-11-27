@@ -68,7 +68,7 @@ public class TasteProfileServiceImpl implements TasteProfileService {
      * 新增数据源时同步维护本清单
      */
     private static final Set<String> NOISE_WORDS = Set.of(
-            "bing", "baidu", "sogou", "nexus", "nexussearch",
+            "bing", "baidu", "sogou", "atsume",
             SearchTypeEnum.PICTURE.getValue(), SearchTypeEnum.WEB.getValue(),
             SearchTypeEnum.ALBUM.getValue(), SearchTypeEnum.ILLUSTRATION.getValue(),
             "image", "photo", "yandere", "pixiv", "danbooru");

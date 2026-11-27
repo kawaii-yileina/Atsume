@@ -17,7 +17,7 @@ public interface GalleryDetailResolver {
      * 尝试解析图集详情
      *
      * @param uri     已通过白名单/SSRF 校验的专栏地址
-     * @param context 当前用户上下文（脚本策略据此做可见性校验）
+     * @param context 当前执行上下文（脚本执行时透传人机验证收集器）
      * @return 解析结果；不适用或解析失败返回 null（由下一策略兜底）
      */
     GalleryDetailVO resolve(URI uri, SearchContext context);

@@ -2,6 +2,7 @@ package com.elaina.search.utils.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.InetSocketAddress;
@@ -53,13 +54,17 @@ class SafeHttpClientFactoryProxyTest {
     }
 
     @Test
-    @DisplayName("手动代理对普通站点生效，对直连站点绕过")
+    @DisplayName("手动代理经本地固定 DNS 转发，直连站点仍然绕过")
     void manual_mode_should_honor_bypass_list() throws Exception {
         ProxySelector selector = SafeHttpClientFactory.selector(
                 "manual", "127.0.0.1", 7890, List.of("agedm.io"));
-        Proxy remote = selector.select(URI.create("https://bgm.tv/")).get(0);
-        assertEquals(Proxy.Type.HTTP, remote.type());
-        assertEquals(new InetSocketAddress("127.0.0.1", 7890), remote.address());
+        Proxy local = selector.select(URI.create("https://bgm.tv/")).get(0);
+        assertEquals(Proxy.Type.HTTP, local.type());
+        InetSocketAddress address = (InetSocketAddress) local.address();
+        // 返回的是本地转发代理（临时端口），不再直接暴露上游地址；
+        // 上游只会在本地代理内部按固定 IP 建立 CONNECT。
+        assertTrue(address.getAddress().isLoopbackAddress());
+        assertNotEquals(7890, address.getPort());
         assertEquals(Proxy.NO_PROXY,
                 selector.select(URI.create("https://www.agedm.io/")).get(0));
     }

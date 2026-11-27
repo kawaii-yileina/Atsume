@@ -18,11 +18,11 @@ import org.springframework.context.annotation.Configuration;
 public class MybatisPlusConfig {
 
     /**
-     * 分页方言由运行配置决定：服务端默认 MySQL，桌面版显式切到 SQLite。
+     * 分页方言由运行配置决定，桌面版使用 SQLite。
      */
     private final DbType dbType;
 
-    public MybatisPlusConfig(@Value("${nexus.persistence.db-type:MYSQL}") String dbType) {
+    public MybatisPlusConfig(@Value("${atsume.persistence.db-type:MYSQL}") String dbType) {
         this.dbType = DbType.valueOf(dbType.trim().toUpperCase(Locale.ROOT));
     }
 

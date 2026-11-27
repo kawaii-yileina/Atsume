@@ -22,6 +22,7 @@ import com.elaina.search.model.vo.animeVO.AnimeCommentVO;
 import com.elaina.search.model.vo.animeVO.AnimeMetaVO;
 import com.elaina.search.model.vo.animeVO.AnimeTagVO;
 import com.elaina.search.utils.http.BangumiEndpointResolver;
+import com.elaina.search.utils.http.ResponseLimits;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.utils.text.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -50,21 +51,27 @@ import org.springframework.web.util.HtmlUtils;
 @Slf4j
 public class AnimeMetadataService {
 
-    private static final String CACHE_PREFIX = "nexus:search:anime:meta:";
+    private static final String CACHE_PREFIX = "atsume:search:anime:meta:";
 
-    private static final String SUBJECT_CACHE_PREFIX = "nexus:search:anime:subject:";
+    private static final String SUBJECT_CACHE_PREFIX = "atsume:search:anime:subject:";
 
-    private static final String SEARCH_CACHE_PREFIX = "nexus:search:anime:search:";
+    private static final String SEARCH_CACHE_PREFIX = "atsume:search:anime:search:";
 
-    private static final String TAG_SEARCH_CACHE_PREFIX = "nexus:search:anime:tag:";
+    private static final String TAG_SEARCH_CACHE_PREFIX = "atsume:search:anime:tag:";
 
-    private static final String COMMENT_CACHE_PREFIX = "nexus:search:anime:comments:";
+    private static final String COMMENT_CACHE_PREFIX = "atsume:search:anime:comments:";
 
-    private static final String CHARACTER_CACHE_PREFIX = "nexus:search:anime:characters:";
+    private static final String CHARACTER_CACHE_PREFIX = "atsume:search:anime:characters:";
 
     private static final MediaType JSON = MediaType.get("application/json");
 
-    private static final String USER_AGENT = "NexusSearch/1.0 (self-hosted)";
+    /**
+     * 单次 Bangumi 响应上限：镜像站可能返回异常大的 JSON，
+     * 无上限读入会直接打爆 160MB 的堆。
+     */
+    private static final int BANGUMI_MAX_BYTES = 2 * 1024 * 1024;
+
+    private static final String USER_AGENT = "Atsume/1.0 (self-hosted)";
 
     private static final String BANGUMI_UNAVAILABLE =
             "无法连接 Bangumi，请检查网络、代理或镜像设置后重试。";
@@ -532,7 +539,8 @@ public class AnimeMetadataService {
                 }
                 return null;
             }
-            return JsonUtils.readTree(response.body().string());
+            return JsonUtils.readTree(ResponseLimits.readText(response.body().byteStream(),
+                    BANGUMI_MAX_BYTES, response.header("Content-Type")));
         }
     }
 

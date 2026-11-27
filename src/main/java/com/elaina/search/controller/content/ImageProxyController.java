@@ -31,8 +31,9 @@ public class ImageProxyController {
      */
     @GetMapping("/proxy")
     public ResponseEntity<byte[]> proxy(@RequestParam("src") String src,
-                                        @RequestParam(value = "referer", required = false) String referer) {
-        ImageProxyResult result = imageProxy.fetch(src, referer);
+                                        @RequestParam(value = "referer", required = false) String referer,
+                                        @RequestParam(value = "source", required = false) String source) {
+        ImageProxyResult result = imageProxy.fetch(src, referer, source);
         CacheControl cacheControl = result.privateCache()
                 ? CacheControl.maxAge(Duration.ofHours(1)).cachePrivate()
                 : CacheControl.maxAge(Duration.ofHours(6)).cachePublic();

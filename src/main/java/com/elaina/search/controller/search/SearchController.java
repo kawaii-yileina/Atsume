@@ -77,7 +77,7 @@ public class SearchController {
     }
 
     /**
-     * 记录搜索历史（需求 R10）：只在第 1 页记录，翻页不重复写。
+     * 记录搜索历史：只在第 1 页记录，翻页不重复写。
      */
     private void recordHistory(SearchRequest searchRequest) {
         if (searchRequest.getCurrent() > 1) {

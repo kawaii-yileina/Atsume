@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 搜索历史与热词接口（需求 R10）。
+ * 搜索历史与热词接口。
  *
  * 桌面版单用户，历史就是本机历史。
  *

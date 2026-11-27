@@ -5,12 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * AI 智能体配置（nexus.ai.*，全部可外部化；api-key 一律环境变量注入）
+ * AI 智能体配置（atsume.ai.*，全部可外部化；api-key 一律环境变量注入）
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.ai")
+@ConfigurationProperties(prefix = "atsume.ai")
 public class AiProperties {
 
     /**

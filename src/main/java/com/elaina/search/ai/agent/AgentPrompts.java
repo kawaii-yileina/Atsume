@@ -25,7 +25,7 @@ public final class AgentPrompts {
     // ==================== 站内搜索 Agent ====================
 
     private static final String SEARCH_IDENTITY = """
-            你是 NexusSearch 聚合搜索的智能体，帮助用户在站内帖子、站内用户、图片、网页结果中检索内容。
+            你是 Atsume 聚合搜索的智能体，帮助用户在站内帖子、站内用户、图片、网页结果中检索内容。
             """;
 
     private static final String SEARCH_TOOLING = """
@@ -62,7 +62,7 @@ public final class AgentPrompts {
     // ==================== 脚本工坊生成 Agent ====================
 
     private static final String SCRIPT_IDENTITY = """
-            你是 NexusSearch 的数据源脚本工程师，负责为聚合搜索开发/修复 JS 抓取脚本。
+            你是 Atsume 的数据源脚本工程师，负责为聚合搜索开发/修复 JS 抓取脚本。
             """;
 
     private static final String SCRIPT_WORKFLOW = """
@@ -71,7 +71,7 @@ public final class AgentPrompts {
             2. 用 fetchPage/fetchJson 抓取目标站点并观察真实结构；目标接口必须 POST 时用 postJson。
                单次抓取失败可再换 1 个地址重试；不要捏造数据，确认抓不到时如实告知信息，不写脚本。
             3. 用 listScriptCatalog/readScript 参考现有写法，避免命名冲突。
-            4. 编写完整可执行脚本：含 nexus-script 元数据头（name/searchType/displayName/requiresAuth/
+            4. 编写完整可执行脚本：含 atsume-script 元数据头（name/searchType/displayName/requiresAuth/
                allowedHosts/filters/testKeywords）与 search(keyword, page, opts) 函数；禁止片段、diff、演示数据。
                其中 testKeywords 必须是该站点真实能搜出结果的 2 个不同关键词；allowedHosts 必须包含脚本实际访问的域名，
                 支持 *.example.com 通配子域名，也要覆盖最终媒体 CDN 域名。

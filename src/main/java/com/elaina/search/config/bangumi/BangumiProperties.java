@@ -13,7 +13,7 @@ import lombok.Data;
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.bangumi")
+@ConfigurationProperties(prefix = "atsume.bangumi")
 public class BangumiProperties {
 
     /**

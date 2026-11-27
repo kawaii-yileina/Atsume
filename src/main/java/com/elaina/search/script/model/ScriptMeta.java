@@ -9,7 +9,7 @@ import lombok.Data;
  * 脚本元数据：约定从脚本头部的注释块解析
  * 脚本文件第一段须为：
  *
- * /* nexus-script
+ * /* atsume-script
  * {"name":"danbooru","searchType":"picture","displayName":"Danbooru 插画",
  *  "description":"...","requiresAuth":false}
  * *&#47;

@@ -1,10 +1,6 @@
 package com.elaina.search.datasource.web.rerank;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,6 +14,7 @@ import com.elaina.search.ai.llm.LlmProviderRegistry;
 import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.search.RerankProperties;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.WebSearchDataSource;
 import com.elaina.search.exception.BusinessException;
@@ -26,6 +23,11 @@ import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.dto.search.WebRerankRequest;
 import com.elaina.search.model.vo.rerank.WebRerankItemVO;
 import com.elaina.search.model.vo.rerank.WebRerankVO;
+import com.elaina.search.utils.http.ResponseLimits;
+import com.elaina.search.utils.http.egress.EgressRequest;
+import com.elaina.search.utils.http.egress.EgressResponse;
+import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.OkHttpEgressTransport;
 import com.elaina.search.utils.http.policy.UrlMessages;
 import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlSafety;
@@ -34,7 +36,6 @@ import com.elaina.search.utils.text.JsonUtils;
 import com.elaina.search.utils.text.PromptSafety;
 import com.fasterxml.jackson.databind.JsonNode;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -46,7 +47,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class WebRerankService {
 
     private static final String LEVEL_META = "META";
@@ -72,9 +72,25 @@ public class WebRerankService {
 
     private final RerankProperties properties;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+    private final EgressTransport transport;
+
+    /**
+     * 正文抓取同样走固定 DNS 的出网层，避免候选页面用 DNS 重绑定指到内网。
+     */
+    public WebRerankService(WebSearchDataSource webSearchDataSource,
+                            LlmProviderRegistry llmProviderRegistry,
+                            RerankProperties properties,
+                            ScriptProperties scriptProperties) {
+        this.webSearchDataSource = webSearchDataSource;
+        this.llmProviderRegistry = llmProviderRegistry;
+        this.properties = properties;
+        this.transport = OkHttpEgressTransport.forRequests(
+                Math.max(1000L, properties.getContentTimeoutMillis()),
+                scriptProperties.getProxyMode(),
+                scriptProperties.getProxyHost(),
+                scriptProperties.getProxyPort(),
+                scriptProperties.getProxyBypassHosts());
+    }
 
     public WebRerankVO rerank(WebRerankRequest request) {
         ThrowUtils.throwIf(!properties.isEnabled(), ErrorCode.OPERATION_ERROR, "AI 排序未启用");
@@ -225,17 +241,16 @@ public class WebRerankService {
     private String fetchContent(String url) {
         try {
             URI uri = UrlSafety.require(url, CONTENT_POLICY);
-            HttpRequest request = HttpRequest.newBuilder(uri)
-                    .timeout(Duration.ofMillis(Math.max(1000, properties.getContentTimeoutMillis())))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                    .GET()
-                    .build();
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                return null;
+            EgressRequest request = new EgressRequest("GET", uri,
+                    Map.of("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"), null);
+            try (EgressResponse response = transport.send(request)) {
+                if (response.status() != 200) {
+                    return null;
+                }
+                String body = ResponseLimits.readText(response.body(),
+                        properties.getContentMaxBytes(), response.header("content-type"));
+                return HtmlTextExtractor.toPlainText(body, properties.getContentMaxChars());
             }
-            return HtmlTextExtractor.toPlainText(response.body(), properties.getContentMaxChars());
         } catch (Exception e) {
             log.debug("rerank content fetch failed, url={}", url);
             return null;

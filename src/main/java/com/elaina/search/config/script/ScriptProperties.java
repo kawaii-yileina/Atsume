@@ -10,13 +10,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * 脚本沙箱配置（nexus.script.*）
+ * 脚本沙箱配置（atsume.script.*）
  * 数据源插件脚本（GraalJS）的执行与安全约束全部集中于此。
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.script")
+@ConfigurationProperties(prefix = "atsume.script")
 public class ScriptProperties {
 
     /**
@@ -215,7 +215,7 @@ public class ScriptProperties {
     private int egressCacheTtlSeconds = 300;
 
     /**
-     * 内置白名单：A2 规划的三类插画源及其 CDN
+     * 内置白名单：三类插画源及其 CDN
      */
     public static final class DefaultHosts {
 

@@ -11,7 +11,7 @@ import com.elaina.search.model.dto.search.SearchFilters;
  * @param searchText 关键词
  * @param pageNum    页码，从 1 开始
  * @param pageSize   每页条数
- * @param context    当前用户上下文，为空时按匿名处理
+ * @param context    当前执行上下文，为空时使用空上下文
  * @param sources    选中的来源标识，null 或空表示不过滤
  * @param filters    统一筛选条件，可为 null
  * @author elaina
@@ -22,9 +22,9 @@ public record SearchQuery(String searchText, long pageNum, long pageSize,
     /**
      * 收敛空上下文，避免实现类重复判空。
      *
-     * 统一在构造时把 null 换成匿名上下文，而不是在各数据源里各判一次：
-     * 一是脚本源按上下文决定可见脚本，漏判会变成可见性漏洞；二是并发任务流转时
-     * 上下文若为空，很难定位是哪一层丢的，构造时就补上可以保证后续始终非空。
+     * 统一在构造时把 null 换成空上下文，而不是在各数据源里各判一次：
+     * 并发任务流转时上下文若为空，很难定位是哪一层丢的；
+     * 构造时补上可以保证后续始终非空。
      */
     public SearchQuery {
         context = context == null ? SearchContext.empty() : context;

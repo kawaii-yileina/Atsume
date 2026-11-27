@@ -1,11 +1,6 @@
 package com.elaina.search.service.work;
 
-import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -20,6 +15,10 @@ import com.elaina.search.exception.BusinessException;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.utils.http.NetUtils;
+import com.elaina.search.utils.http.egress.EgressRequest;
+import com.elaina.search.utils.http.egress.EgressResponse;
+import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.OkHttpEgressTransport;
 import com.elaina.search.utils.http.policy.RedirectPolicy;
 import com.elaina.search.utils.http.policy.RedirectRunner;
 import com.elaina.search.utils.http.policy.UrlMessages;
@@ -74,7 +73,13 @@ public class WorkDetailService {
     /** 播放地址探测最多跟随的跳转次数，与视频代理保持一致。 */
     private static final int MAX_PROBE_REDIRECTS = 3;
 
+    /** 探测只确认可播放性，超时比正式播放短。 */
+    private static final long PROBE_TIMEOUT_MILLIS = 4_000L;
+
     private final ScriptProperties scriptProperties;
+
+    /** 探测用传输层按需创建并复用；每次探测都新建客户端会反复加载 TLS 与代理配置。 */
+    private volatile EgressTransport probeTransportCache;
 
     private final ScriptRegistry scriptRegistry;
 
@@ -314,17 +319,87 @@ public class WorkDetailService {
      */
     public void streamSources(String title, String type, SearchContext context,
                               Consumer<WorkSourceStreamVO> consumer) {
-        WorkItem grouped = resolveGroupedWork(title, type, null, context);
+        streamSources(title, type, null, context, consumer);
+    }
+
+    /**
+     * 带详情地址的播放源探测。
+     *
+     * 先直接探测用户当前打开作品的来源，再按标题补充其他来源。只按标题搜索时，
+     * 站点排序会把目标作品排到第一页之后（例如 CamStreams 的编号作品），
+     * 结果弹窗里一个来源都没有；详情地址来自用户已经打开的页面，可以直接作为
+     * 该来源的锚点，不依赖搜索排名。
+     */
+    public void streamSources(String title, String type, String detailUrl,
+                              SearchContext context,
+                              Consumer<WorkSourceStreamVO> consumer) {
+        WorkSource primary = buildDetailSource(detailUrl, title, type);
+        if (primary != null) {
+            consumer.accept(sourceEvent("DISCOVERED", primary, null, 0, null,
+                    List.of(), List.of()));
+            consumer.accept(probeSource(primary, type, context));
+        }
+        WorkItem grouped = resolveGroupedWork(title, type, detailUrl, context);
         if (grouped == null || grouped.getSources() == null || grouped.getSources().isEmpty()) {
             return;
         }
-        List<WorkSource> sources = grouped.getSources();
-        for (WorkSource source : sources) {
-            consumer.accept(sourceEvent("DISCOVERED", source, null, 0, null, List.of(), List.of()));
+        // 当前来源已经直接探测过，按脚本去重，避免同一个来源在弹窗里被标题搜索结果覆盖。
+        List<WorkSource> alternatives = grouped.getSources().stream()
+                .filter(source -> !sameScript(source, primary))
+                .toList();
+        for (WorkSource source : alternatives) {
+            consumer.accept(sourceEvent("DISCOVERED", source, null, 0, null,
+                    List.of(), List.of()));
         }
-        for (WorkSource source : sources) {
+        for (WorkSource source : alternatives) {
             consumer.accept(probeSource(source, type, context));
         }
+    }
+
+    /**
+     * 把用户当前页面的地址还原成一个可直接探测的来源。
+     *
+     * 只有地址域名命中某个脚本的 allowedHosts 时才认为它属于该脚本；
+     * Bangumi 等非脚本页面返回 null，退回按标题搜索。
+     */
+    private WorkSource buildDetailSource(String detailUrl, String title, String type) {
+        if (detailUrl == null || detailUrl.isBlank() || type == null) {
+            return null;
+        }
+        String host = hostOf(detailUrl);
+        if (host == null) {
+            return null;
+        }
+        for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
+            if (!type.equals(definition.meta().getSearchType())) {
+                continue;
+            }
+            if (!NetUtils.hostAllowed(host, definition.meta().getAllowedHosts())) {
+                continue;
+            }
+            String sourceName = definition.meta().getDisplayName() == null
+                    || definition.meta().getDisplayName().isBlank()
+                    ? definition.meta().getName() : definition.meta().getDisplayName();
+            return WorkSource.builder()
+                    .sourceName(sourceName)
+                    .scriptName(definition.meta().getName())
+                    .sourceUrl(detailUrl)
+                    .detailUrl(detailUrl)
+                    .title(title)
+                    .build();
+        }
+        return null;
+    }
+
+    private boolean sameScript(WorkSource source, WorkSource primary) {
+        if (source == null || primary == null) {
+            return false;
+        }
+        if (source.getScriptName() != null && primary.getScriptName() != null) {
+            return source.getScriptName().equals(primary.getScriptName());
+        }
+        return source.getDetailUrl() != null
+                && source.getDetailUrl().equals(primary.getDetailUrl());
     }
 
     private WorkSourceStreamVO probeSource(WorkSource source, String type, SearchContext context) {
@@ -458,7 +533,7 @@ public class WorkDetailService {
      * 判断本次失败是否由人机验证导致。
      *
      * 优先使用脚本层收集到的挑战；脚本 HTTP 客户端抛出“需要人工验证”时也能兜底，
-     * 这样匿名上下文（userId 为空、无法记录挑战）同样能标记出来。
+     * 这样没有挑战收集器的上下文同样能标记出来。
      */
     private boolean requiresVerification(CaptchaChallengeCollector challenges, String message) {
         if (challenges != null && !challenges.snapshot().isEmpty()) {
@@ -584,7 +659,7 @@ public class WorkDetailService {
         if (!probeTargetAllowed(current, definition)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "探测地址不合法或不在脚本白名单内");
         }
-        HttpClient client = probeHttpClient();
+        EgressTransport transport = probeTransport();
         RedirectRunner.Outcome<Void> outcome = RedirectRunner.follow(
                 current, RedirectPolicy.of(MAX_PROBE_REDIRECTS),
                 // 每一跳都回到同一个校验；只校验首跳会让重定向成为绕过白名单的手段
@@ -597,41 +672,42 @@ public class WorkDetailService {
                     return next;
                 },
                 (uri, hop, previousStatus) -> {
-                    HttpResponse<Void> response = client.send(probeRequest(uri, referer),
-                            HttpResponse.BodyHandlers.discarding());
-                    return new RedirectRunner.Response<>(response.statusCode(),
-                            response.headers().firstValue("location").orElse(null), null);
+                    // 只取状态和 Location：请求带 Range，响应体拿到后立刻关闭，
+                    // 不下载整段视频。
+                    try (EgressResponse response = transport.send(probeRequest(uri, referer))) {
+                        String location = response.header("location");
+                        return new RedirectRunner.Response<>(response.status(),
+                                location.isBlank() ? null : location, null);
+                    }
                 });
         // 跳转次数超限时保留最后一次 3xx，让上层按不可用处理，而不是误判成功
         return outcome.response().status();
     }
 
-    /** 探测用客户端；单独抽出来方便组件测试替换成直连客户端。 */
-    HttpClient probeHttpClient() {
-        HttpClient.Builder builder = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(4))
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .proxy(SafeHttpClientFactory.selector(
-                        scriptProperties.getProxyMode(),
-                        scriptProperties.getProxyHost(),
-                        scriptProperties.getProxyPort(),
-                        scriptProperties.getProxyBypassHosts()));
-        if (SafeHttpClientFactory.sslContext() != null) {
-            builder.sslContext(SafeHttpClientFactory.sslContext());
+    /** 探测用传输层；单独抽出来方便组件测试替换成直连客户端。 */
+    EgressTransport probeTransport() {
+        EgressTransport current = probeTransportCache;
+        if (current != null) {
+            return current;
         }
-        return builder.build();
+        current = OkHttpEgressTransport.forRequests(PROBE_TIMEOUT_MILLIS,
+                scriptProperties.getProxyMode(),
+                scriptProperties.getProxyHost(),
+                scriptProperties.getProxyPort(),
+                scriptProperties.getProxyBypassHosts());
+        probeTransportCache = current;
+        return current;
     }
 
-    private HttpRequest probeRequest(URI uri, String referer) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(4))
-                .header("Range", "bytes=0-0")
-                // 与视频代理使用同一套浏览器 UA，避免站点对探测 UA 返回 403。
-                .header("User-Agent", SafeHttpClientFactory.BROWSER_USER_AGENT);
+    private EgressRequest probeRequest(URI uri, String referer) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Range", "bytes=0-0");
+        // 与视频代理使用同一套浏览器 UA，避免站点对探测 UA 返回 403。
+        headers.put("User-Agent", SafeHttpClientFactory.BROWSER_USER_AGENT);
         if (referer != null && !referer.isBlank()) {
-            builder.header("Referer", referer);
+            headers.put("Referer", referer);
         }
-        return builder.GET().build();
+        return new EgressRequest("GET", uri, headers, null);
     }
 
     /** 探测目标必须同时满足协议、脚本白名单和公网地址三项。 */
@@ -702,7 +778,7 @@ public class WorkDetailService {
         try {
             return UrlSafety.require(workUrl, workDetailPolicy());
         } catch (UrlRejectedException e) {
-            // 作品地址的校验失败统一按参数错误返回，和重构前保持一致
+            // 作品地址的校验失败统一按参数错误返回
             throw new BusinessException(ErrorCode.PARAMS_ERROR, e.getMessage());
         }
     }

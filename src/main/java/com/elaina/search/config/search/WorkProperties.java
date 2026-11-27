@@ -12,7 +12,7 @@ import lombok.Data;
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.search.work")
+@ConfigurationProperties(prefix = "atsume.search.work")
 public class WorkProperties {
 
     private long detailCacheTtlSeconds = 86_400;

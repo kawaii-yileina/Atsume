@@ -33,11 +33,11 @@ import org.springframework.stereotype.Component;
  * 搜索门面（门面模式）：前端唯一搜索入口
  * 职责边界（SRP）：只做"并发编排 + 异常降级 + 结果聚合"，不包含任何数据源查询细节。
  *
- * 性能设计（编码要求 §3）：四类数据源 CompletableFuture 并发查询，聚合 RT ≈ 最慢单源；
- * 查询任务跑 searchQueryExecutor，爬虫类数据源内部自带 crawlExecutor 隔离，双池互不拖垮。
- * 单源超时/异常 → 该源降级为空集合，其余源结果正常返回（高可用 §2.1 失败隔离）。
+ * 性能设计：网页与图片两类数据源通过 CompletableFuture 并发查询，聚合 RT ≈ 最慢单源；
+ * 查询任务跑 searchQueryExecutor，爬虫类数据源内部使用独立的 crawlExecutor，两个线程池互不影响。
+ * 单源超时/异常 → 该源降级为空集合，其余源结果正常返回。
  *
- * 质量处理（A4.2）：聚合完成后统一交给 SearchResultProcessor 做去重与死链过滤，
+ * 质量处理：聚合完成后统一交给 SearchResultProcessor 做去重与死链过滤，
  * 并把过滤数量与降级来源放进 SearchQualityVO 返回给前端。
  *
  * @author elaina
@@ -77,7 +77,7 @@ public class SearchFacade {
     }
 
     /**
-     * 全源聚合搜索：并发查"网页/帖子/用户/图片"四类数据源
+     * 全源聚合搜索：并发查"网页/图片"两类数据源
      *
      * @param searchRequest 请求（type 为空）
      * @return 分区聚合结果
@@ -87,7 +87,7 @@ public class SearchFacade {
     }
 
     /**
-     * 全源聚合搜索（带用户上下文）：脚本源按用户可见性过滤
+     * 全源聚合搜索（带执行上下文）：上下文透传给数据源
      */
     public SearchVO searchAll(SearchRequest searchRequest, SearchContext context) {
         String searchText = sanitize(searchRequest.getSearchText());
@@ -101,9 +101,7 @@ public class SearchFacade {
                                 searchProperties.getWebResultSize(), context),
                         searchQueryExecutor);
 
-        // ---- 任务二：帖子（走 ES，查询池）----
-        // ---- 任务三：用户（走 MySQL，查询池）----
-        // ---- 任务四：图片（实时爬必应，图片数据源内部为慢 IO）----
+        // ---- 任务二：图片（实时爬取，图片数据源内部为慢 IO）----
         CompletableFuture<IPage<Picture>> pictureTask = CompletableFuture.supplyAsync(() -> {
             TypedDataSource<Picture> pictureDataSource =
                     dataSourceRegistry.getDataSourceByType(SearchTypeEnum.PICTURE.getValue());
@@ -139,7 +137,7 @@ public class SearchFacade {
     }
 
     /**
-     * 分类搜索（带用户上下文）：注册器按类型分发，脚本源按用户可见性过滤
+     * 分类搜索（带执行上下文）：注册器按类型分发，上下文透传给数据源
      */
     public SearchVO searchByType(SearchRequest searchRequest, SearchContext context) {
         String type = searchRequest.getType();

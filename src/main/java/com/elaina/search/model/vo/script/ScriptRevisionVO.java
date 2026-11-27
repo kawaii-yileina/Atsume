@@ -7,7 +7,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 脚本修订版本视图（A4.1）：含各阶段状态与报告，供 owner/管理员审核
+ * 脚本修订版本视图：含各阶段状态与报告，供脚本工坊审核
  *
  * @author elaina
  */

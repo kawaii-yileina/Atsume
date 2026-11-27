@@ -40,7 +40,7 @@ class ScriptDataSourceTest {
                 List.of(new FileScriptStore(properties)), null);
 
         Files.writeString(tempDir.resolve("s1.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"src1","searchType":"illustration","displayName":"源一","requiresAuth":false}
                 */
                 function search(k, p, o) {
@@ -53,14 +53,14 @@ class ScriptDataSourceTest {
 
         // 故障脚本：验证失败隔离
         Files.writeString(tempDir.resolve("s2.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"src2","searchType":"illustration","displayName":"源二","requiresAuth":false}
                 */
                 function search(k, p, o) { throw new Error('boom'); }
                 """, StandardCharsets.UTF_8);
 
         Files.writeString(tempDir.resolve("s3.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"src3","searchType":"album","displayName":"源三","requiresAuth":false}
                 */
                 function search(k, p, o) {
@@ -71,7 +71,7 @@ class ScriptDataSourceTest {
 
         // 恶意脚本：输出 javascript:/data: 地址，适配器必须丢弃
         Files.writeString(tempDir.resolve("s4.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"src4","searchType":"illustration","displayName":"恶意源","requiresAuth":false}
                 */
                 function search(k, p, o) {
@@ -156,7 +156,7 @@ class ScriptDataSourceTest {
         ScriptRegistry registry = new ScriptRegistry(new GalleryScriptEngine(properties),
                 List.of(new FileScriptStore(properties)), null);
         Files.writeString(tempDir.resolve("alpha.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"alpha","searchType":"album","displayName":"甲","requiresAuth":false}
                 */
                 function search(k, p, o) {
@@ -169,7 +169,7 @@ class ScriptDataSourceTest {
                 }
                 """, StandardCharsets.UTF_8);
         Files.writeString(tempDir.resolve("beta.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"beta","searchType":"album","displayName":"乙","requiresAuth":false}
                 */
                 function search(k, p, o) {

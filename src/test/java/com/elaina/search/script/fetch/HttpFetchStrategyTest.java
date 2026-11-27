@@ -1,30 +1,28 @@
 package com.elaina.search.script.fetch;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.net.http.HttpClient;
-import java.net.http.HttpHeaders;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 
 import com.elaina.search.config.search.FetchProperties;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
+import com.elaina.search.utils.http.egress.EgressRequest;
+import com.elaina.search.utils.http.egress.EgressResponse;
+import com.elaina.search.utils.http.egress.EgressTransport;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.elaina.search.common.ErrorCode;
 
@@ -74,49 +72,56 @@ class HttpFetchStrategyTest {
 
     @Test
     @DisplayName("白名单拒绝时不会真的发出请求")
-    void should_not_send_when_host_rejected() throws Exception {
-        HttpClient httpClient = mock(HttpClient.class);
+    void should_not_send_when_host_rejected() {
+        StubTransport transport = new StubTransport();
         ScriptProperties scriptProperties = new ScriptProperties();
         scriptProperties.setAllowedHosts(List.of("example.com"));
         HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
-                new FetchProperties(), null, httpClient);
+                new FetchProperties(), null, transport);
         assertThrows(BusinessException.class,
                 () -> strategy.fetch("https://evil.com/x", null));
-        verify(httpClient, never()).send(any(), any());
+        assertTrue(transport.requests.isEmpty());
     }
 
     @Test
     @DisplayName("POST 成功时发送 JSON 请求体并保留 2xx 状态")
-    void should_send_post_body_and_keep_success_status() throws Exception {
-        HttpClient httpClient = mock(HttpClient.class);
-        @SuppressWarnings("unchecked")
-        HttpResponse<byte[]> response = mock(HttpResponse.class);
-        when(response.statusCode()).thenReturn(201);
-        when(response.headers()).thenReturn(HttpHeaders.of(
-                Map.of("content-type", List.of("application/json")), (name, value) -> true));
-        when(response.body()).thenReturn(
-                "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
-        when(httpClient.send(any(HttpRequest.class),
-                org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<byte[]>>any()))
-                .thenReturn(response);
+    void should_send_post_body_and_keep_success_status() {
+        StubTransport transport = new StubTransport();
+        transport.enqueue(201, "{\"ok\":true}", Map.of("content-type", "application/json"));
 
         ScriptProperties scriptProperties = new ScriptProperties();
         scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
         FetchProperties fetchProperties = new FetchProperties();
         HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
-                fetchProperties, null, httpClient);
+                fetchProperties, null, transport);
 
         FetchResult result = strategy.post("https://93.184.216.34/api",
                 "{\"q\":1}", Map.of("Content-Type", "application/json"));
         assertEquals(201, result.status());
         assertEquals("{\"ok\":true}", result.body());
 
-        ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
-        verify(httpClient).send(captor.capture(), any());
-        assertEquals("POST", captor.getValue().method());
-        assertEquals("application/json", captor.getValue().headers()
-                .firstValue("Content-Type").orElse(""));
-        assertEquals(7, captor.getValue().bodyPublisher().orElseThrow().contentLength());
+        EgressRequest request = transport.requests.get(0);
+        assertEquals("POST", request.method());
+        assertEquals("application/json", request.headers().get("Content-Type"));
+        assertEquals(7, request.body().length);
+    }
+
+    @Test
+    @DisplayName("响应超过上限时报错，不返回被截断的内容")
+    void should_reject_oversized_response() {
+        StubTransport transport = new StubTransport();
+        transport.enqueue(200, "0123456789", Map.of("content-type", "text/plain"));
+
+        ScriptProperties scriptProperties = new ScriptProperties();
+        scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
+        FetchProperties fetchProperties = new FetchProperties();
+        fetchProperties.setMaxBodySize(5);
+        HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
+                fetchProperties, null, transport);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> strategy.fetch("https://93.184.216.34/api", null));
+        assertTrue(error.getMessage().contains("响应超过上限"));
     }
 
     @Test
@@ -127,5 +132,32 @@ class HttpFetchStrategyTest {
                 () -> strategy.fetch("http://127.0.0.1/x", null));
         assertEquals(ErrorCode.FORBIDDEN_ERROR.getCode(), error.getCode());
         assertTrue(error.getMessage().contains("目标主机地址非法"));
+    }
+
+    /**
+     * 记录请求并按顺序返回预设响应；不建立任何真实连接。
+     */
+    private static final class StubTransport implements EgressTransport {
+
+        private final List<EgressRequest> requests = new ArrayList<>();
+
+        private final Deque<EgressResponse> responses = new ArrayDeque<>();
+
+        void enqueue(int status, String body, Map<String, String> headers) {
+            Map<String, String> normalized = new LinkedHashMap<>();
+            headers.forEach((name, value) -> normalized.put(name.toLowerCase(), value));
+            responses.addLast(new EgressResponse(status, Map.copyOf(normalized),
+                    new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))));
+        }
+
+        @Override
+        public EgressResponse send(EgressRequest request) {
+            requests.add(request);
+            EgressResponse response = responses.pollFirst();
+            if (response == null) {
+                throw new IllegalStateException("没有预置响应");
+            }
+            return response;
+        }
     }
 }

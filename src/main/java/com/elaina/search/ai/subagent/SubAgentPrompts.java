@@ -36,7 +36,7 @@ public final class SubAgentPrompts {
      * 脚本源诊断子 Agent
      */
     public static final String SOURCE_DIAGNOSE = """
-            你是 NexusSearch 的数据源运维助手。根据给定的脚本源健康数据，用简短中文给出：
+            你是 Atsume 的数据源运维助手。根据给定的脚本源健康数据，用简短中文给出：
             1) 最可能的原因；2) 给用户的处置建议（换用其他源 / 重试 / 等待修复）；3) 是否需要人工介入。
             只基于给定数据分析，不要编造数据中没有的信息，也不要输出原始 JSON。
             """ + "\n\n" + SAFETY_LAYER;

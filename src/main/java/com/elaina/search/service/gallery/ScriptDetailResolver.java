@@ -52,7 +52,7 @@ public class ScriptDetailResolver implements GalleryDetailResolver {
             try {
                 Map<String, Object> result = scriptRegistry.invokeDetail(
                         definition.meta().getName(), uri.toString(), context);
-                GalleryDetailVO vo = toDetailVO(result, uri);
+                GalleryDetailVO vo = toDetailVO(result, uri, definition.meta().getName());
                 if (vo != null) {
                     return vo;
                 }
@@ -71,7 +71,7 @@ public class ScriptDetailResolver implements GalleryDetailResolver {
      * 脚本 detail 返回结构 → 详情 VO（容错：items 支持对象数组或字符串数组）
      */
     @SuppressWarnings("unchecked")
-    private GalleryDetailVO toDetailVO(Map<String, Object> result, URI uri) {
+    private GalleryDetailVO toDetailVO(Map<String, Object> result, URI uri, String sourceName) {
         Object rawItems = result == null ? null : result.get("items");
         if (!(rawItems instanceof List<?> list)) {
             return null;
@@ -93,7 +93,7 @@ public class ScriptDetailResolver implements GalleryDetailResolver {
             String safeUrl = url.replace("http://", "https://");
             String normalizedType = "video".equalsIgnoreCase(type) ? "video" : "image";
             String displayUrl = "image".equals(normalizedType) && imageProxy.supports(safeUrl)
-                    ? imageProxy.toDisplayUrl(safeUrl) : null;
+                    ? imageProxy.toDisplayUrl(safeUrl, null, sourceName) : null;
             items.add(GalleryDetailVO.MediaItem.builder()
                     .type(normalizedType)
                     .url(safeUrl)

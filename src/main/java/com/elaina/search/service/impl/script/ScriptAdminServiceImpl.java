@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.common.tx.AfterCommit;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptRevisionEvent;
@@ -25,9 +26,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 脚本工坊管理端实现（A4.1 P5）：管理员为唯一放行闸门，AI 审核仅参考
+ * 脚本工坊管理端实现：由本机使用者决定是否启用，AI 审核仅作参考
  *
  * @author elaina
  */
@@ -43,6 +45,8 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
     private final ScriptRegistry scriptRegistry;
 
     private final ScriptReviewer scriptReviewer;
+
+    private final TransactionTemplate transactionTemplate;
 
     @Override
     @Transactional(readOnly = true)
@@ -68,20 +72,23 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ReviewVerdict aiReview(long revisionId) {
         ScriptRevision revision = revisionService.getById(revisionId);
         ThrowUtils.throwIf(revision == null, ErrorCode.NOT_FOUND_ERROR, "修订不存在");
         ThrowUtils.throwIf(StrUtil.isBlank(revision.getContent()), ErrorCode.PARAMS_ERROR, "修订内容为空");
         ThrowUtils.throwIf(!scriptReviewer.available(), ErrorCode.OPERATION_ERROR, "审核模型不可用");
+        // 模型调用可能长达 120 秒，绝不能包在写事务里：桌面端连接池只有 4 个连接，
+        // 事务期间会一直占着连接，并且 SQLite 在 WAL 下容易升级成 BUSY_SNAPSHOT。
         ReviewVerdict verdict = scriptReviewer.review(revision.getContent());
-        ScriptRevision update = new ScriptRevision();
-        update.setId(revisionId);
-        update.setAiReviewStatus(verdict.safe() ? "SAFE" : "UNSAFE");
-        update.setAiReviewJson(JsonUtils.toJson(verdict));
-        revisionService.update(update);
-        appendEvent(revisionId, revision.getRoundNo(), ScriptRevisionEventTypeEnum.AI_REVIEW,
-                verdict.safe() ? "SAFE" : "UNSAFE", "本地触发 AI 复审", JsonUtils.toJson(verdict));
+        transactionTemplate.executeWithoutResult(status -> {
+            ScriptRevision update = new ScriptRevision();
+            update.setId(revisionId);
+            update.setAiReviewStatus(verdict.safe() ? "SAFE" : "UNSAFE");
+            update.setAiReviewJson(JsonUtils.toJson(verdict));
+            revisionService.update(update);
+            appendEvent(revisionId, revision.getRoundNo(), ScriptRevisionEventTypeEnum.AI_REVIEW,
+                    verdict.safe() ? "SAFE" : "UNSAFE", "本地触发 AI 复审", JsonUtils.toJson(verdict));
+        });
         return verdict;
     }
 
@@ -99,7 +106,8 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
         boolean ok = sourceService.disable(sourceId);
         if (ok) {
             appendSourceEvent(source, ScriptRevisionEventTypeEnum.DISABLE, "禁用脚本源: " + source.getScriptName());
-            scriptRegistry.reload();
+            // 等事务提交后再重载，避免回滚后注册表里仍留着已禁用的源
+            AfterCommit.run(scriptRegistry::reload);
         }
         return ok;
     }
@@ -112,7 +120,7 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
         boolean ok = sourceService.enable(sourceId);
         if (ok) {
             appendSourceEvent(source, ScriptRevisionEventTypeEnum.ENABLE, "启用脚本源: " + source.getScriptName());
-            scriptRegistry.reload();
+            AfterCommit.run(scriptRegistry::reload);
         }
         return ok;
     }

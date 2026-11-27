@@ -34,7 +34,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Agent 会话服务：装配 SearchAgent（AiServices），把“工具-对话-展示”串成一条链路。
- * 模型统一从 {@link LlmProviderRegistry} 的 AGENT 角色解析，管理员在模型配置里改完立即生效。
+ * 模型统一从 {@link LlmProviderRegistry} 的 AGENT 角色解析，模型配置改完立即生效。
  *
  * @author elaina
  */
@@ -177,7 +177,7 @@ public class AgentChatService {
     }
 
     /**
-     * Agent 实例化：模型实例变化时重建，保证管理员改完配置后立即生效。
+     * Agent 实例化：模型实例变化时重建，保证配置改完立即生效。
      */
     private SearchAgent obtainAgent(ChatModel chatModel, StreamingChatModel streamingModel) {
         SearchAgent agent = searchAgent;

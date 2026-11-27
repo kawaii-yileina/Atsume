@@ -49,7 +49,7 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     private static final String CACHE_PREFIX_HOT = "hot:";
 
     /**
-     * SQLite 与 MySQL 都能稳定解析的时间格式，避免依赖数据库各自的日期函数。
+     * SQLite 能稳定解析的时间格式，避免依赖数据库的日期函数。
      */
     private static final DateTimeFormatter DB_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 

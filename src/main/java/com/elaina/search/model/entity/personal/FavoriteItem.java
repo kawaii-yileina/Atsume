@@ -32,12 +32,12 @@ public class FavoriteItem implements Serializable {
     private String contentType;
 
     /**
-     * 来源标识（nexus/cosplaytele/danbooru...）
+     * 来源标识（atsume/cosplaytele/danbooru...）
      */
     private String source;
 
     /**
-     * 来源内容唯一键（帖子 id / 外站详情 URL）
+     * 来源内容唯一键（图集/作品/图片 id 或外站详情 URL）
      */
     private String contentKey;
 

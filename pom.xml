@@ -12,10 +12,10 @@
     </parent>
 
     <groupId>com.elaina.search</groupId>
-    <artifactId>NexusSearch</artifactId>
+    <artifactId>atsume</artifactId>
     <version>1.0-SNAPSHOT</version>
-    <name>NexusSearch</name>
-    <description>NexusSearch - one-stop aggregated search platform</description>
+    <name>atsume</name>
+    <description>Atsume - 本地优先的影视与图集聚合客户端</description>
 
     <properties>
         <java.version>17</java.version>
@@ -152,7 +152,7 @@
     </dependencies>
 
     <build>
-        <finalName>nexus-search</finalName>
+        <finalName>atsume</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

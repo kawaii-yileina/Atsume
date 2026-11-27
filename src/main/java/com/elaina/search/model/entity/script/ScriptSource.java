@@ -12,7 +12,7 @@ import lombok.Data;
 
 /**
  * 生效脚本源（A4.1）：注册表的事实来源。
- * 桌面版所有本机脚本直接可用，不再区分归属和公开/私有。
+ * 桌面版所有本机脚本直接可用。
  * 脚本全文存 content（AI 只写 DB，不碰文件/classpath，保证影响面可控）。
  *
  * @author elaina

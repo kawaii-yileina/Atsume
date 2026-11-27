@@ -25,9 +25,9 @@ public enum ScriptRevisionStatusEnum {
 
     QUALITY_FAILED("QUALITY_FAILED", "质量校验未通过"),
 
-    READY_TO_APPLY("READY_TO_APPLY", "待启用（私有）"),
+    READY_TO_APPLY("READY_TO_APPLY", "待启用"),
 
-    PENDING_ADMIN("PENDING_ADMIN", "待管理员审核（公开）"),
+    PENDING_ADMIN("PENDING_ADMIN", "待人工审核"),
 
     APPLIED("APPLIED", "已生效"),
 

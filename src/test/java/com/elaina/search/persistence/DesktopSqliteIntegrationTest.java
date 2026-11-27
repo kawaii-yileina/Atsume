@@ -37,11 +37,11 @@ class DesktopSqliteIntegrationTest {
 
     @DynamicPropertySource
     static void sqliteProperties(DynamicPropertyRegistry registry) {
-        String database = TEST_DATA_DIR.resolve("nexus-test.db").toString().replace('\\', '/');
+        String database = TEST_DATA_DIR.resolve("atsume-test.db").toString().replace('\\', '/');
         registry.add("spring.datasource.url",
                 () -> "jdbc:sqlite:" + database + "?busy_timeout=5000&journal_mode=WAL&foreign_keys=on");
-        registry.add("logging.file.name", () -> TEST_DATA_DIR.resolve("logs/nexus-test.log").toString());
-        registry.add("nexus.crawler.browser.profile-dir",
+        registry.add("logging.file.name", () -> TEST_DATA_DIR.resolve("logs/atsume-test.log").toString());
+        registry.add("atsume.crawler.browser.profile-dir",
                 () -> TEST_DATA_DIR.resolve("browser-profiles").toString());
     }
 
@@ -161,7 +161,7 @@ class DesktopSqliteIntegrationTest {
     @DisplayName("脚本源码编辑会留快照，并能回退到上一版")
     void should_snapshot_and_rollback_script_source() {
         String first = """
-                /* nexus-script
+                /* atsume-script
                 {"name":"history_demo","searchType":"picture","displayName":"历史测试源",
                  "description":"第一版","requiresAuth":false,"allowedHosts":["example.com"]}
                 */

@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.common.tx.AfterCommit;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.model.dto.script.ScriptDevTaskCreateRequest;
 import com.elaina.search.model.entity.script.ScriptDevTask;
@@ -33,13 +34,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 脚本工坊用户侧编排实现（A4.1 P4）。
  *
- * 桌面版单用户，任务、修订和脚本源都不再按用户隔离。
+ * 桌面版单用户，任务、修订和脚本源都按本机范围处理。
  *
  * @author elaina
  */
@@ -105,16 +104,7 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
      * 在当前事务提交后提交异步执行；无事务上下文时直接提交。
      */
     private void submitAfterCommit(Long taskId) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    devTaskRunner.submit(taskId);
-                }
-            });
-        } else {
-            devTaskRunner.submit(taskId);
-        }
+        AfterCommit.run(() -> devTaskRunner.submit(taskId));
     }
 
     @Override
@@ -237,7 +227,7 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
         String conclusionText = statusText;
         if (ScriptRevisionStatusEnum.READY_TO_APPLY.getValue().equals(revision.getStatus())
                 || ScriptRevisionStatusEnum.APPLIED.getValue().equals(revision.getStatus())) {
-            // 老修订没有分页字段，不能默认说“分页也验证过”，否则会重复 12.43 的假通过。
+            // 没有分页状态时不能声称分页已验证，避免误报通过。
             conclusionText = "PASS".equals(revision.getPaginationStatus())
                     ? "全部检查通过，分页也验证过"
                     : "全部检查通过，分页未验证";
@@ -310,8 +300,9 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
                 ErrorCode.PARAMS_ERROR, "当前修订不可启用（需为待启用状态）");
         sourceService.applyRevision(revision);
         revisionService.updateStatus(revisionId, ScriptRevisionStatusEnum.APPLIED);
-        // 热重载：脚本源立即生效，可直接搜索
-        scriptRegistry.reload();
+        // 热重载：脚本源立即生效，可直接搜索。必须等事务提交后再重载，
+        // 否则后续语句回滚时注册表会留下数据库里不存在的脚本。
+        AfterCommit.run(scriptRegistry::reload);
         log.info("script revision applied, revisionId={}, scriptName={}",
                 revisionId, revision.getScriptName());
         return true;

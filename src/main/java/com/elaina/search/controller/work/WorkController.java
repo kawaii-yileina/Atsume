@@ -4,10 +4,14 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.elaina.search.common.BaseResponse;
+import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
+import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.animeVO.AnimeCharacterVO;
 import com.elaina.search.model.vo.animeVO.AnimeCommentPageVO;
@@ -19,8 +23,8 @@ import com.elaina.search.service.work.AnimeMetadataService;
 import com.elaina.search.service.work.DanmakuService;
 import com.elaina.search.service.work.WorkDetailService;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -35,7 +39,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  */
 @RestController
 @RequestMapping("/work")
-@RequiredArgsConstructor
 @Slf4j
 public class WorkController {
 
@@ -44,6 +47,19 @@ public class WorkController {
     private final DanmakuService danmakuService;
 
     private final AnimeMetadataService animeMetadataService;
+
+    /** 源探测 SSE 专用线程池；容量有限，超限时直接返回 429。 */
+    private final Executor sourceStreamExecutor;
+
+    public WorkController(WorkDetailService workDetailService,
+                          DanmakuService danmakuService,
+                          AnimeMetadataService animeMetadataService,
+                          @Qualifier("sourceStreamExecutor") Executor sourceStreamExecutor) {
+        this.workDetailService = workDetailService;
+        this.danmakuService = danmakuService;
+        this.animeMetadataService = animeMetadataService;
+        this.sourceStreamExecutor = sourceStreamExecutor;
+    }
 
     @GetMapping("/detail")
     public BaseResponse<WorkDetailVO> getWorkDetail(@RequestParam("url") String url,
@@ -80,7 +96,8 @@ public class WorkController {
 
     @GetMapping(value = "/sources/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamSources(@RequestParam("title") String title,
-                                    @RequestParam("type") String type) {
+                                    @RequestParam("type") String type,
+                                    @RequestParam(value = "url", required = false) String detailUrl) {
         SseEmitter emitter = new SseEmitter(120_000L);
         AtomicBoolean closed = new AtomicBoolean(false);
         emitter.onCompletion(() -> closed.set(true));
@@ -90,20 +107,27 @@ public class WorkController {
         });
         emitter.onError(error -> closed.set(true));
         SearchContext context = SearchContext.empty();
-        CompletableFuture.runAsync(() -> {
-            try {
-                workDetailService.streamSources(title, type, context,
-                        event -> sendSource(emitter, closed, event));
-                if (closed.compareAndSet(false, true)) {
-                    emitter.complete();
+        try {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    workDetailService.streamSources(title, type, detailUrl, context,
+                            event -> sendSource(emitter, closed, event));
+                    if (closed.compareAndSet(false, true)) {
+                        emitter.complete();
+                    }
+                } catch (RuntimeException e) {
+                    log.error("work source stream failed, title={}, type={}", title, type, e);
+                    if (closed.compareAndSet(false, true)) {
+                        emitter.completeWithError(e);
+                    }
                 }
-            } catch (RuntimeException e) {
-                log.error("work source stream failed, title={}, type={}", title, type, e);
-                if (closed.compareAndSet(false, true)) {
-                    emitter.completeWithError(e);
-                }
-            }
-        });
+            }, sourceStreamExecutor);
+        } catch (RejectedExecutionException e) {
+            // 并发探测已满：明确告诉前端稍后再试，而不是无限排队拖垮线程池。
+            closed.set(true);
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUEST_ERROR,
+                    "同时进行的播放源探测过多，请稍后再试");
+        }
         return emitter;
     }
 

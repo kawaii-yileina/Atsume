@@ -29,7 +29,7 @@ class ClasspathSkillProviderTest {
         provider.load();
         assertFalse(provider.list().isEmpty());
         assertTrue(provider.get("script-contract").isPresent());
-        assertTrue(provider.get("script-contract").get().content().contains("nexus-script"));
+        assertTrue(provider.get("script-contract").get().content().contains("atsume-script"));
         assertTrue(provider.get("not-exist").isEmpty());
     }
 

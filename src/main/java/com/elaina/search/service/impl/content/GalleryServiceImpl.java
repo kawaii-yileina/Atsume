@@ -76,8 +76,8 @@ public class GalleryServiceImpl implements GalleryService {
     /**
      * 图集出网策略：http 自动升 https；主机范围是全局白名单 ∪ 已装脚本声明的站点。
      *
-     * 这里改用了通配匹配（NetUtils.hostAllowed），和作品详情、脚本沙箱保持一致；
-     * 旧实现是逐字比较，脚本里写 {@code *.example.com} 时子域会被误拒。
+     * 主机匹配使用通配规则（NetUtils.hostAllowed），与作品详情、脚本沙箱保持一致；
+     * 脚本里写 {@code *.example.com} 时可以匹配其子域。
      */
     private UrlPolicy galleryPolicy() {
         return UrlPolicy.builder(UrlMessages.of("图集地址")

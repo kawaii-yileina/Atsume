@@ -2,8 +2,6 @@ package com.elaina.search.script.engine;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
 
 import com.elaina.search.config.script.ScriptProperties;
@@ -25,18 +23,39 @@ public class ScriptEgressGuard {
      */
     private static final long RATE_WAIT_MILLIS = 500L;
 
+    /**
+     * 响应缓存总内存上限（按字符数近似，1 字符约 2 字节）。
+     *
+     * 单条响应最大可达 5MB，只限制条数会在极端情况下放入远超堆大小的内容，
+     * 所以按总权重限制缓存占用。
+     */
+    private static final long RESPONSE_CACHE_MAX_WEIGHT = 24L * 1024 * 1024;
+
+    /**
+     * 单条响应超过 512K 字符（约 1MB）就不缓存：重复拉取比 OOM 更可接受。
+     */
+    private static final int RESPONSE_CACHE_MAX_ENTRY_CHARS = 512 * 1024;
+
     private final ScriptProperties properties;
 
-    private final ConcurrentMap<String, RateLimiter> hostLimiters = new ConcurrentHashMap<>();
+    private final Cache<String, RateLimiter> hostLimiters;
 
     private final Cache<String, CachedBody> responseCache;
 
     public ScriptEgressGuard(ScriptProperties properties) {
         this.properties = properties;
         int ttlSeconds = Math.max(properties.getEgressCacheTtlSeconds(), 0);
-        this.responseCache = Caffeine.newBuilder()
-                .maximumSize(2000)
+        this.responseCache = Caffeine.<String, CachedBody>newBuilder()
+                .maximumWeight(RESPONSE_CACHE_MAX_WEIGHT)
+                .weigher((String key, CachedBody body) -> (int) Math.min(Integer.MAX_VALUE,
+                        (long) (key.length() + body.body().length()) * 2))
                 .expireAfterWrite(Duration.ofSeconds(Math.max(ttlSeconds, 1)))
+                .build();
+        // 按主机限速的令牌桶必须随空闲过期：否则脚本访问过的每个域名都会
+        // 在进程生命周期内留下一个对象，长时间运行后只增不减。
+        this.hostLimiters = Caffeine.newBuilder()
+                .maximumSize(512)
+                .expireAfterAccess(Duration.ofMinutes(10))
                 .build();
     }
 
@@ -48,7 +67,8 @@ public class ScriptEgressGuard {
         if (permitsPerSecond <= 0) {
             return true;
         }
-        RateLimiter limiter = hostLimiters.computeIfAbsent(host, h -> RateLimiter.create(permitsPerSecond));
+        RateLimiter limiter = hostLimiters.get(host,
+                key -> RateLimiter.create(permitsPerSecond));
         return limiter.tryAcquire(1, RATE_WAIT_MILLIS, TimeUnit.MILLISECONDS);
     }
 
@@ -61,7 +81,8 @@ public class ScriptEgressGuard {
     }
 
     public void cache(String key, int status, String body, Map<String, String> headers) {
-        if (properties.getEgressCacheTtlSeconds() > 0) {
+        if (properties.getEgressCacheTtlSeconds() > 0
+                && body != null && body.length() <= RESPONSE_CACHE_MAX_ENTRY_CHARS) {
             responseCache.put(key, new CachedBody(status, body, headers == null ? Map.of() : headers));
         }
     }

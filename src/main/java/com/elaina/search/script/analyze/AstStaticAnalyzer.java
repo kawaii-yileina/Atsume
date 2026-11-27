@@ -71,7 +71,7 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
         // 1. 元数据完整性（meta + searchType + allowedHosts）
         ScriptMeta meta = ScriptMetaParser.parse(content);
         if (meta == null || meta.getName() == null || meta.getName().isBlank()) {
-            violations.add("缺少 nexus-script 元数据或 name 为空");
+            violations.add("缺少 atsume-script 元数据或 name 为空");
         }
         if (meta != null && SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null) {
             violations.add("searchType 非法或缺失: " + meta.getSearchType());
@@ -83,7 +83,7 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
         // 2. AST 遍历：标识符 / 点号调用链 / 硬编码凭据 / search 函数
         AstRoot root;
         try {
-            root = new Parser().parse(content, "nexus-script", 1);
+            root = new Parser().parse(content, "atsume-script", 1);
         } catch (RhinoException e) {
             violations.add("脚本语法错误: " + e.getMessage());
             return StaticAnalysisResult.fail(violations);

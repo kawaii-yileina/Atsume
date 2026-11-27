@@ -54,6 +54,37 @@ class EgressHostPolicyTest {
     }
 
     @Test
+    @DisplayName("带来源脚本时只放行该脚本声明的主机")
+    void should_scope_proxy_hosts_by_source_script() {
+        ScriptMeta alpha = new ScriptMeta();
+        alpha.setName("alpha");
+        alpha.setDisplayName("甲");
+        alpha.setAllowedHosts(List.of("a.example.com"));
+        ScriptMeta beta = new ScriptMeta();
+        beta.setName("beta");
+        beta.setDisplayName("乙");
+        beta.setAllowedHosts(List.of("b.example.com"));
+        ScriptDefinition alphaDefinition = new ScriptDefinition(alpha, null, "classpath:scripts/alpha.js");
+        ScriptDefinition betaDefinition = new ScriptDefinition(beta, null, "classpath:scripts/beta.js");
+        when(registry.getDefinitions()).thenReturn(List.of(alphaDefinition, betaDefinition));
+        when(registry.getDefinition("alpha")).thenReturn(alphaDefinition);
+        when(registry.getDefinition("beta")).thenReturn(betaDefinition);
+
+        // 按脚本名精确匹配：甲的主机不能借乙的请求通过
+        assertTrue(policy.isAllowed("a.example.com", "alpha"));
+        assertFalse(policy.isAllowed("b.example.com", "alpha"));
+        assertTrue(policy.isAllowed("b.example.com", "beta"));
+        assertFalse(policy.isAllowed("a.example.com", "beta"));
+        // 前端拿到的是展示名，也要能解析
+        assertTrue(policy.isAllowed("a.example.com", "甲"));
+        // 全局白名单与来源无关
+        assertTrue(policy.isAllowed("safebooru.org", "alpha"));
+        // 来源缺失或未知时回退到并集，避免升级后老播放地址失效
+        assertTrue(policy.isAllowed("a.example.com", null));
+        assertTrue(policy.isAllowed("b.example.com", "unknown-script"));
+    }
+
+    @Test
     @DisplayName("配置白名单里的主机直接放行")
     void should_allow_host_from_properties() {
         assertTrue(policy.isAllowed("safebooru.org"));
@@ -79,7 +110,7 @@ class EgressHostPolicyTest {
     }
 
     @Test
-    @DisplayName("管理员维护的实时白名单同样生效")
+    @DisplayName("界面维护的实时白名单同样生效")
     void should_allow_host_from_admin_allowlist() {
         registerScript(List.of(), List.of());
         when(allowlist.isAllowed("cdn.example.com")).thenReturn(true);

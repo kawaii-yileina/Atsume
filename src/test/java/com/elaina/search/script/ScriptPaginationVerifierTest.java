@@ -198,7 +198,7 @@ class ScriptPaginationVerifierTest {
 
     private static String meta(String name) {
         return """
-                /* nexus-script
+                /* atsume-script
                 {"name":"%s","searchType":"illustration","allowedHosts":["example.com"],
                  "testKeywords":["demo"]}
                 */

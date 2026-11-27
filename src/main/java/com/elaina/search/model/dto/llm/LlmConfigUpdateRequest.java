@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
- * 管理员更新 LLM 角色配置请求（A4.1）
+ * 更新 LLM 角色配置请求（A4.1）
  *
  * @author elaina
  */

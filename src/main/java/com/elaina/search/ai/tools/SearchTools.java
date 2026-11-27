@@ -103,7 +103,7 @@ public class SearchTools {
     }
 
     /**
-     * 统一路由：帖子/用户走服务域（可拿到 VO），其余走注册器适配器（依赖倒置，不感知具体实现）
+     * 统一路由：从注册器按类型取数据源，调用方不感知具体实现
      */
     private IPage<?> doRoute(String type, String searchText, int page, int pageSize, SearchContext context) {
         TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);

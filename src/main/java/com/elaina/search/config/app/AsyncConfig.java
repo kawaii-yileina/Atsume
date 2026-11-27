@@ -65,4 +65,21 @@ public class AsyncConfig {
         executor.setAwaitTerminationSeconds(10);
         return executor;
     }
+
+    /**
+     * 源探测 SSE 专用线程池：每个请求会占用一个线程直到探测结束，
+     * 不能用公共池，也不能无限排队。超出容量直接拒绝，由控制器返回 429。
+     */
+    @Bean(name = "sourceStreamExecutor")
+    public ThreadPoolTaskExecutor sourceStreamExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("source-stream-");
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(8);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(5);
+        return executor;
+    }
 }

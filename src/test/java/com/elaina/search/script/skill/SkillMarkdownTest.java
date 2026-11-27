@@ -34,7 +34,7 @@ class SkillMarkdownTest {
     }
 
     @Test
-    @DisplayName("旧版纯 Markdown：name 取回退名，title/description 从正文推导")
+    @DisplayName("兼容纯 Markdown：name 取回退名，title/description 从正文推导")
     void should_parse_plain_markdown() {
         String raw = """
                 # Booru JSON API

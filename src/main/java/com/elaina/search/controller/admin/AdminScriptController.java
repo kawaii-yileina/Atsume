@@ -7,6 +7,7 @@ import com.elaina.search.ai.llm.LlmProviderRegistry;
 import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.common.PageRequest;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.dto.llm.LlmConfigUpdateRequest;
@@ -55,7 +56,8 @@ public class AdminScriptController {
             @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) String status) {
         return ResultUtils.success(scriptAdminService.pageRevisions(
-                Math.max(current, 1), Math.max(pageSize, 1), status));
+                Math.max(current, 1), Math.min(Math.max(pageSize, 1), PageRequest.MAX_PAGE_SIZE),
+                status));
     }
 
     @GetMapping("/script/revisions/{id}")

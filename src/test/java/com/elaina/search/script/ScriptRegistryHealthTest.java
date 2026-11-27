@@ -34,7 +34,7 @@ class ScriptRegistryHealthTest {
     Path tempDir;
 
     private static final String SCRIPT = """
-            /* nexus-script
+            /* atsume-script
             {"name":"healthsource","searchType":"picture","displayName":"健康测试源","requiresAuth":false}
             */
             function search(keyword, page, opts) {
@@ -44,7 +44,7 @@ class ScriptRegistryHealthTest {
             """;
 
     private static final String DETAIL_SCRIPT = """
-            /* nexus-script
+            /* atsume-script
             {"name":"healthdetail","searchType":"picture","displayName":"详情验证源","requiresAuth":false}
             */
             function search(keyword, page, opts) { return { items: [] }; }

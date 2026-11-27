@@ -33,7 +33,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * AI 助手对话接口：流式对话、同步对话、会话列表与历史消息。
- * 所有能力都在本地 Java 内完成，不再转发到 Python 服务。
+ * 所有能力都在本地 Java 内完成。
  *
  * @author elaina
  */

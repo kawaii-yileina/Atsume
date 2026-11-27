@@ -48,7 +48,7 @@ public class AnimeArchiveService {
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
-    private static final String USER_AGENT = "NexusSearch/1.0 (self-hosted)";
+    private static final String USER_AGENT = "Atsume/1.0 (self-hosted)";
 
     private final OkHttpClient httpClient;
 

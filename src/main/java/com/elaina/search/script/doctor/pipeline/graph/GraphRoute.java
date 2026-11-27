@@ -5,7 +5,7 @@ import com.elaina.search.script.doctor.pipeline.RoundResult;
 /**
  * 查完一条边之后的结果：要么去下一个节点，要么本轮到此结束。
  *
- * 引擎只按这两种情况分支，不再判断“是成功还是失败”——
+ * 引擎只按这两种情况分支，不判断“是成功还是失败”——
  * 具体收场方式已经在 {@link EdgeTarget} 里决定好了。
  *
  * @author elaina

@@ -5,12 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * 订阅更新流配置（nexus.subscription.*）
+ * 订阅更新流配置（atsume.subscription.*）
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.subscription")
+@ConfigurationProperties(prefix = "atsume.subscription")
 public class SubscriptionProperties {
 
     /**

@@ -12,7 +12,7 @@ import lombok.Data;
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.search.anime")
+@ConfigurationProperties(prefix = "atsume.search.anime")
 public class AnimeProperties {
 
     /**

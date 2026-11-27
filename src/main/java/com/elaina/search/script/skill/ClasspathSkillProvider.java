@@ -22,11 +22,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.FileCopyUtils;
 
 /**
- * 技能库实现：装载标准 {@code SKILL.md} 与旧版 Markdown
+ * 技能库实现：装载标准 {@code SKILL.md} 与兼容的纯 Markdown 技能文件
  * 来源：
- *   classpath {@code script-skills/*.md}（旧版纯 Markdown）
+ *   classpath {@code script-skills/*.md}（纯 Markdown）
  * classpath {@code skills/<id>/SKILL.md}（标准 SKILL.md 目录布局）
- * 外部目录 {@code nexus.script.skill-dirs}（支持 {@code *.md} 与 {@code <id>/SKILL.md}）同名时以先加载者为准（classpath 优先）
+ * 外部目录 {@code atsume.script.skill-dirs}（支持 {@code *.md} 与 {@code <id>/SKILL.md}）同名时以先加载者为准（classpath 优先）
  *
  * @author elaina
  */

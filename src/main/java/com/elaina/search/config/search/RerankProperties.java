@@ -10,7 +10,7 @@ import lombok.Data;
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.search.rerank")
+@ConfigurationProperties(prefix = "atsume.search.rerank")
 public class RerankProperties {
 
     private boolean enabled = true;

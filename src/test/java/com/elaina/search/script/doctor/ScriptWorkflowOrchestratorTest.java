@@ -61,14 +61,14 @@ import static org.mockito.Mockito.when;
 /**
  * 脚本开发工作流行为测试：覆盖成功、失败重试、轮次耗尽、取消和分页警告。
  *
- * 重构要求行为等价，因此这些用例锁住重构前的阶段推进、修订状态和任务终态。
+ * 这些用例锁住阶段推进、修订状态和任务终态，防止后续改动破坏既有行为。
  *
  * @author elaina
  */
 class ScriptWorkflowOrchestratorTest {
 
     private static final String VALID_SCRIPT = """
-            /* nexus-script
+            /* atsume-script
             {"name":"demo","searchType":"illustration","displayName":"示例","requiresAuth":false,
              "allowedHosts":["example.com"]}
             */
@@ -174,7 +174,7 @@ class ScriptWorkflowOrchestratorTest {
     }
 
     @Test
-    @DisplayName("历史遗留可见性字段不影响流程，通过后直接 READY_TO_APPLY")
+    @DisplayName("生成结果通过后直接进入 READY_TO_APPLY")
     void should_ignore_legacy_visibility() {
         when(devTaskService.getById(1L)).thenReturn(task());
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
@@ -240,7 +240,7 @@ class ScriptWorkflowOrchestratorTest {
     @DisplayName("脚本声明 testKeywords 时，优先使用站点适配关键词做沙箱实测")
     void should_use_meta_test_keywords() {
         String script = """
-                /* nexus-script
+                /* atsume-script
                 {"name":"demo","searchType":"illustration","displayName":"示例","requiresAuth":false,
                  "allowedHosts":["example.com"],"testKeywords":["alpha","beta"]}
                 */

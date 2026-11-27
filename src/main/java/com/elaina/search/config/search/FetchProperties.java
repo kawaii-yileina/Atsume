@@ -5,14 +5,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * AI 侦察抓取配置（nexus.fetch.*）
+ * AI 侦察抓取配置（atsume.fetch.*）
  * 用于脚本工坊的 fetchPage/fetchJson 工具：默认仅允许已激活脚本域名 + 内置白名单，
  * 开启 allow-any-domain 后 AI 可探索任意公网站点（内网段始终禁行）。
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.fetch")
+@ConfigurationProperties(prefix = "atsume.fetch")
 public class FetchProperties {
 
     /**

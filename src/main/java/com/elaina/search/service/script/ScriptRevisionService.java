@@ -44,7 +44,7 @@ public interface ScriptRevisionService {
     void update(ScriptRevision revision);
 
     /**
-     * 删除修订（owner 自助；已生效的不可删）
+     * 删除修订（已生效的不可删）
      */
     boolean delete(long id);
 

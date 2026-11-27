@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 出网白名单：数据库持久化，管理员修改后立即生效。
+ * 出网白名单：数据库持久化，修改后立即生效。
  *
  * @author elaina
  */
@@ -55,7 +55,7 @@ public class EgressAllowlistService {
     /**
      * 从数据库加载白名单；第一次判断出网或第一次修改前执行。
      *
-     * 启动时不再自动加载：这一步会查一次数据库，只有脚本出网才用得到。
+     * 不随启动自动加载：这一步会查一次数据库，只有脚本出网才用得到。
      * 正常启动由后台预热完成。
      */
     public void load() {

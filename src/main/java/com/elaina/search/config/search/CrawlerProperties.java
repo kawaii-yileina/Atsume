@@ -8,12 +8,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * 爬虫配置（nexus.crawler.*）
+ * 爬虫配置（atsume.crawler.*）
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.crawler")
+@ConfigurationProperties(prefix = "atsume.crawler")
 public class CrawlerProperties {
 
     /**
@@ -62,7 +62,7 @@ public class CrawlerProperties {
 
         /**
          * 现有浏览器的 CDP 地址，例如 http://host.docker.internal:9222。
-         * 配置后不再启动容器内 Chrome，直接复用宿主机 Edge/Chrome。
+         * 配置后直接复用宿主机 Edge/Chrome，不启动容器内 Chrome。
          */
         private String remoteDebuggingUrl = "";
 
@@ -84,7 +84,7 @@ public class CrawlerProperties {
                 + "mkzhan.com;*.mkzhan.com;mkzcdn.com;*.mkzcdn.com";
 
         /**
-         * 持久化 profile 目录，为空时使用用户目录下的 .nexus/browser-profiles。
+         * 持久化 profile 目录，为空时使用用户目录下的 .atsume/browser-profiles。
          */
         private String profileDir = "";
 

@@ -1,8 +1,8 @@
-# 脚本契约（NexusSearch 沙箱）
+# 脚本契约（Atsume 沙箱）
 
 ## 元数据头（必须放在文件最前）
 ```js
-/* nexus-script
+/* atsume-script
 {
   "name": "example",
   "searchType": "illustration",

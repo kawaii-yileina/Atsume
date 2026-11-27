@@ -34,7 +34,7 @@ public final class ToolGuards {
      */
     public static final int DEFAULT_MAX_REPEATS = 3;
 
-    private static final String COUNTER_KEY = "nexus.noProgress.toolCalls";
+    private static final String COUNTER_KEY = "atsume.noProgress.toolCalls";
 
     private ToolGuards() {
     }

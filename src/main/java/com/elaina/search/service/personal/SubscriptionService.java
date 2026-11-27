@@ -6,11 +6,11 @@ import com.elaina.search.model.dto.subscription.SubscriptionAddRequest;
 import com.elaina.search.model.vo.personal.SubscriptionVO;
 
 /**
- * 订阅更新流服务（创新特性②）：关键词 + 数据源的自动盯梢。
+ * 订阅更新流服务：关键词 + 数据源的自动盯梢。
  *
  * 方案：定时巡检每个到期订阅的最新一页结果，与快照键集合做 diff，
  * 新增条目计入 newCount（红点），用户查看后清零。
- * 桌面版单用户，订阅不再按用户隔离。
+ * 桌面版单用户，订阅数据统一存在本机。
  *
  * @author elaina
  */

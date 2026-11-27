@@ -42,6 +42,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
@@ -145,7 +146,7 @@ public class CaptchaSessionService {
             return session.view("PENDING", "还没有读取到该站点的 Cookie，请确认验证已通过后再点击一次");
         }
         String userAgent = session.userAgent();
-        cookieStore.save(session.source, cookies, userAgent);
+        cookieStore.save(session.source, session.host, cookies, userAgent);
         removeAndClose(session);
         log.info("captcha verified, source={}, cookieCount={}",
                 session.source, cookies.split(";").length);
@@ -193,14 +194,29 @@ public class CaptchaSessionService {
         return session;
     }
 
-    private void cleanupExpired() {
+    /**
+     * 定期回收过期会话。
+     *
+     * 只依赖请求触发的清理不够：用户完成验证或直接关页面后不再有请求进来，
+     * 带登录态的浏览器会一直开着并占住浏览器槽位，占满后验证码功能整体不可用。
+     */
+    @Scheduled(fixedDelay = 60_000L)
+    public void cleanupExpired() {
         Instant now = Instant.now();
         sessions.entrySet().removeIf(entry -> {
-            if (entry.getValue().expiresAt.isBefore(now)) {
-                entry.getValue().close();
-                return true;
+            if (!entry.getValue().expiresAt.isBefore(now)) {
+                return false;
             }
-            return false;
+            log.info("captcha session expired, id={}, source={}",
+                    entry.getValue().id, entry.getValue().source);
+            try {
+                entry.getValue().close();
+            } catch (RuntimeException e) {
+                // 单个会话关闭失败不能中断整轮回收，否则过期会话和浏览器槽位会一直泄漏。
+                log.warn("captcha session close failed, id={}, reason={}",
+                        entry.getValue().id, e.getClass().getSimpleName());
+            }
+            return true;
         });
     }
 
@@ -340,8 +356,6 @@ public class CaptchaSessionService {
                 List<String> command = new ArrayList<>();
                 command.add(browser.chromePath());
                 command.add("--remote-debugging-port=" + port);
-                command.add("--remote-allow-origins=*");
-                command.add("--no-sandbox");
                 command.add("--disable-dev-shm-usage");
                 command.add("--disable-blink-features=AutomationControlled");
                 command.add("--no-first-run");
@@ -551,6 +565,10 @@ public class CaptchaSessionService {
         }
 
         private void close() {
+            // 先结束所有等待中的 CDP 命令，否则调用方会一直卡到各自的超时。
+            pending.forEach((id, future) -> future.completeExceptionally(
+                    new IllegalStateException("验证会话已关闭")));
+            pending.clear();
             try {
                 if (webSocket != null) {
                     webSocket.sendClose(java.net.http.WebSocket.NORMAL_CLOSURE, "close");

@@ -73,14 +73,18 @@ class WebSearchDataSourceTest {
     void should_pass_session_to_engine() {
         StubEngine engine = new StubEngine("e1", "r");
         ScriptCookieStore cookies = mock(ScriptCookieStore.class);
-        when(cookies.cookieHeader("e1")).thenReturn("sid=1");
+        when(cookies.cookieHeader("e1", "www.bing.com")).thenReturn("sid=1");
+        when(cookies.cookieHeader("e1", "cdn.example")).thenReturn("");
         when(cookies.userAgent("e1")).thenReturn("UA/1");
+        when(cookies.sessionSuffix("e1")).thenReturn(":c1");
         WebSearchDataSource dataSource = dataSource(List.of(engine), cookies);
 
         dataSource.doSearch("x", 1, 3, SearchContext.empty());
 
         assertTrue(engine.lastRequest.hasSession());
-        assertEquals("sid=1", engine.lastRequest.cookieHeader());
+        assertEquals("sid=1", engine.lastRequest.cookieHeader("www.bing.com"));
+        // 跳转到第三方主机时不能带上搜索站点的 Cookie。
+        assertEquals("", engine.lastRequest.cookieHeader("cdn.example"));
         assertEquals("UA/1", engine.lastRequest.userAgent());
     }
 

@@ -5,12 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * 脚本工坊 LLM 配置（nexus.llm.*）：按角色指定模型，留空则用 nexus.ai.model
+ * 脚本工坊 LLM 配置（atsume.llm.*）：按角色指定模型，留空则用 atsume.ai.model
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.llm")
+@ConfigurationProperties(prefix = "atsume.llm")
 public class LlmProperties {
 
     /**

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 作品详情与来源聚合的本地缓存。
- * 桌面版只有一个进程，使用 Caffeine 替代原来的 Redis 共享缓存。
+ * 桌面版只有一个进程，使用进程内 Caffeine 缓存。
  *
  * @author elaina
  */
@@ -28,11 +28,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class WorkDetailCache {
 
-    private static final String DETAIL_PREFIX = "nexus:search:work:detail:";
+    private static final String DETAIL_PREFIX = "atsume:search:work:detail:";
 
-    private static final String GROUP_PREFIX = "nexus:search:work:group:";
+    private static final String GROUP_PREFIX = "atsume:search:work:group:";
 
-    private static final String SOURCE_GROUP_PREFIX = "nexus:search:work:source:";
+    private static final String SOURCE_GROUP_PREFIX = "atsume:search:work:source:";
 
     private final Cache<String, String> detailCache;
 
@@ -40,10 +40,21 @@ public class WorkDetailCache {
 
     private final Cache<String, String> sourceGroupCache;
 
+    /**
+     * 三个缓存的近似内存上限（按字符数 * 2 估算）。
+     * 只按条数限界时，单条详情 JSON 可能很大，累计会超过 160MB 的堆。
+     */
+    private static final long DETAIL_CACHE_MAX_WEIGHT = 12L * 1024 * 1024;
+
+    private static final long GROUP_CACHE_MAX_WEIGHT = 4L * 1024 * 1024;
+
+    private static final long SOURCE_GROUP_CACHE_MAX_WEIGHT = 4L * 1024 * 1024;
+
     public WorkDetailCache(WorkProperties properties) {
-        this.detailCache = buildCache(properties.getDetailCacheTtlSeconds());
-        this.groupCache = buildCache(properties.getGroupCacheTtlSeconds());
-        this.sourceGroupCache = buildCache(properties.getSourceCacheTtlSeconds());
+        this.detailCache = buildCache(properties.getDetailCacheTtlSeconds(), DETAIL_CACHE_MAX_WEIGHT);
+        this.groupCache = buildCache(properties.getGroupCacheTtlSeconds(), GROUP_CACHE_MAX_WEIGHT);
+        this.sourceGroupCache = buildCache(properties.getSourceCacheTtlSeconds(),
+                SOURCE_GROUP_CACHE_MAX_WEIGHT);
     }
 
     public WorkDetailVO getDetail(String url, SearchContext context) {
@@ -87,9 +98,11 @@ public class WorkDetailCache {
         }
     }
 
-    private Cache<String, String> buildCache(long ttlSeconds) {
-        return Caffeine.newBuilder()
-                .maximumSize(2_000)
+    private Cache<String, String> buildCache(long ttlSeconds, long maxWeight) {
+        return Caffeine.<String, String>newBuilder()
+                .maximumWeight(maxWeight)
+                .weigher((String key, String value) -> (int) Math.min(Integer.MAX_VALUE,
+                        (long) (key.length() + value.length()) * 2))
                 .expireAfterWrite(Duration.ofSeconds(Math.max(1, ttlSeconds)))
                 .build();
     }
@@ -129,7 +142,7 @@ public class WorkDetailCache {
     }
 
     private String scope(SearchContext context) {
-        // 桌面版只有一份缓存，不再按用户区分。
+        // 桌面版只有一个本机使用者，缓存使用 local 作用域。
         return "local";
     }
 

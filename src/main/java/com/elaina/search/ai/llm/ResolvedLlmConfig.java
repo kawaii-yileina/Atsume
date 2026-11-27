@@ -3,7 +3,7 @@ package com.elaina.search.ai.llm;
 import cn.hutool.core.util.StrUtil;
 
 /**
- * 解析后的 LLM 角色配置（合并 DB 覆盖 / 配置文件 / nexus.ai 回退）
+ * 解析后的 LLM 角色配置（合并 DB 覆盖 / 配置文件 / atsume.ai 回退）
  *
  * @param role           角色
  * @param baseUrl        OpenAI 兼容 base-url（提供商）

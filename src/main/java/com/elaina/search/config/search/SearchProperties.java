@@ -5,12 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 /**
- * 搜索配置（nexus.search.*）
+ * 搜索配置（atsume.search.*）
  *
  * @author elaina
  */
 @Data
-@ConfigurationProperties(prefix = "nexus.search")
+@ConfigurationProperties(prefix = "atsume.search")
 public class SearchProperties {
 
     /**
@@ -29,7 +29,7 @@ public class SearchProperties {
     private int picturePageSize = 10;
 
     /**
-     * 是否记录登录用户的搜索历史（需求 R10）
+     * 是否记录本机搜索历史
      */
     private boolean historyEnabled = true;
 

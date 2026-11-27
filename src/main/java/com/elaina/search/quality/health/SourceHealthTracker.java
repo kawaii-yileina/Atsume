@@ -62,7 +62,7 @@ public class SourceHealthTracker implements ScriptHealthMonitor {
     /**
      * 从数据库加载已有健康记录；第一次读取或写入前执行一次。
      *
-     * 启动时不再自动加载：这一步会查一次数据库，只有搜索/工坊才用得到。
+     * 不随启动自动加载：这一步会查一次数据库，只有搜索/工坊才用得到。
      * 正常启动由后台预热完成，异常情况下第一次使用时兜底加载。
      */
     public void load() {

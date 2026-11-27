@@ -15,7 +15,7 @@ public interface GalleryService {
      * 拉取并解析图集详情
      *
      * @param galleryUrl 专栏页地址（域名须在白名单内，SSRF 防护）
-     * @param context    当前用户上下文（私有脚本源需归属者/管理员才可执行 detail）
+     * @param context    当前执行上下文（脚本 detail 执行时透传）
      */
     GalleryDetailVO getGalleryDetail(String galleryUrl, SearchContext context);
 }

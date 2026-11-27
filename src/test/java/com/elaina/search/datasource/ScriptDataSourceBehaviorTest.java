@@ -48,7 +48,7 @@ class ScriptDataSourceBehaviorTest {
     }
 
     private String script(String name, String extraMeta, String body) {
-        return "/* nexus-script\n{\"name\":\"" + name + "\",\"searchType\":\"illustration\","
+        return "/* atsume-script\n{\"name\":\"" + name + "\",\"searchType\":\"illustration\","
                 + "\"displayName\":\"" + name + "\",\"requiresAuth\":false" + extraMeta + "}\n*/"
                 + "\n" + body;
     }
@@ -95,10 +95,17 @@ class ScriptDataSourceBehaviorTest {
 
         String last = script("last", "", """
                 function search(k, p, o) {
-                  return { items: [
-                    { title: 'L1', url: 'https://example.com/l1.jpg' },
-                    { title: 'L2', url: 'https://example.com/l2.jpg' }
-                  ], hasNext: false };
+                  if (p === 2) {
+                    return { items: [
+                      { title: 'L1', url: 'https://example.com/l1.jpg' },
+                      { title: 'L2', url: 'https://example.com/l2.jpg' }
+                    ], hasNext: false };
+                  }
+                  var items = [];
+                  for (var i = 0; i < 10; i++) {
+                    items.push({ title: 'P' + i, url: 'https://example.com/p' + i + '.jpg' });
+                  }
+                  return { items: items, hasNext: true };
                 }
                 """);
         IPage<GalleryItem> viaLast = dataSource(registry(last)).doSearch("x", 2, 10);
@@ -139,7 +146,7 @@ class ScriptDataSourceBehaviorTest {
         IPage<GalleryItem> page = dataSource(registry(proxied), new RecordingProxy())
                 .doSearch("x", 1, 10);
 
-        assertEquals("credential:https://img.example.com/a.jpg:example.com",
+        assertEquals("credential:https://img.example.com/a.jpg:example.com:proxyall",
                 page.getRecords().get(0).getDisplayUrl());
     }
 
@@ -155,7 +162,7 @@ class ScriptDataSourceBehaviorTest {
         IPage<GalleryItem> page = dataSource(registry(legacy), new RecordingProxy())
                 .doSearch("x", 1, 10);
 
-        assertEquals("hosts:https://img.example.com/a.jpg",
+        assertEquals("hosts:https://img.example.com/a.jpg:proxyhosts",
                 page.getRecords().get(0).getDisplayUrl());
     }
 
@@ -204,7 +211,23 @@ class ScriptDataSourceBehaviorTest {
         }
 
         @Override
+        public String toDisplayUrl(String sourceUrl, String credentialHost, String sourceName) {
+            return "credential:" + sourceUrl + ":" + credentialHost + ":" + sourceName;
+        }
+
+        @Override
+        public String toDisplayUrlForHosts(String sourceUrl, List<String> imageProxyHosts,
+                                           String sourceName) {
+            return "hosts:" + sourceUrl + ":" + sourceName;
+        }
+
+        @Override
         public ImageProxyResult fetch(String sourceUrl) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public ImageProxyResult fetch(String sourceUrl, String credentialHost, String sourceName) {
             throw new UnsupportedOperationException();
         }
     }

@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 用户凭据加解密（A4.1 §9.3 L5）：AES-GCM，密文格式 Base64(IV || CipherText)
- * 密钥来自 {@code nexus.script.credential-key}（Base64 编码的 16/24/32 字节），
+ * 密钥来自 {@code atsume.script.credential-key}（Base64 编码的 16/24/32 字节），
  * 未配置时凭据功能整体关闭。明文永不落库、永不进日志、永不进模型上下文。
  *
  * @author elaina
@@ -43,9 +43,11 @@ public class CredentialCipher {
 
     public CredentialCipher(ScriptProperties properties) {
         String configured = properties.getCredentialKey();
+        String keySource = "atsume.script.credential-key";
         if (StrUtil.isBlank(configured)) {
             // 桌面版首次启动自动生成本地密钥，保证模型 API Key 和用户 Cookie 可以直接保存。
             configured = loadOrCreateKey(properties.getCredentialKeyFile());
+            keySource = properties.getCredentialKeyFile();
         }
         if (StrUtil.isBlank(configured)) {
             this.key = null;
@@ -53,9 +55,22 @@ public class CredentialCipher {
             log.warn("未配置 credential-key 且没有可用的本地密钥文件，用户凭据功能关闭");
             return;
         }
-        byte[] raw = Base64.getDecoder().decode(configured.trim());
+        byte[] raw;
+        try {
+            raw = Base64.getDecoder().decode(configured.trim());
+        } catch (IllegalArgumentException e) {
+            // 密钥文件被截断或手工改坏时，只关闭凭据功能，不能让整个后端起不来。
+            this.key = null;
+            this.enabled = false;
+            log.error("凭据密钥不是合法的 Base64，用户凭据功能已关闭；请检查 {}", keySource);
+            return;
+        }
         if (raw.length != 16 && raw.length != 24 && raw.length != 32) {
-            throw new IllegalStateException("credential-key 必须为 Base64 编码的 16/24/32 字节 AES 密钥");
+            this.key = null;
+            this.enabled = false;
+            log.error("凭据密钥长度非法（{} 字节，需 16/24/32），用户凭据功能已关闭；请检查 {}",
+                    raw.length, keySource);
+            return;
         }
         this.key = new SecretKeySpec(raw, "AES");
         this.enabled = true;

@@ -53,7 +53,7 @@ public class WorkDataSource extends AbstractScriptDataSource<WorkItem> {
             @SuppressWarnings("unchecked")
             Map<String, Object> item = (Map<String, Object>) map;
             String title = asString(item.get("title"));
-            // 详情页地址的取值优先级：detailUrl 为标准字段，url 是早期脚本的写法，
+            // 详情页地址的取值优先级：detailUrl 为标准字段，url 为兼容旧脚本的备用字段，
             // sourceUrl 是兜底。取到后既要做协议校验，也要命中脚本声明的 allowedHosts，
             // 不在白名单里的条目直接丢弃，避免脚本把用户引到未授权站点。
             String detailUrl = safeUrl(firstNonBlank(asString(item.get("detailUrl")),

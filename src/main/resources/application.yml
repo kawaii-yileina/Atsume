@@ -1,6 +1,6 @@
 spring:
   application:
-    name: nexus-search
+    name: atsume
   profiles:
     active: local
   jackson:
@@ -9,9 +9,18 @@ spring:
     default-property-inclusion: non_null
 
 server:
+  # 桌面端只服务本机：基础配置也强制回环，避免 profile 漏配时绑定 0.0.0.0
+  address: 127.0.0.1
   port: 8080
   servlet:
     context-path: /api
+
+atsume:
+  local-api:
+    # 启动器每次启动注入的会话令牌；为空时后端拒绝全部业务请求
+    token: ${ATSUME_LOCAL_TOKEN:}
+    # 实例信息文件，供启动器清理异常退出遗留的后端进程
+    instance-file: ${ATSUME_DATA_DIR:./data}/backend.json
 
 mybatis-plus:
   configuration:

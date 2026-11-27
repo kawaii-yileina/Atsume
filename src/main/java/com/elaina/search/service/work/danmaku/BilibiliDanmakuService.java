@@ -15,6 +15,7 @@ import com.elaina.search.model.vo.danmaku.DanmakuEpisodeVO;
 import com.elaina.search.model.vo.danmaku.DanmakuMatchVO;
 import com.elaina.search.model.vo.animeVO.DanmakuCommentVO;
 import com.elaina.search.service.work.AnimeMetadataService;
+import com.elaina.search.utils.http.ResponseLimits;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.utils.text.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,6 +44,12 @@ public class BilibiliDanmakuService {
 
     private static final String BILIBILI_API = "https://api.bilibili.com";
     private static final String COMMENT_API = "https://comment.bilibili.com";
+
+    /**
+     * 单集弹幕上限：热门番剧整集弹幕 XML 可能几 MB，
+     * 但绝不能无上限读进 160MB 的堆里。
+     */
+    private static final int DANMAKU_MAX_BYTES = 10 * 1024 * 1024;
     private static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -434,7 +441,7 @@ public class BilibiliDanmakuService {
             if (!response.isSuccessful() || response.body() == null) {
                 throw new IOException("HTTP " + response.code() + " " + uri);
             }
-            return response.body().bytes();
+            return ResponseLimits.readBytes(response.body().byteStream(), DANMAKU_MAX_BYTES);
         }
     }
 

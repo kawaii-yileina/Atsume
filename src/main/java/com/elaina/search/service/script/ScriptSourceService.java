@@ -10,7 +10,7 @@ import com.elaina.search.model.vo.script.ScriptSourceHistoryVO;
 import com.elaina.search.model.vo.script.ScriptSourceVO;
 
 /**
- * 生效脚本源服务（A4.1）：注册表事实源的读写与可见性管理
+ * 生效脚本源服务：注册表事实源的读写、启停与历史管理
  *
  * @author elaina
  */
@@ -37,59 +37,60 @@ public interface ScriptSourceService {
     IPage<ScriptSource> page(long current, long pageSize, String status);
 
     /**
-     * 将某个修订版本落为生效源（owner 自助启用=PRIVATE；管理员放行=PUBLIC）
- * 已存在的源沿用其原可见性，避免把公开源私有化。
+     * 将某个修订版本落为生效源；已存在的同名源会更新内容并保留旧内容快照。
      */
     ScriptSource applyRevision(ScriptRevision revision);
+
+    /**
+     * 导入一份外部脚本：校验元数据与静态规则后写入本机脚本源。
+     *
+     * @param content   脚本全文
+     * @param overwrite 同名脚本已存在时是否覆盖；覆盖前会保留旧内容快照
+     */
+    ScriptSource importScript(String content, boolean overwrite);
 
     boolean disable(long id);
 
     boolean enable(long id);
 
     /**
-     * 由源所有者或管理员切换启用/停用状态。
+     * 切换启用/停用状态。
      *
      * @param id     源 id
-     * @param userId 当前用户
-     * @param admin  是否管理员
      * @param status 目标状态
      */
     boolean updateStatus(long id, ScriptSourceStatusEnum status);
 
     /**
-     * 删除脚本源，仅所有者或管理员可操作。
+     * 删除脚本源。
      *
-     * @param id     源 id
-     * @param userId 当前用户
-     * @param admin  是否管理员
+     * @param id 源 id
      */
     boolean delete(long id);
 
     /**
      * 更新脚本的图片代理主机声明（脚本元数据 imageProxyHosts）。
-     * 仅资源所有者或管理员可修改。
      */
     boolean updateImageProxyHosts(long id, List<String> imageProxyHosts);
 
     /**
      * 脚本级图片代理开关（脚本元数据 imageProxy）：true 时代理该脚本返回的全部图片。
-     * 仅资源所有者或管理员可修改。
      */
     boolean updateImageProxyFlag(long id, boolean imageProxy);
 
     /**
      * 覆盖脚本内容：要求元数据可解析、脚本名不变，且通过静态扫描。
-     * 仅资源所有者或管理员可修改。保存前会自动留一份旧内容快照。
+     * 保存前会自动留一份旧内容快照。
      */
     boolean updateContent(long id, String content);
 
     /**
-     * 源码历史（新的在前，不含全文）；仅资源所有者或管理员可查看。
+     * 源码历史（新的在前，不含全文）。
      */
     List<ScriptSourceHistoryVO> listHistory(long id, int limit);
 
     /**
-     * 单份历史详情（含全文）；仅资源所有者或管理员可查看。
+     * 单份历史详情（含全文）。
      */
     ScriptSourceHistoryVO getHistory(long id, long historyId);
 
@@ -100,7 +101,7 @@ public interface ScriptSourceService {
     boolean rollback(long id, long historyId);
 
     /**
-     * 校验并返回可编辑的脚本源：不存在抛 NOT_FOUND，非所有者且非管理员抛 NO_AUTH
+     * 读取用于编辑的脚本源：不存在时抛 NOT_FOUND。
      */
     ScriptSource requireEditable(long id);
 

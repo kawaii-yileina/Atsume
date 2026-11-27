@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.Collection;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 网络工具类
@@ -50,6 +51,9 @@ public final class NetUtils {
     /**
      * 主机白名单匹配：支持 {@code *.example.com} 通配（匹配任意子域，不含裸域）；
      * 其余条目精确匹配（大小写不敏感）。视频站 CDN 子域经常漂移（akua/akam/...），脚本可用通配。
+     *
+     * 通配后缀必须是可注册域名：`*.com`、`*.co.uk` 这类公共后缀等于对整片顶级域开放，
+     * 会让脚本白名单形同虚设，直接忽略该条目。
      */
     public static boolean hostAllowed(String host, Collection<String> patterns) {
         if (host == null || host.isBlank() || patterns == null || patterns.isEmpty()) {
@@ -63,7 +67,10 @@ public final class NetUtils {
             String entry = pattern.trim().toLowerCase(Locale.ROOT);
             if (entry.startsWith("*.")) {
                 String suffix = entry.substring(2);
-                if (!suffix.isEmpty() && normalized.endsWith("." + suffix)) {
+                if (suffix.isEmpty() || !suffix.contains(".") || isPublicSuffix(suffix)) {
+                    continue;
+                }
+                if (normalized.endsWith("." + suffix)) {
                     return true;
                 }
             } else if (entry.equals(normalized)) {
@@ -72,4 +79,19 @@ public final class NetUtils {
         }
         return false;
     }
+
+    /**
+     * 常见公共后缀。只覆盖有实际风险的组合，不做完整 PSL：
+     * 通配到这些后缀等于允许整个国家/地区域，属于配置错误。
+     */
+    private static boolean isPublicSuffix(String suffix) {
+        return PUBLIC_SUFFIXES.contains(suffix);
+    }
+
+    private static final Set<String> PUBLIC_SUFFIXES = Set.of(
+            "co.uk", "org.uk", "ac.uk", "gov.uk",
+            "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+            "com.hk", "com.tw", "com.jp", "co.jp", "ne.jp", "or.jp",
+            "com.au", "net.au", "org.au", "co.nz", "com.br", "com.mx",
+            "co.kr", "co.in", "com.sg", "com.tr", "com.ru");
 }

@@ -101,7 +101,7 @@ class AnimeDataSourceTest {
         ScriptProperties properties = new ScriptProperties();
         properties.setExternalDir(tempDir.toString());
         Files.writeString(tempDir.resolve("age.js"), """
-                /* nexus-script
+                /* atsume-script
                 {"name":"age","searchType":"anime","displayName":"AGE","allowedHosts":["example.com"]}
                 */
                 function search(k, p, o) {

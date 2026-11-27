@@ -16,6 +16,7 @@ import com.elaina.search.service.script.ScriptSourceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -41,6 +42,8 @@ class ScriptAdminServiceImplTest {
 
     private ScriptReviewer scriptReviewer;
 
+    private TransactionTemplate transactionTemplate;
+
     private ScriptAdminServiceImpl service;
 
     @BeforeEach
@@ -49,7 +52,16 @@ class ScriptAdminServiceImplTest {
         sourceService = mock(ScriptSourceService.class);
         scriptRegistry = mock(ScriptRegistry.class);
         scriptReviewer = mock(ScriptReviewer.class);
-        service = new ScriptAdminServiceImpl(revisionService, sourceService, scriptRegistry, scriptReviewer);
+        transactionTemplate = mock(TransactionTemplate.class);
+        // 事务模板在测试里直接执行回调，验证写到数据库的内容而不是事务行为。
+        org.mockito.Mockito.doAnswer(invocation -> {
+            java.util.function.Consumer<org.springframework.transaction.TransactionStatus> action =
+                    invocation.getArgument(0);
+            action.accept(null);
+            return null;
+        }).when(transactionTemplate).executeWithoutResult(any());
+        service = new ScriptAdminServiceImpl(revisionService, sourceService, scriptRegistry,
+                scriptReviewer, transactionTemplate);
     }
 
     private ScriptRevision revision(ScriptRevisionStatusEnum status) {

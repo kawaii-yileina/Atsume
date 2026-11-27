@@ -35,11 +35,12 @@ public class MediaProxyController {
     @RequestMapping(value = "/proxy", method = {RequestMethod.GET, RequestMethod.HEAD})
     public ResponseEntity<StreamingResponseBody> proxy(@RequestParam("src") String src,
                                    @RequestParam(value = "referer", required = false) String referer,
+                                   @RequestParam(value = "source", required = false) String source,
                                    @RequestHeader(value = "Range", required = false) String range,
                                    HttpServletRequest request) {
         boolean headOnly = RequestMethod.HEAD.name().equalsIgnoreCase(request.getMethod());
         MediaProxyService.MediaResponse media = mediaProxyService.open(src,
-                referer, range, headOnly);
+                referer, source, range, headOnly);
 
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.CONTENT_TYPE, contentType(media.contentType()));
@@ -70,8 +71,11 @@ public class MediaProxyController {
             stream = outputStream -> {
                 try (InputStream input = media.body()) {
                     input.transferTo(outputStream);
+                } catch (java.io.IOException e) {
+                    // 上游中断（EOF、连接被重置）和播放器主动关流都走 IOException。
+                    // 响应已经以 video/* 发出，不能再交给异常处理器写 JSON，否则会二次报错。
+                    log.debug("media stream interrupted, reason={}", e.getMessage());
                 } catch (RuntimeException e) {
-                    // 播放器主动断开时属于正常中断，不按错误上报
                     log.debug("media stream closed, reason={}", e.getMessage());
                 }
             };

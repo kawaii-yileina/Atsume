@@ -21,6 +21,8 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
+import com.elaina.search.utils.http.proxy.PinnedLocalProxySelector;
+
 import cn.hutool.core.util.StrUtil;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -72,19 +74,55 @@ public final class SafeHttpClientFactory {
                                       String proxyHost, int proxyPort,
                                       Collection<String> proxyBypassHosts) {
         long timeout = Math.max(50L, timeoutMillis);
+        OkHttpClient.Builder builder = baseBuilder(proxyMode, proxyHost, proxyPort, proxyBypassHosts);
+        return builder.connectTimeout(Duration.ofMillis(timeout))
+                .readTimeout(Duration.ofMillis(timeout))
+                .writeTimeout(Duration.ofMillis(timeout))
+                .callTimeout(Duration.ofMillis(timeout))
+                .build();
+    }
+
+    /**
+     * 流式读取允许的最长空闲时间：超过说明上游已经卡死。
+     *
+     * 不能设为 0：上游接受 TCP/TLS 连接后不返回响应头时，请求线程会永久阻塞，
+     * 播放器重试几次就会耗尽 Tomcat 工作线程，连搜索和收藏都一起卡住。
+     * 30 秒足够覆盖正常的分片间隔和用户暂停。
+     */
+    private static final Duration STREAMING_IDLE_TIMEOUT = Duration.ofSeconds(30);
+
+    /**
+     * 构造长连接客户端：视频代理要按用户拖动进度条持续读几十秒，
+     * 不能设置整体超时，否则播放到一半会被客户端主动断开。
+     * 但读空闲必须有上限，避免上游半死连接长期占住线程。
+     */
+    public static OkHttpClient createStreaming(long connectTimeoutMillis, String proxyMode,
+                                               String proxyHost, int proxyPort,
+                                               Collection<String> proxyBypassHosts) {
+        long connectTimeout = Math.max(1000L, connectTimeoutMillis);
+        OkHttpClient.Builder builder = baseBuilder(proxyMode, proxyHost, proxyPort, proxyBypassHosts);
+        return builder.connectTimeout(Duration.ofMillis(connectTimeout))
+                .readTimeout(STREAMING_IDLE_TIMEOUT)
+                .writeTimeout(Duration.ZERO)
+                .callTimeout(Duration.ZERO)
+                .build();
+    }
+
+    /**
+     * 所有出网客户端共用的基础配置：固定 DNS、禁止自动跟随跳转、统一代理选择。
+     */
+    private static OkHttpClient.Builder baseBuilder(String proxyMode, String proxyHost,
+                                                    int proxyPort,
+                                                    Collection<String> proxyBypassHosts) {
         OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .dns(new PinnedDns())
                 .protocols(List.of(Protocol.HTTP_1_1))
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(Duration.ofMillis(timeout))
-                .readTimeout(Duration.ofMillis(timeout))
-                .writeTimeout(Duration.ofMillis(timeout))
-                .callTimeout(Duration.ofMillis(timeout))
                 .proxySelector(selector(proxyMode, proxyHost, proxyPort, proxyBypassHosts));
         configureSsl(builder);
-        return builder.build();
+        return builder;
     }
 
     /**
@@ -96,10 +134,13 @@ public final class SafeHttpClientFactory {
         if ("direct".equals(mode)) {
             return ProxySelector.of(null);
         }
-        if ("manual".equals(mode) && StrUtil.isNotBlank(proxyHost) && proxyPort > 0) {
-            return new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts);
-        }
-        return new SystemProxySelector(proxyBypassHosts);
+        ProxySelector upstream = "manual".equals(mode)
+                && StrUtil.isNotBlank(proxyHost) && proxyPort > 0
+                ? new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts)
+                : new SystemProxySelector(proxyBypassHosts);
+        // 走代理时目标域名由上游代理解析，PinnedDns 管不到（SR-21）。
+        // 本地转发层先解析并校验，再按 IP 交给上游，校验与连接使用同一次结果。
+        return new PinnedLocalProxySelector(upstream);
     }
 
     public static ProxySelector createProxySelector(String proxyHost, int proxyPort,

@@ -21,7 +21,7 @@ class ScriptStaticAnalyzerTest {
     private final AstStaticAnalyzer analyzer = new AstStaticAnalyzer(new ScriptProperties());
 
     private static final String VALID = """
-            /* nexus-script
+            /* atsume-script
             {"name":"demo","searchType":"illustration","displayName":"示例","requiresAuth":false,
              "allowedHosts":["example.com"]}
             */
@@ -33,7 +33,7 @@ class ScriptStaticAnalyzerTest {
 
     private String scriptWith(String bodyLine) {
         return """
-                /* nexus-script
+                /* atsume-script
                 {"name":"demo","searchType":"illustration","displayName":"示例","requiresAuth":false,
                  "allowedHosts":["example.com"]}
                 */
@@ -68,7 +68,7 @@ class ScriptStaticAnalyzerTest {
     @DisplayName("缺少 allowedHosts 声明被拦截")
     void should_require_allowed_hosts() {
         String noHosts = """
-                /* nexus-script
+                /* atsume-script
                 {"name":"demo","searchType":"illustration","displayName":"示例","requiresAuth":false}
                 */
                 function search(keyword, page, opts) { return { items: [] }; }
@@ -81,7 +81,7 @@ class ScriptStaticAnalyzerTest {
     void should_require_meta_and_search() {
         assertFalse(analyzer.analyze("function search(k, p, o) { return {}; }").passed());
         String noSearch = """
-                /* nexus-script
+                /* atsume-script
                 {"name":"demo","searchType":"illustration","allowedHosts":["example.com"]}
                 */
                 var x = 1;

@@ -29,7 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * LLM 配置服务测试：优先级（DB > 文件 > nexus.ai）、apiKey 解密、保存校验、变更事件
+ * LLM 配置服务测试：优先级（DB > 文件 > atsume.ai）、apiKey 解密、保存校验、变更事件
  *
  * @author elaina
  */
@@ -58,7 +58,7 @@ class LlmConfigServiceImplTest {
     }
 
     @Test
-    @DisplayName("无任何配置时回退 nexus.ai")
+    @DisplayName("无任何配置时回退 atsume.ai")
     void should_fallback_to_ai() {
         when(mapper.selectOne(any())).thenReturn(null);
         aiProperties.setEnabled(true);
@@ -72,7 +72,7 @@ class LlmConfigServiceImplTest {
     }
 
     @Test
-    @DisplayName("配置文件角色优先于 nexus.ai 回退")
+    @DisplayName("配置文件角色优先于 atsume.ai 回退")
     void should_prefer_file_role() {
         when(mapper.selectOne(any())).thenReturn(null);
         LlmRoleConfig roleConfig = new LlmRoleConfig();

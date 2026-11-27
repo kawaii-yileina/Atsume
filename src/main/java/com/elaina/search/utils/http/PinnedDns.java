@@ -7,12 +7,15 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 
 import okhttp3.Dns;
 
@@ -29,7 +32,10 @@ public final class PinnedDns implements Dns {
 
     private static final long CACHE_TTL_MILLIS = 60_000L;
 
-    private static final Map<String, CachedAddress> CACHE = new ConcurrentHashMap<>();
+    private static final Cache<String, CachedAddress> CACHE = Caffeine.newBuilder()
+            .maximumSize(1024)
+            .expireAfterWrite(Duration.ofMinutes(5))
+            .build();
 
     @Override
     public List<InetAddress> lookup(String hostname) throws UnknownHostException {
@@ -40,7 +46,7 @@ public final class PinnedDns implements Dns {
         if (addresses.length == 1) {
             return List.of(addresses);
         }
-        CachedAddress cached = CACHE.get(hostname);
+        CachedAddress cached = CACHE.getIfPresent(hostname);
         if (cached != null && cached.expiresAt > System.currentTimeMillis()
                 && contains(addresses, cached.address)) {
             return List.of(cached.address);

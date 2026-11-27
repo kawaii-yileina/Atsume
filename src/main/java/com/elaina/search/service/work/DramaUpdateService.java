@@ -48,7 +48,7 @@ public class DramaUpdateService {
      */
     private static final int PAGE_SIZE = 100;
 
-    private static final String USER_AGENT = "NexusSearch/1.0 (self-hosted)";
+    private static final String USER_AGENT = "Atsume/1.0 (self-hosted)";
 
     private final OkHttpClient httpClient;
 

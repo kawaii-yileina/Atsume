@@ -25,11 +25,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * 脚本注册中心：从可插拔的 {@link ScriptStore} 装载脚本，并作为统一调用入口
- * 职责边界：只做"装载 / 寻址 / 访问校验 / 失败计数"，不感知具体数据源语义；
+ * 职责边界：只做"装载 / 寻址 / 调用 / 失败计数"，不感知具体数据源语义；
  * 存储方式（内置 classpath / 外部目录 / 数据库）由 ScriptStore SPI 提供，新增存储零改本类。
  *
- * 可见性（A4.1 §9.9）：每个脚本携带归属与可见性，调用方通过 {@link SearchContext}
- * 显式传入用户身份，私有源仅归属者与管理员可访问。
+ * 本机使用者可以直接调用所有已装载脚本；{@link SearchContext}
+ * 只用来传递人机验证收集器等执行参数。
  *
  * @author elaina
  */
@@ -42,7 +42,7 @@ public class ScriptRegistry {
     private final List<ScriptStore> stores;
 
     /**
-     * 健康记录器；测试和旧调用方不传时为 null，退化为内存计数。
+     * 健康记录器；未提供时为 null，退化为内存计数。
      */
     private final ScriptHealthMonitor healthMonitor;
 
@@ -298,7 +298,7 @@ public class ScriptRegistry {
                              java.util.Set<String> builtinNames) {
         ScriptMeta meta = ScriptMetaParser.parse(stored.content());
         if (meta == null) {
-            log.warn("脚本缺少 nexus-script 元数据头，拒绝装载: {}", stored.location());
+            log.warn("脚本缺少 atsume-script 元数据头，拒绝装载: {}", stored.location());
             return;
         }
         if (meta.getName() == null || meta.getName().isBlank()) {

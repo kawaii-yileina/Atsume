@@ -39,7 +39,7 @@ public class ScriptDevTask implements Serializable {
     private String targetUrl;
 
     /**
-     * 修复任务对应的原脚本名；本地版按名称直接读取原脚本，不再区分归属可见性
+     * 修复任务对应的原脚本名；按名称直接读取本机脚本
      */
     private String sourceScriptName;
 

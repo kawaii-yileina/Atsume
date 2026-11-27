@@ -1,4 +1,5 @@
 package com.elaina.search.script.engine;
+import com.elaina.search.script.CredentialHosts;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.error.ScriptNoDetailException;
 import com.elaina.search.script.model.ScriptDefinition;
@@ -7,14 +8,16 @@ import com.elaina.search.script.model.ScriptMetaParser;
 
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
-import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,7 +29,8 @@ import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.service.egress.EgressAllowlistService;
 import com.elaina.search.service.script.ScriptCredentialService;
 import com.elaina.search.utils.text.JsonUtils;
-import com.elaina.search.utils.http.SafeHttpClientFactory;
+import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.OkHttpEgressTransport;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
@@ -115,7 +119,7 @@ public class GalleryScriptEngine {
                         var dir = b.pathname.slice(0, b.pathname.lastIndexOf('/') + 1) || '/';
                         return b.origin + dir + s;
                     }
-                    function NexusURL(url, base) {
+                    function AtsumeURL(url, base) {
                         var p = nxParse(nxResolve(url, base));
                         this._protocol = p.protocol;
                         this._username = p.username;
@@ -132,14 +136,14 @@ public class GalleryScriptEngine {
                         this.hash = p.hash;
                         this._rebuild();
                     }
-                    NexusURL.prototype._rebuild = function () {
+                    AtsumeURL.prototype._rebuild = function () {
                         this.href = this._protocol + '//' + this._authority
                             + this._pathname + this._search + this._hash;
                     };
-                    Object.defineProperty(NexusURL.prototype, 'protocol', {
+                    Object.defineProperty(AtsumeURL.prototype, 'protocol', {
                         get: function () { return this._protocol; }
                     });
-                    Object.defineProperty(NexusURL.prototype, 'hostname', {
+                    Object.defineProperty(AtsumeURL.prototype, 'hostname', {
                         get: function () { return this._hostname; },
                         set: function (v) {
                             this._hostname = String(v).toLowerCase();
@@ -149,9 +153,9 @@ public class GalleryScriptEngine {
                             this._rebuild();
                         }
                     });
-                    NexusURL.prototype.toString = function () { return this.href; };
-                    NexusURL.prototype.toJSON = function () { return this.href; };
-                    globalThis.URL = NexusURL;
+                    AtsumeURL.prototype.toString = function () { return this.href; };
+                    AtsumeURL.prototype.toJSON = function () { return this.href; };
+                    globalThis.URL = AtsumeURL;
                 }
                 if (typeof globalThis.fetch !== 'function') {
                     globalThis.fetch = function (url, init) {
@@ -204,12 +208,25 @@ public class GalleryScriptEngine {
 
     /**
      * 沙箱执行专用线程池（与业务线程隔离；单线程内串行执行可安全 interrupt）
+     *
+     * 不能再用无界 cached pool：脚本会阻塞在最长 10 秒的 HTTP 请求上，
+     * 恶意脚本或异常流量可以让线程数无限增长，最终拖垮整个后端。
      */
-    private final ExecutorService sandboxExecutor = Executors.newCachedThreadPool(r -> {
-        Thread thread = new Thread(r, "script-sandbox");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final int SANDBOX_CORE_THREADS = 4;
+
+    private static final int SANDBOX_MAX_THREADS = 12;
+
+    private static final int SANDBOX_QUEUE_CAPACITY = 64;
+
+    private final ExecutorService sandboxExecutor = new ThreadPoolExecutor(
+            SANDBOX_CORE_THREADS, SANDBOX_MAX_THREADS, 60L, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(SANDBOX_QUEUE_CAPACITY),
+            r -> {
+                Thread thread = new Thread(r, "script-sandbox");
+                thread.setDaemon(true);
+                return thread;
+            },
+            new ThreadPoolExecutor.AbortPolicy());
 
     private final ScriptProperties properties;
 
@@ -219,12 +236,12 @@ public class GalleryScriptEngine {
     private final ScriptEgressGuard egressGuard;
 
     /**
-     * 共享 HTTP 客户端：HttpClient 每次构建都会启动 selector 线程且 Java 17 不可关闭，
-     * 必须全局复用；per-execution 的请求计数/限速仍在 {@link ScriptHttpClient} 实例内维护
+     * 共享出网传输层：客户端会被复用，per-execution 的请求计数/限速仍在
+     * 共享出网传输层：请求计数/限速仍在 {@link ScriptHttpClient} 实例内维护。
      */
-    private final HttpClient injectedHttpClient;
+    private final EgressTransport injectedTransport;
 
-    private volatile HttpClient httpClient;
+    private volatile EgressTransport transport;
 
     private final BrowserPageFetcher browserPageFetcher;
 
@@ -253,27 +270,27 @@ public class GalleryScriptEngine {
     }
 
     /**
-     * 包内可见的测试构造器：允许注入 HttpClient，避免测试真的出网。
-     * 生产环境走上面的构造器，由这里统一构建带代理和 TLS 配置的客户端。
+     * 包内可见的测试构造器：允许注入出网层，避免测试真的出网。
+     * 生产环境走上面的构造器，由这里统一构建带代理和 TLS 配置的传输层。
      */
     GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                         ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
-                        ScriptCredentialService credentialService, HttpClient httpClient) {
+                        ScriptCredentialService credentialService, EgressTransport transport) {
         this.properties = properties;
         this.browserPageFetcher = browserPageFetcher;
         this.cookieStore = cookieStore;
         this.egressAllowlist = egressAllowlist;
         this.credentialService = credentialService;
         this.egressGuard = new ScriptEgressGuard(properties);
-        // 真正构建 HttpClient 会加载 TLS/代理相关类并启动 selector 线程；
-        // 启动阶段不搜索就先不建，交给后台预热或第一次脚本执行。
-        this.injectedHttpClient = httpClient;
+        // 真正构建传输层会加载 TLS/代理相关类；启动阶段不搜索就先不建，
+        // 交给后台预热或第一次脚本执行。
+        this.injectedTransport = transport;
     }
 
     /**
      * 启动预热：在后台把一次性成本先付掉，第一次搜索不用再等。
      *
-     * 1) 共享 HttpClient 会加载 TLS/代理相关类并启动 selector 线程；
+     * 1) 共享出网传输层会加载 TLS/代理相关类；
      * 2) 构建共享 Engine；
      * 3) 用同一个 Engine 建一个一次性沙箱上下文并执行沙箱前缀，触发 JS 语言初始化和
      *    前缀编译。之后每次真正执行脚本只需要 0～2ms 建上下文。
@@ -281,7 +298,7 @@ public class GalleryScriptEngine {
      */
     public void warmUp() {
         long startedAt = System.nanoTime();
-        httpClient();
+        transport();
         long clientReadyAt = System.nanoTime();
         try (Context context = Context.newBuilder("js").engine(engine()).build()){
             context.getBindings("js");
@@ -319,40 +336,36 @@ public class GalleryScriptEngine {
     }
 
     /**
-     * 共享客户端延迟创建；测试构造器注入的实例直接复用。
+     * 共享传输层延迟创建；测试构造器注入的实例直接复用。
      */
-    private HttpClient httpClient() {
-        HttpClient current = httpClient;
+    private EgressTransport transport() {
+        EgressTransport current = transport;
         if (current != null) {
             return current;
         }
         synchronized (this) {
-            current = httpClient;
+            current = transport;
             if (current == null) {
-                current = injectedHttpClient != null
-                        ? injectedHttpClient : buildHttpClient(properties);
-                httpClient = current;
+                current = injectedTransport != null
+                        ? injectedTransport : buildTransport(properties);
+                transport = current;
             }
             return current;
         }
     }
 
-    private static HttpClient buildHttpClient(ScriptProperties properties) {
-        HttpClient.Builder builder = HttpClient.newBuilder()
-                // 重定向必须回白名单复核，因此一律不自动跟随
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofMillis(properties.getHttpTimeoutMillis()));
-        // 出站代理：跟随系统 / 直连 / 手动，三种模式统一由 SafeHttpClientFactory 决定。
-        builder.proxy(SafeHttpClientFactory.selector(
-                properties.getProxyMode(), properties.getProxyHost(),
-                properties.getProxyPort(), properties.getProxyBypassHosts()));
+    private static EgressTransport buildTransport(ScriptProperties properties) {
+        // 出站代理：跟随系统 / 直连 / 手动，三种模式统一由 SafeHttpClientFactory 决定；
+        // DNS 固定也在同一层，保证校验和连接使用同一次解析结果。
         log.info("script http outbound proxy mode={}, host={}:{}, bypass={}",
                 properties.getProxyMode(), properties.getProxyHost(),
                 properties.getProxyPort(), properties.getProxyBypassHosts());
-        if (SafeHttpClientFactory.sslContext() != null) {
-            builder.sslContext(SafeHttpClientFactory.sslContext());
-        }
-        return builder.build();
+        return OkHttpEgressTransport.forRequests(
+                properties.getHttpTimeoutMillis(),
+                properties.getProxyMode(),
+                properties.getProxyHost(),
+                properties.getProxyPort(),
+                properties.getProxyBypassHosts());
     }
 
     /**
@@ -390,27 +403,27 @@ public class GalleryScriptEngine {
             throw new ScriptExecutionException("脚本缺少可执行的 " + fnName + " 函数");
         }
         StringBuilder bridge = new StringBuilder(
-                "var __nexusResult = null, __nexusError = null; try { var __nexusRaw = ");
+                "var __atsumeResult = null, __atsumeError = null; try { var __atsumeRaw = ");
         bridge.append(fnName).append("(");
         for (int i = 0; i < args.length; i++) {
-            bindings.putMember("__nexusArg" + i, args[i]);
+            bindings.putMember("__atsumeArg" + i, args[i]);
             if (i > 0) {
                 bridge.append(", ");
             }
-            bridge.append("__nexusArg").append(i);
+            bridge.append("__atsumeArg").append(i);
         }
-        bridge.append("); if (__nexusRaw && typeof __nexusRaw.then === 'function') {")
-                .append("__nexusRaw.then(function (v) { __nexusResult = v; }, ")
-                .append("function (e) { __nexusError = String(e && (e.message || e)); });")
-                .append("} else { __nexusResult = __nexusRaw; }")
-                .append("} catch (e) { __nexusError = String(e && (e.message || e)); }");
+        bridge.append("); if (__atsumeRaw && typeof __atsumeRaw.then === 'function') {")
+                .append("__atsumeRaw.then(function (v) { __atsumeResult = v; }, ")
+                .append("function (e) { __atsumeError = String(e && (e.message || e)); });")
+                .append("} else { __atsumeResult = __atsumeRaw; }")
+                .append("} catch (e) { __atsumeError = String(e && (e.message || e)); }");
         context.eval("js", bridge.toString());
-        Value errorValue = bindings.getMember("__nexusError");
+        Value errorValue = bindings.getMember("__atsumeError");
         if (errorValue != null && !errorValue.isNull()) {
             throw new ScriptExecutionException(
                     "脚本 " + fnName + " 执行失败: " + errorValue.as(String.class));
         }
-        Value resultValue = bindings.getMember("__nexusResult");
+        Value resultValue = bindings.getMember("__atsumeResult");
         if (resultValue == null || resultValue.isNull()) {
             throw new ScriptExecutionException(
                     "脚本 " + fnName + " 未返回结果（返回了未完成的 Promise？）");
@@ -465,14 +478,20 @@ public class GalleryScriptEngine {
             throw new ScriptExecutionException("脚本功能已禁用");
         }
         AtomicReference<Context> contextRef = new AtomicReference<>();
-        Future<Object> future = sandboxExecutor.submit(() -> {
-            try (Context context = newSandboxContext(definition, searchContext)) {
-                contextRef.set(context);
-                // 编译缓存 Source 在独立 Context 中求值（无跨请求状态）
-                context.eval(definition.source());
-                return task.run(context);
-            }
-        });
+        Future<Object> future;
+        try {
+            future = sandboxExecutor.submit(() -> {
+                try (Context context = newSandboxContext(definition, searchContext)) {
+                    contextRef.set(context);
+                    // 编译缓存 Source 在独立 Context 中求值（无跨请求状态）
+                    context.eval(definition.source());
+                    return task.run(context);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // 队列满时快速失败，交给上层提示“稍后再试”，不能无限堆积任务。
+            throw new ScriptExecutionException("脚本执行队列已满，请稍后再试", e);
+        }
         try {
             return future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
@@ -591,18 +610,31 @@ public class GalleryScriptEngine {
         CaptchaChallengeCollector challengeCollector = searchContext == null
                 ? null : searchContext.challenges();
         // 本机凭据注入：按脚本声明的 allowedHosts 逐个查凭据（如 pixiv Cookie），
-        // 命中的凭据作为该脚本本次执行的 Cookie 注入 http.get（图片代理同源同凭据）
-        String credentialCookie = resolveCredentialCookie(definition);
-        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard, httpClient(),
-                scriptAllowedHosts, browserPageFetcher, sourceName, challengeCollector,
-                cookieStore, egressAllowlist, credentialCookie,
+        // 命中的凭据作为该脚本本次执行的 Cookie 注入 http.get（图片代理同源同凭据）。
+        // 按主机注入凭据：脚本声明多个 allowedHosts 时，只有目标主机对应的 Cookie 才会发送。
+        //
+        // 草稿脚本（AI 工坊生成/试跑，location 固定为 test:开头）一律匿名执行：
+        // 试跑发生在用户点“应用”之前，不能让未审核的脚本接触已保存的登录态。
+        // 否则被提示词注入的脚本可以先读取私有页面，再外传到自己的域名。
+        boolean draft = isDraftDefinition(definition);
+        Map<String, String> credentials = draft ? Map.of() : resolveCredentials(definition);
+        // 人机验证得到的 Cookie 和持久浏览器 profile 同样属于登录态，草稿阶段一并关闭。
+        ScriptCookieStore effectiveCookieStore = draft ? null : cookieStore;
+        BrowserPageFetcher effectiveBrowser = draft ? null : browserPageFetcher;
+        if (draft && credentialService != null) {
+            log.debug("draft script executes without credentials, name={}", sourceName);
+        }
+        bindings.putMember("http", new ScriptHttpClient(properties, egressGuard, transport(),
+                scriptAllowedHosts, effectiveBrowser, sourceName, challengeCollector,
+                effectiveCookieStore, egressAllowlist, credentials,
                 definition == null || definition.meta() == null ? List.of()
                         : definition.meta().getChallengeIgnoreSelectors(),
                 definition == null || definition.meta() == null ? List.of()
                         : definition.meta().getChallengeIgnoreText()));
         // 浏览器渲染按需使用，地址同样受 allowedHosts 与 SSRF 校验约束；
         // 只在静态 HTML 拿不到视频地址时调用，避免每次搜索都启动 Chrome。
-        bindings.putMember("browser", new ScriptBrowser(browserPageFetcher, scriptAllowedHosts,
+        // 草稿脚本传 null：ScriptBrowser 会返回空串，不会使用带登录态的持久 profile。
+        bindings.putMember("browser", new ScriptBrowser(effectiveBrowser, scriptAllowedHosts,
                 definition == null || definition.meta() == null ? List.of()
                         : definition.meta().getChallengeIgnoreSelectors(),
                 definition == null || definition.meta() == null ? List.of()
@@ -615,32 +647,48 @@ public class GalleryScriptEngine {
     }
 
     /**
-     * 按脚本 allowedHosts 顺序查当前用户的已存凭据（AES 加密存储，按需解密）
+     * 按脚本 allowedHosts 收集本机已存凭据（AES 加密存储，按需解密）。
+     *
+     * 返回“凭据主机 → Cookie 映射”，由 ScriptHttpClient 在每次请求时按目标主机筛选；
+     * 不能取第一个命中的凭据注入整次执行，否则脚本访问第三方站点会带走登录态。
      */
-    private String resolveCredentialCookie(ScriptDefinition definition) {
+    private Map<String, String> resolveCredentials(ScriptDefinition definition) {
         if (credentialService == null
                 || definition == null || definition.meta() == null) {
-            return "";
+            return Map.of();
         }
         List<String> hosts = definition.meta().getAllowedHosts();
         if (hosts == null) {
-            return "";
+            return Map.of();
         }
+        Map<String, String> resolved = new LinkedHashMap<>();
         for (String host : hosts) {
-            if (host == null || host.isBlank()) {
+            String normalizedHost = CredentialHosts.normalize(host);
+            if (normalizedHost == null) {
                 continue;
             }
             try {
-                String credential = credentialService.getCredential(host.trim());
+                String credential = credentialService.getCredential(normalizedHost);
                 if (credential != null && !credential.isBlank()) {
-                    return credential;
+                    resolved.put(normalizedHost, credential);
                 }
             } catch (RuntimeException e) {
                 log.warn("读取本机凭据失败, host={}, reason={}",
-                        host, e.getMessage());
+                        normalizedHost, e.getMessage());
             }
         }
-        return "";
+        return Map.copyOf(resolved);
+    }
+
+    /**
+     * 是否为未应用的草稿脚本（AI 工坊生成/试跑）。
+     *
+     * {@link #buildDefinition(String, String)} 会用 {@code test:} 前缀标记临时脚本；
+     * 注册表里的脚本使用 {@code db:} 或 {@code classpath:} 前缀。
+     */
+    private static boolean isDraftDefinition(ScriptDefinition definition) {
+        return definition != null && definition.location() != null
+                && definition.location().startsWith("test:");
     }
 
     @PreDestroy

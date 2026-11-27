@@ -14,11 +14,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * LLM 提供者注册表（A4.1 §9.1）：按角色解析 provider/model，支持运行时刷新
- * 配置来源由 {@link LlmConfigService} 决定（DB 覆盖 > 配置文件 > nexus.ai）。
- * 管理员更新配置后发布 {@link LlmConfigChangedEvent}，本类监听并重建，**无需重启**。
+ * 配置来源由 {@link LlmConfigService} 决定（DB 覆盖 > 配置文件 > atsume.ai）。
+ * 配置更新后发布 {@link LlmConfigChangedEvent}，本类监听并重建，**无需重启**。
  *
- * 启动阶段不再在构造器里刷新：解析配置会查数据库并创建 LangChain4j 模型，
- * 只有 AI 功能才需要。第一次使用时初始化，正常启动则由后台预热完成。
+ * 构造阶段不刷新：解析配置会查数据库并创建 LangChain4j 模型，只有 AI 功能才需要。
+ * 第一次使用时初始化，正常启动由后台预热完成。
  *
  * @author elaina
  */
@@ -99,7 +99,7 @@ public class LlmProviderRegistry {
                 modelMap.put(role, model);
                 streamingMap.put(role, streamingModel);
             } catch (RuntimeException e) {
-                // 单个角色配置错误不能影响其他角色，管理员改回正确配置后再次刷新即可恢复。
+                // 单个角色配置错误不能影响其他角色，配置改回正确值后再次刷新即可恢复。
                 log.warn("build llm model failed, role={}, baseUrl={}, reason={}",
                         role.getValue(), config.baseUrl(), e.getMessage());
             }

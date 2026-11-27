@@ -58,10 +58,11 @@ public final class CdpPageFetcher {
             int port = freePort();
             List<String> command = new ArrayList<>();
             command.add(chromePath);
+            if (browser.getHeadlessFlag() != null && !browser.getHeadlessFlag().isBlank()) {
+                command.add(browser.getHeadlessFlag());
+            }
             command.add("--remote-debugging-port=" + port);
-            command.add("--remote-allow-origins=*");
             command.add("--disable-gpu");
-            command.add("--no-sandbox");
             command.add("--disable-dev-shm-usage");
             command.add("--disable-blink-features=AutomationControlled");
             command.add("--disable-features=AutomationControlled,IsolateOrigins,site-per-process");
@@ -94,18 +95,25 @@ public final class CdpPageFetcher {
             cdp.send("Page.enable", Map.of());
             cdp.send("Runtime.enable", Map.of());
             cdp.send("Network.enable", Map.of());
+            enableRequestInterception(cdp);
             cdp.send("Page.addScriptToEvaluateOnNewDocument", Map.of("source", STEALTH_SCRIPT));
             cdp.send("Page.navigate", Map.of("url", url));
             waitReady(cdp, timeoutMillis);
+            String finalUrl = finalLocation(cdp);
+            if (!BrowserUrlGuard.isSafeFinalUrl(finalUrl)) {
+                // 页面可能被 302 或前端跳转带到本机/内网地址；
+                // 即使请求已经发出，也不能把内网页面内容交给脚本。
+                log.warn("cdp browser blocked non-public final location, host={}",
+                        BrowserUrlGuard.safeHost(finalUrl));
+                return null;
+            }
             Object html = cdp.evaluate("document.documentElement.outerHTML");
             if (html == null || String.valueOf(html).isBlank()) {
                 return null;
             }
-            Document document = Jsoup.parse(String.valueOf(html), url);
-            log.info("cdp page fetched, host={}, title={}, size={}, body={}", safeHost(url),
-                    document.title(), String.valueOf(html).length(),
-                    document.body() == null ? "" : document.body().text()
-                            .substring(0, Math.min(300, document.body().text().length())));
+            Document document = Jsoup.parse(String.valueOf(html), finalUrl);
+            log.info("cdp page fetched, host={}, title={}, size={}", safeHost(url),
+                    document.title(), String.valueOf(html).length());
             return document;
         } catch (Exception e) {
             log.warn("cdp browser fetch failed, host={}, reason={}", safeHost(url),
@@ -127,6 +135,27 @@ public final class CdpPageFetcher {
         }
     }
 
+    /**
+     * 开启 CDP Fetch 域的请求拦截。必须在导航之前调用，否则首批子资源不会被暂停。
+     */
+    private static void enableRequestInterception(Cdp cdp) {
+        cdp.send("Fetch.enable", Map.of("patterns", List.of(
+                Map.of("urlPattern", "http://*", "requestStage", "Request"),
+                Map.of("urlPattern", "https://*", "requestStage", "Request"))));
+    }
+
+    /**
+     * 读取页面最终地址；读取失败返回空串，按“不安全”处理（fail-closed）。
+     */
+    private static String finalLocation(Cdp cdp) {
+        try {
+            Object value = cdp.evaluate("location.href");
+            return value == null ? "" : String.valueOf(value);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
     private static int freePort() throws IOException {
         try (ServerSocket socket = new ServerSocket(0)) {
             return socket.getLocalPort();
@@ -144,18 +173,23 @@ public final class CdpPageFetcher {
             cdp.send("Page.enable", Map.of());
             cdp.send("Runtime.enable", Map.of());
             cdp.send("Network.enable", Map.of());
+            enableRequestInterception(cdp);
             cdp.send("Page.addScriptToEvaluateOnNewDocument", Map.of("source", STEALTH_SCRIPT));
             cdp.send("Page.navigate", Map.of("url", url));
             waitReady(cdp, timeoutMillis);
+            String finalUrl = finalLocation(cdp);
+            if (!BrowserUrlGuard.isSafeFinalUrl(finalUrl)) {
+                log.warn("remote cdp browser blocked non-public final location, host={}",
+                        BrowserUrlGuard.safeHost(finalUrl));
+                return null;
+            }
             Object html = cdp.evaluate("document.documentElement.outerHTML");
             if (html == null || String.valueOf(html).isBlank()) {
                 return null;
             }
-            Document document = Jsoup.parse(String.valueOf(html), url);
-            log.info("remote cdp page fetched, host={}, title={}, size={}, body={}",
-                    safeHost(url), document.title(), String.valueOf(html).length(),
-                    document.body() == null ? "" : document.body().text()
-                            .substring(0, Math.min(300, document.body().text().length())));
+            Document document = Jsoup.parse(String.valueOf(html), finalUrl);
+            log.info("remote cdp page fetched, host={}, title={}, size={}",
+                    safeHost(url), document.title(), String.valueOf(html).length());
             return document;
         } catch (Exception e) {
             log.warn("remote cdp browser fetch failed, host={}, reason={}", safeHost(url),
@@ -327,10 +361,83 @@ public final class CdpPageFetcher {
                             future.complete(resultMap);
                         }
                     }
+                    return;
+                }
+                if ("Fetch.requestPaused".equals(message.get("method"))) {
+                    handlePausedRequest(message);
                 }
             } catch (RuntimeException e) {
                 log.debug("parse cdp message failed, reason={}", e.getMessage());
             }
+        }
+
+        /**
+         * 逐个请求放行或拒绝。事件回调运行在 WebSocket 读线程上，所以只用
+         * fire-and-forget 发送命令：如果在这里等待响应，响应也会排到同一个读线程上，造成死锁。
+         */
+        private void handlePausedRequest(Map<String, Object> message) {
+            Object paramsValue = message.get("params");
+            if (!(paramsValue instanceof Map<?, ?> params)) {
+                return;
+            }
+            Object requestId = params.get("requestId");
+            if (requestId == null) {
+                return;
+            }
+            Object requestValue = params.get("request");
+            String url = requestValue instanceof Map<?, ?> request
+                    && request.get("url") != null ? String.valueOf(request.get("url")) : "";
+            if (BrowserRequestPolicy.isAllowedRequest(url)) {
+                String requestIdText = String.valueOf(requestId);
+                // 放行失败时把请求显式失败掉：否则它会一直停在 Fetch 拦截里，页面等不到超时。
+                sendAsync("Fetch.continueRequest", Map.of("requestId", requestIdText),
+                        () -> failRequest(requestIdText));
+            } else {
+                log.debug("cdp blocked non-public request, host={}",
+                        BrowserUrlGuard.safeHost(url));
+                failRequest(String.valueOf(requestId));
+            }
+        }
+
+        private void failRequest(String requestId) {
+            sendAsync("Fetch.failRequest", Map.of(
+                    "requestId", requestId,
+                    "errorReason", "BlockedByClient"), null);
+        }
+
+        /**
+         * 只把命令写进 WebSocket，不等待 CDP 响应；响应带回来的 id 没有注册 pending，
+         * 会被当作未知消息忽略。
+         *
+         * 事件回调运行在 WebSocket 读线程上，不能阻塞等待响应：如果在这里 get()，
+         * 响应会排到同一个读线程后面，造成死锁。失败时执行 onFailure 做兜底。
+         */
+        private void sendAsync(String method, Map<String, Object> params, Runnable onFailure) {
+            long id = ids.incrementAndGet();
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("id", id);
+            payload.put("method", method);
+            payload.put("params", params);
+            CompletableFuture<WebSocket> sent;
+            try {
+                sent = socket.sendText(JsonUtils.toJson(payload), true);
+            } catch (RuntimeException e) {
+                log.warn("cdp async command failed, method={}, reason={}", method,
+                        e.getClass().getSimpleName());
+                if (onFailure != null) {
+                    onFailure.run();
+                }
+                return;
+            }
+            sent.whenComplete((ignored, error) -> {
+                if (error != null) {
+                    log.warn("cdp async command failed, method={}, reason={}", method,
+                            error.getClass().getSimpleName());
+                    if (onFailure != null) {
+                        onFailure.run();
+                    }
+                }
+            });
         }
     }
 }

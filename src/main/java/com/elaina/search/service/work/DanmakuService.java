@@ -361,7 +361,7 @@ public class DanmakuService {
         String signature = sign(uri.getPath(), timestamp);
         Request request = new Request.Builder()
                 .url(url)
-                .header("User-Agent", "NexusSearch/1.0")
+                .header("User-Agent", "Atsume/1.0")
                 .header("X-Auth", "1")
                 .header("X-AppId", properties.getDandanAppId())
                 .header("X-Timestamp", String.valueOf(timestamp))

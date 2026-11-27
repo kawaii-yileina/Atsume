@@ -31,7 +31,7 @@ public interface WebEngineStrategy {
      *
      * @param keyword 关键词
      * @param limit   最多返回条数
-     * @param request 当前用户 Cookie、UA 和验证码收集器
+     * @param request 当前请求的 Cookie、UA 和验证码收集器
      * @return 搜索结果
      */
     default List<WebResult> search(String keyword, int limit, WebEngineRequest request) {
