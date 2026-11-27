@@ -11,6 +11,7 @@
 
 #include <optional>
 
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 
@@ -43,26 +44,34 @@ typedef struct _VideoOutputConfiguration {
 
 class VideoOutput {
  public:
-  int64_t texture_id() const { return texture_id_; }
+  int64_t texture_id() const { return texture_id_.load(); }
   int64_t width() const {
     // H/W
-    if (surface_manager_ != nullptr && texture_id_) {
+    if (surface_manager_ != nullptr && texture_id_.load()) {
       return surface_manager_->width();
     }
     // S/W
-    if (pixel_buffer_ != nullptr && texture_id_) {
-      return pixel_buffer_textures_.at(texture_id_)->width;
+    if (pixel_buffer_ != nullptr && texture_id_.load()) {
+      std::lock_guard<std::mutex> lock(textures_mutex_);
+      auto it = pixel_buffer_textures_.find(texture_id_.load());
+      if (it != pixel_buffer_textures_.end()) {
+        return it->second->width;
+      }
     }
     return width_.value_or(1);
   }
   int64_t height() const {
     // H/W
-    if (surface_manager_ != nullptr && texture_id_) {
+    if (surface_manager_ != nullptr && texture_id_.load()) {
       return surface_manager_->height();
     }
     // S/W
-    if (pixel_buffer_ != nullptr && texture_id_) {
-      return pixel_buffer_textures_.at(texture_id_)->height;
+    if (pixel_buffer_ != nullptr && texture_id_.load()) {
+      std::lock_guard<std::mutex> lock(textures_mutex_);
+      auto it = pixel_buffer_textures_.find(texture_id_.load());
+      if (it != pixel_buffer_textures_.end()) {
+        return it->second->height;
+      }
     }
     return height_.value_or(1);
   }
@@ -80,8 +89,6 @@ class VideoOutput {
   void SetSize(std::optional<int64_t> width, std::optional<int64_t> height);
 
  private:
-  void NotifyRender();
-
   void Render();
 
   void CheckAndResize();
@@ -95,27 +102,85 @@ class VideoOutput {
 
   int64_t GetVideoHeight();
 
+  /// 读取 mpv 的 `video-out-params`，返回显示尺寸与旋转角度。
+  /// 属性不存在时返回 false，不修改输出参数。
+  bool ReadVideoOutParams(int64_t& display_width,
+                          int64_t& display_height,
+                          int64_t& rotation);
+
+  // 跨线程协作：mpv 回调线程、Flutter 纹理回调线程与析构线程可能同时
+  // 接触 VideoOutput。lifetime_ 是所有异步操作的共享门闩，在 VideoOutput
+  // 释放后仍由回调上下文持有，回调据此判断能否继续访问 this。
+  struct Lifetime {
+    std::mutex mutex;
+    std::condition_variable cv;
+    // 已受理但尚未结束的异步操作数量。
+    int pending_operations = 0;
+    // 析构开始后置 false，不再受理新操作。
+    bool accepting = true;
+    // 析构开始后置 true，已排队但未开始的操作直接跳过。
+    bool disposed = false;
+  };
+
+  // 交给 mpv 更新回调的上下文。只持有 lifetime_ 与线程池指针，
+  // 不依赖 VideoOutput 存活。
+  struct RenderContext {
+    RenderContext(std::shared_ptr<Lifetime> lifetime,
+                  ThreadPool* thread_pool,
+                  VideoOutput* owner)
+        : lifetime(std::move(lifetime)),
+          thread_pool(thread_pool),
+          owner(owner) {}
+    std::shared_ptr<Lifetime> lifetime;
+    ThreadPool* thread_pool;
+    // 仅在 lifetime->accepting 为 true 且操作已登记后使用。
+    VideoOutput* owner;
+  };
+
+  static void OnRenderUpdate(void* context);
+
+  /// 受理一个操作，返回是否成功。析构开始后返回 false。
+  static bool TryStartOperation(const std::shared_ptr<Lifetime>& lifetime);
+
+  /// 结束一个已受理的操作并唤醒等待中的析构线程。
+  static void FinishOperation(const std::shared_ptr<Lifetime>& lifetime);
+
+  /// 把操作投递到线程池并登记到 lifetime_。
+  void PostOperation(std::function<void()> operation);
+
+  /// 在线程池中执行“检查尺寸 + 渲染”，析构开始后跳过。
+  void RunRenderCycle(const std::shared_ptr<Lifetime>& lifetime);
+
+  /// 在线程池中重建纹理，析构开始后跳过。
+  void RunResizeOperation(const std::shared_ptr<Lifetime>& lifetime,
+                          int64_t required_width,
+                          int64_t required_height);
+
+  /// 为当前 render_context_ 安装更新回调。
+  void AttachUpdateCallback();
+
   std::optional<int64_t> height_ = std::nullopt;
   std::optional<int64_t> width_ = std::nullopt;
   VideoOutputConfiguration configuration_ = VideoOutputConfiguration{};
 
   mpv_handle* handle_ = nullptr;
   mpv_render_context* render_context_ = nullptr;
-  int64_t texture_id_ = 0;
+  std::atomic<int64_t> texture_id_{0};
   flutter::PluginRegistrarWindows* registrar_ = nullptr;
   ThreadPool* thread_pool_ref_ = nullptr;
   // For preventing any asynchronous operations (primarily texture objects
   // deletion after unregister in |Resize|) access this object after
   // destruction.
-  bool destroyed_ = false;
+  std::atomic<bool> destroyed_{false};
 
-  // Resize 需要等 Flutter 完成旧纹理注销后再改底层 surface，否则存在
-  // “Flutter 还在读、surface 已经被 resize”的竞态。析构时等待这些回调结束。
-  std::mutex resize_mutex_ = std::mutex();
-  std::condition_variable resize_cv_ = std::condition_variable();
-  int pending_resizes_ = 0;
+  std::shared_ptr<Lifetime> lifetime_ = std::make_shared<Lifetime>();
 
-  std::mutex textures_mutex_ = std::mutex();
+  // mpv 更新回调上下文，析构时在 |mpv_render_context_free| 之后释放。
+  RenderContext* render_context_data_ = nullptr;
+
+  // 纹理表会被 Flutter raster 线程与渲染线程同时访问，所有读写都要持锁；
+  // width()/height() 是 const 方法，所以互斥量需要 mutable。
+  mutable std::mutex textures_mutex_ = std::mutex();
 
   std::unordered_map<int64_t, std::unique_ptr<flutter::TextureVariant>>
       texture_variants_ = {};

@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 if ([string]::IsNullOrWhiteSpace($ExePath)) {
-    $ExePath = Join-Path $repoRoot "client\build\windows\x64\runner\Release\nexus_desktop.exe"
+    $ExePath = Join-Path $repoRoot "client\build\windows\x64\runner\Release\atsume.exe"
 }
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
     $DataDir = Join-Path $repoRoot ".cache\startup-measure"
@@ -24,12 +24,12 @@ if (-not (Test-Path $ExePath)) {
 New-Item -ItemType Directory -Force $DataDir | Out-Null
 
 # 环境变量由被测进程继承，客户端据此把数据、日志、临时文件都放测试目录。
-$env:NEXUS_DATA_DIR = $DataDir
-Remove-Item Env:\NEXUS_BACKEND_JAR -ErrorAction SilentlyContinue
-Remove-Item Env:\NEXUS_SCRIPT_EXTERNAL_DIR -ErrorAction SilentlyContinue
+$env:ATSUME_DATA_DIR = $DataDir
+Remove-Item Env:\ATSUME_BACKEND_JAR -ErrorAction SilentlyContinue
+Remove-Item Env:\ATSUME_SCRIPT_EXTERNAL_DIR -ErrorAction SilentlyContinue
 
 $clientLog = Join-Path $DataDir "logs\client.log"
-$backendLog = Join-Path $DataDir "logs\nexus-search.log"
+$backendLog = Join-Path $DataDir "logs\atsume.log"
 
 function Get-MarkTime {
     param([string]$Pattern, [string[]]$Lines)
@@ -39,6 +39,44 @@ function Get-MarkTime {
         }
     }
     return $null
+}
+
+# 只读新增内容：每轮启动前把偏移归零，之后按字节偏移增量读取。
+# 之前每次全量 Get-Content 整个日志，测量线程和磁盘 IO 会干扰被测启动。
+function Reset-LogOffset {
+    $script:logOffset = 0
+}
+
+function Read-NewLogLines {
+    param([string]$Path)
+    if (-not (Test-Path $Path)) {
+        return @()
+    }
+    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try {
+        if ($stream.Length -lt $script:logOffset) {
+            $script:logOffset = 0
+        }
+        $stream.Seek($script:logOffset, 'Begin') | Out-Null
+        $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+        $text = $reader.ReadToEnd()
+        $end = $stream.Position
+        if ($text.Length -eq 0) {
+            return @()
+        }
+        $cut = $text.LastIndexOf("`n")
+        if ($cut -lt 0) {
+            # 写了一半的行：不推进偏移，等下一次读到完整行。
+            return @()
+        }
+        $tail = $text.Substring($cut + 1)
+        $script:logOffset = $end - [System.Text.Encoding]::UTF8.GetByteCount($tail)
+        $complete = $text.Substring(0, $cut + 1)
+        return @($complete -split "`r?`n" | Where-Object { $_ -ne '' })
+    }
+    finally {
+        $stream.Dispose()
+    }
 }
 
 function Stop-RunProcesses {
@@ -69,6 +107,7 @@ $results = @()
 for ($run = 1; $run -le $Runs; $run++) {
     Remove-Item $clientLog -ErrorAction SilentlyContinue
     Remove-Item $backendLog -ErrorAction SilentlyContinue
+    Reset-LogOffset
 
     $startedAt = Get-Date
     $process = Start-Process -FilePath $ExePath -PassThru
@@ -80,17 +119,19 @@ for ($run = 1; $run -le $Runs; $run++) {
     $backendReady = $null
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 100
-        if (-not $firstFrame -and (Test-Path $clientLog)) {
-            $lines = Get-Content $clientLog -Encoding UTF8 -ErrorAction SilentlyContinue
-            $firstFrame = Get-MarkTime '首帧渲染完成' $lines
-            $workspaceFrame = Get-MarkTime '工作区首帧' $lines
-        }
-        if (-not $backendReady -and (Test-Path $clientLog)) {
-            $readyLine = Get-Content $clientLog -Encoding UTF8 -ErrorAction SilentlyContinue |
-                Where-Object { $_ -match '后端就绪，耗时 (\d+)ms' } |
-                Select-Object -First 1
-            if ($readyLine -and $readyLine -match '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})') {
-                $backendReady = [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss.fff', $null)
+        $newLines = Read-NewLogLines $clientLog
+        if ($newLines.Count -gt 0) {
+            if (-not $firstFrame) {
+                $firstFrame = Get-MarkTime '首帧渲染完成' $newLines
+                $workspaceFrame = Get-MarkTime '工作区首帧' $newLines
+            }
+            if (-not $backendReady) {
+                $readyLine = $newLines |
+                    Where-Object { $_ -match '后端就绪，耗时 (\d+)ms' } |
+                    Select-Object -First 1
+                if ($readyLine -and $readyLine -match '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})') {
+                    $backendReady = [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss.fff', $null)
+                }
             }
         }
         if ($firstFrame -and $workspaceFrame -and $backendReady) {

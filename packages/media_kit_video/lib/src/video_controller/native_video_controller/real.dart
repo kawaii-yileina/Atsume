@@ -74,7 +74,7 @@ class NativeVideoController extends PlatformVideoController {
         height = configuration.height {
     videoParamsSubscription = player.stream.videoParams.listen(
       (event) => lock.synchronized(() async {
-        // NexusSearch 补丁：上层调用 setSize 指定了输出纹理尺寸后，
+        // Atsume 补丁：上层调用 setSize 指定了输出纹理尺寸后，
         // 视频本身的分辨率变化不应再覆盖它；否则窗口/全屏放大又会退回源分辨率。
         if (this.width != null && this.height != null) {
           return;
