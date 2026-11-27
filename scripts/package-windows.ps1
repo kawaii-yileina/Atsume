@@ -64,6 +64,13 @@ function Get-FolderSizeMb([string]$Path) {
     return [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB, 1)
 }
 
+# 仓库不跟踪 vendor/，缺少 libmpv 时先从 Releases 下载并校验，避免构建到一半才报错。
+$libmpvDll = Join-Path $root "vendor\mpv\windows-x64\libmpv-2.dll"
+if (-not (Test-Path $libmpvDll)) {
+    Write-Step "准备 libmpv"
+    & (Join-Path $PSScriptRoot "fetch-libmpv.ps1")
+}
+
 # 把后端 jar 内嵌的 sqlite-jdbc 原生库裁到只剩 Windows x86_64 的方案暂时搁置：
 # Spring Boot 要求嵌套 jar 以 STORED 方式存放，而 .NET 的 ZipArchive 只能写 Deflate，
 # 改写后启动会报 "Cannot load driver class: org.sqlite.JDBC"。

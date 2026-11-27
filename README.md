@@ -51,15 +51,23 @@ Atsume 不在远端跑业务服务。客户端启动时带起一个只监听本�
 
 仓库不带 `libmpv-2.dll`。这个文件按 GPL 发布，大小约 98 MB，不适合放进 Git 仓库，但构建和运行都离不开它。
 
-构建前把它放到：
+最省事的方式是运行下载脚本：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-libmpv.ps1
+```
+
+脚本从 Atsume 的 Releases 下载固定版本 `v0.42.0-102-g9c3a0f903`，校验 SHA-256 后放到：
 
 ```text
 vendor/mpv/windows-x64/libmpv-2.dll
 ```
 
-`media_kit_libs_windows_video` 在构建时提供的是 libmpv 0.36 的头文件和导入库，运行时要的是这份 0.42 DLL。发布目录里只能有一份 `libmpv-2.dll`，两份同名文件同时存在会直接崩溃。
+文件已存在且校验通过时，脚本会直接跳过；`package-windows.ps1` 发现文件缺失也会自动调用它。网络受限时可以用 `-Url` 或环境变量 `ATSUME_LIBMPV_URL` 指向镜像。
 
-[media-kit 的预编译发布](https://github.com/media-kit/libmpv-win32-video-cmake/releases) 里，`mpv-dev-x86_64-*.7z` 解压后就包含 `libmpv-2.dll`。发布页给的是较新的构建，和 `0.1.0-alpha` 使用的 `v0.42.0-102-g9c3a0f903` 不是同一份，SHA-256 见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。换版本后请至少跑一遍播放、HLS 和超分。
+也可以手动下载后放到同一路径。备选来源是 [media-kit 的预编译发布](https://github.com/media-kit/libmpv-win32-video-cmake/releases)，`mpv-dev-x86_64-*.7z` 解压后包含 `libmpv-2.dll`。那份是较新的构建，和 `0.1.0-alpha` 使用的版本不同，SHA-256 见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)；换版本后请至少跑一遍播放、HLS 和超分。
+
+`media_kit_libs_windows_video` 在构建时提供的是 libmpv 0.36 的头文件和导入库，运行时要的是这份 0.42 DLL。发布目录里只能有一份 `libmpv-2.dll`，两份同名文件同时存在会直接崩溃。
 
 文件缺失时，CMake 会直接报错并提示这个路径，不会生成一个能启动但播不了视频的包。
 
@@ -92,12 +100,13 @@ powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 
 脚本会依次完成：
 
-1. `mvn -DskipTests package` 生成后端 jar；
-2. `flutter build windows --release` 构建客户端；
-3. 用 jlink 生成精简 JRE；
-4. 整理 `dist\Atsume-<版本>` 发布目录；
-5. 生成免安装 ZIP；
-6. 用 NSIS 生成安装包和 SHA-256。
+1. 检查 libmpv，缺失时先下载并校验；
+2. `mvn -DskipTests package` 生成后端 jar；
+3. `flutter build windows --release` 构建客户端；
+4. 用 jlink 生成精简 JRE；
+5. 整理 `dist\Atsume-<版本>` 发布目录；
+6. 生成免安装 ZIP；
+7. 用 NSIS 生成安装包和 SHA-256。
 
 Maven、pub、Gradle、NuGet 的缓存都写在项目内的 `.cache\`，不会占用 C 盘用户目录。
 
@@ -162,6 +171,7 @@ http://127.0.0.1:17890/api/system/ready
 | `src/main/resources/scripts/` | 内置内容源脚本 |
 | `packages/media_kit_video/` | 本地修补的 media_kit_video |
 | `scripts/package-windows.ps1` | Windows 发布包脚本 |
+| `scripts/fetch-libmpv.ps1` | 下载并校验 libmpv |
 | `scripts/installer/atsume.nsi` | NSIS 安装包脚本 |
 | `vendor/mpv/` | 本机放置 libmpv 的位置，不随仓库分发 |
 
