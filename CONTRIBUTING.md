@@ -2,7 +2,7 @@
 
 Atsume 以 GPL-3.0 发布。提交代码即表示你同意按 GPL-3.0 分发该贡献，并确认你有权提交相关内容。
 
-提交前先看一下 [README](./README.md) 的构建一节。没装 libmpv 时，客户端构建会直接失败。
+提交前先看一下下面的环境、libmpv 和构建步骤。没装 libmpv 时，客户端构建会直接失败。
 
 ## 开发环境
 
@@ -11,6 +11,18 @@ Atsume 以 GPL-3.0 发布。提交代码即表示你同意按 GPL-3.0 分发该�
 - Maven 3.9+
 - Flutter 3.50+
 - Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载
+
+## 准备 libmpv
+
+仓库不带 `libmpv-2.dll`，构建和运行都需要它。运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-libmpv.ps1
+```
+
+脚本从 Releases 的 `libmpv-0.42.0` 下载 `v0.42.0-102-g9c3a0f903`，校验 SHA-256 后放到 `vendor/mpv/windows-x64/libmpv-2.dll`。文件已存在且校验通过时跳过；`package-windows.ps1` 发现缺失也会自动调用它。
+
+也可以手动下载后放到同一路径。`0.1.0-alpha` 使用的版本是 `v0.42.0-102-g9c3a0f903`，SHA-256 见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)；换版本后至少跑一遍播放、HLS 和超分。发布目录里只能有一份 `libmpv-2.dll`。
 
 ## 构建与测试
 
@@ -31,11 +43,13 @@ flutter test
 flutter build windows --release
 ```
 
-生成 Windows 发布包：
+## 打包
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 ```
+
+脚本会生成 `dist\Atsume-<版本>` 发布目录、免安装 ZIP 和 NSIS 安装包。NSIS 默认找 `.cache\tools\nsis\Bin\makensis.exe`，也可以放在 `PATH` 里；只出免安装 ZIP 时加 `-SkipInstaller`。
 
 打包脚本会把 Maven、pub、Gradle、NuGet 的缓存写到项目内的 `.cache\`，不会占用 C 盘用户目录。
 
