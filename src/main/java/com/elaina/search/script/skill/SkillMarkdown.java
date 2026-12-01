@@ -3,7 +3,7 @@ package com.elaina.search.script.skill;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * 标准 {@code SKILL.md} 解析器：可选 YAML frontmatter（name/description）+ Markdown 正文。
@@ -44,10 +44,10 @@ public final class SkillMarkdown {
             }
         }
         body = body.trim();
-        String name = StrUtil.blankToDefault(frontmatter.get("name"), fallbackName);
-        String title = StrUtil.blankToDefault(firstHeading(body),
-                StrUtil.blankToDefault(frontmatter.get("title"), name));
-        String description = StrUtil.blankToDefault(frontmatter.get("description"), firstParagraph(body));
+        String name = StringUtils.defaultIfBlank(frontmatter.get("name"), fallbackName);
+        String title = StringUtils.defaultIfBlank(firstHeading(body),
+                StringUtils.defaultIfBlank(frontmatter.get("title"), name));
+        String description = StringUtils.defaultIfBlank(frontmatter.get("description"), firstParagraph(body));
         return new Skill(name, title, description, body);
     }
 

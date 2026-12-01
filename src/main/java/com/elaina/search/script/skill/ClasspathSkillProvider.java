@@ -13,7 +13,7 @@ import java.util.stream.Stream;
 
 import com.elaina.search.config.script.ScriptProperties;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -99,7 +99,7 @@ public class ClasspathSkillProvider implements SkillProvider {
 
     @Override
     public Optional<Skill> get(String name) {
-        if (name == null || name.isBlank()) {
+        if (StringUtils.isBlank(name)) {
             return Optional.empty();
         }
         ensureLoaded();
@@ -126,7 +126,7 @@ public class ClasspathSkillProvider implements SkillProvider {
 
     private void loadExternalDirs(Map<String, Skill> map) {
         for (String dir : externalDirs) {
-            if (StrUtil.isBlank(dir)) {
+            if (StringUtils.isBlank(dir)) {
                 continue;
             }
             Path root = Path.of(dir.trim());
@@ -153,7 +153,7 @@ public class ClasspathSkillProvider implements SkillProvider {
 
     private void put(Map<String, Skill> map, String fallbackName, String content, String location) {
         Skill skill = SkillMarkdown.parse(fallbackName, content);
-        if (StrUtil.isBlank(skill.name())) {
+        if (StringUtils.isBlank(skill.name())) {
             log.warn("技能缺少名称，跳过: {}", location);
             return;
         }
@@ -169,7 +169,7 @@ public class ClasspathSkillProvider implements SkillProvider {
      */
     private String classpathFallbackName(Resource resource) {
         String filename = resource.getFilename();
-        if (filename == null || filename.isBlank()) {
+        if (StringUtils.isBlank(filename)) {
             return "";
         }
         if (SKILL_FILE.equalsIgnoreCase(filename)) {

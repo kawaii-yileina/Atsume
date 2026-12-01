@@ -1,5 +1,6 @@
 package com.elaina.search.ai.llm;
 
+import com.elaina.search.ai.trace.LlmCallRecorder;
 import com.elaina.search.service.llm.LlmConfigService;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +40,8 @@ class LlmProviderRegistryTest {
         when(configService.resolve(LlmRole.QUALITY)).thenReturn(new ResolvedLlmConfig(
                 LlmRole.QUALITY, "https://a/v1", "k", "main-model", 0.2, 100, 30, true, "AI"));
 
-        LlmProviderRegistry registry = new LlmProviderRegistry(configService, new LlmProperties());
+        LlmProviderRegistry registry = new LlmProviderRegistry(configService, new LlmProperties(),
+                mock(LlmCallRecorder.class));
         assertTrue(registry.available(LlmRole.DOCTOR));
         assertEquals("doctor-model", registry.get(LlmRole.DOCTOR).modelName());
         assertNotNull(registry.getChatModel(LlmRole.DOCTOR));
@@ -52,7 +54,8 @@ class LlmProviderRegistryTest {
     void should_refresh_on_config_change() {
         when(configService.resolve(any())).thenReturn(new ResolvedLlmConfig(
                 LlmRole.DOCTOR, "https://a/v1", "k", "model-v1", 0.2, 100, 30, true, "DB"));
-        LlmProviderRegistry registry = new LlmProviderRegistry(configService, new LlmProperties());
+        LlmProviderRegistry registry = new LlmProviderRegistry(configService, new LlmProperties(),
+                mock(LlmCallRecorder.class));
         assertEquals("model-v1", registry.get(LlmRole.DOCTOR).modelName());
 
         when(configService.resolve(any())).thenReturn(new ResolvedLlmConfig(

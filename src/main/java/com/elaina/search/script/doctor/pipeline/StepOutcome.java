@@ -1,5 +1,7 @@
 package com.elaina.search.script.doctor.pipeline;
 
+import com.elaina.search.script.doctor.pipeline.graph.WorkflowGraph;
+
 import java.util.List;
 
 /**
@@ -58,8 +60,12 @@ public sealed interface StepOutcome {
         return new Skip(eventStatus, summary, detailJson);
     }
 
-    static Fail fail(String eventStatus, String summary, String detailJson, List<String> feedback) {
-        return new Fail(eventStatus, summary, detailJson,
+    /**
+     * @param cause 失败归因，工作流图据此决定重写、重试还是终止
+     */
+    static Fail fail(FailureCause cause, String eventStatus, String summary,
+                     String detailJson, List<String> feedback) {
+        return new Fail(cause, eventStatus, summary, detailJson,
                 feedback == null ? List.of() : List.copyOf(feedback));
     }
 
@@ -106,10 +112,17 @@ public sealed interface StepOutcome {
     }
 
     /**
-     * 步骤未通过，带着反馈按边决定去向（默认结束本轮，交给下一轮重新生成）
+     * 步骤未通过，带着归因和反馈按边决定去向
      */
-    record Fail(String eventStatus, String summary, String detailJson,
+    record Fail(FailureCause cause, String eventStatus, String summary, String detailJson,
                 List<String> feedback) implements StepOutcome {
+
+        public Fail {
+            if (cause == null) {
+                throw new IllegalArgumentException("步骤失败必须给出归因");
+            }
+            feedback = feedback == null ? List.of() : List.copyOf(feedback);
+        }
 
         @Override
         public OutcomeKind kind() {

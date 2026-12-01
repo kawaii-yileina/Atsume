@@ -88,6 +88,28 @@ class PinnedForwardProxyTest {
     }
 
     @Test
+    @DisplayName("上游关闭隧道后客户端连接随之关闭，避免复用已失效的连接")
+    void should_close_client_when_upstream_ends() throws Exception {
+        ServerSocket closing = startClosingServer("bye");
+        PinnedForwardProxy proxy = PinnedForwardProxy.create(null, TEST_RESOLVER);
+        closeables.add(proxy::shutdownForTest);
+
+        try (Socket client = new Socket(InetAddress.getLoopbackAddress(), proxy.port())) {
+            client.setSoTimeout(5000);
+            OutputStream out = client.getOutputStream();
+            out.write(("CONNECT test.local:" + closing.getLocalPort()
+                    + " HTTP/1.1\r\nHost: test.local\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            InputStream input = client.getInputStream();
+            assertTrue(readHeader(input).startsWith("HTTP/1.1 200"));
+            assertEquals("bye", new String(input.readNBytes(3), StandardCharsets.US_ASCII));
+            // 上游已经结束，客户端必须读到 EOF，而不是一直挂到超时
+            assertEquals(-1, input.read());
+        }
+    }
+
+    @Test
     @DisplayName("生产解析器拒绝本机与内网地址，返回 502")
     void should_reject_private_target() throws Exception {
         ServerSocket echo = startEchoServer();
@@ -177,6 +199,25 @@ class PinnedForwardProxyTest {
                 }
             }
         }, "test-http-target");
+        thread.setDaemon(true);
+        thread.start();
+        closeables.add(server::close);
+        return server;
+    }
+
+    /**
+     * 接受连接后写一段数据并立刻关闭，用来模拟上游主动结束隧道。
+     */
+    private ServerSocket startClosingServer(String body) throws IOException {
+        ServerSocket server = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
+        Thread thread = new Thread(() -> {
+            try (Socket socket = server.accept()) {
+                socket.getOutputStream().write(body.getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+            } catch (IOException ignored) {
+                // 测试结束或连接被提前关闭都属于正常情况
+            }
+        }, "test-closing-target");
         thread.setDaemon(true);
         thread.start();
         closeables.add(server::close);

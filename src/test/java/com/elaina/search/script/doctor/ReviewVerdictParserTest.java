@@ -1,9 +1,12 @@
 package com.elaina.search.script.doctor;
+import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.review.ReviewVerdict;
 import com.elaina.search.script.doctor.review.ReviewVerdictParser;
+import com.elaina.search.script.doctor.review.ScriptReviewException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -38,10 +41,18 @@ class ReviewVerdictParserTest {
     }
 
     @Test
-    @DisplayName("输出无法解析时按不安全处理")
-    void should_fail_closed_on_invalid_output() {
-        ReviewVerdict verdict = ReviewVerdictParser.parse("没有 JSON", "m");
-        assertFalse(verdict.safe());
-        assertTrue(verdict.reasons().get(0).contains("无法解析"));
+    @DisplayName("输出无法解析时抛出输出不合法，而不是判定脚本不安全")
+    void should_throw_on_invalid_output() {
+        ScriptReviewException error = assertThrows(ScriptReviewException.class,
+                () -> ReviewVerdictParser.parse("没有 JSON", "m"));
+        assertEquals(FailureCause.MODEL_OUTPUT_INVALID, error.getCauseType());
+    }
+
+    @Test
+    @DisplayName("字符串内带未转义换行也能解析")
+    void should_tolerate_unescaped_newline() {
+        ReviewVerdict verdict = ReviewVerdictParser.parse(
+                "{\"safe\": true, \"reasons\": [\"第一行\n第二行\"]}", "m");
+        assertTrue(verdict.safe());
     }
 }

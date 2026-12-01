@@ -68,7 +68,17 @@ class ScriptRevisionStepServiceImplTest {
 
         service.begin(100L, 2, ScriptPipelineNodeId.STATIC.getName(), "静态检查");
 
-        verify(mapper).update(isNull(), any(UpdateWrapper.class));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<UpdateWrapper<ScriptRevisionStep>> captor =
+                ArgumentCaptor.forClass(UpdateWrapper.class);
+        verify(mapper).update(isNull(), captor.capture());
+        UpdateWrapper<ScriptRevisionStep> update = captor.getValue();
+        // 原 attempt_no 为 1，再次进入同一节点应更新为 2
+        org.junit.jupiter.api.Assertions.assertTrue(
+                update.getSqlSet().contains("attempt_no"), update.getSqlSet());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                update.getParamNameValuePairs().containsValue(2),
+                update.getParamNameValuePairs().toString());
         verify(mapper, never()).insert(any(ScriptRevisionStep.class));
     }
 

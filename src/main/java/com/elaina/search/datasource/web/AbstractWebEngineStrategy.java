@@ -70,6 +70,7 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
         WebEngineRequest safeRequest = request == null ? WebEngineRequest.empty() : request;
         String url = buildSearchUrl(keyword);
         boolean browserAttempted = false;
+        // 少数引擎的搜索结果必须由浏览器渲染才能拿到，标记 browserFirst 的引擎优先走浏览器。
         if (browserFirst() && browserPageFetcher != null && browserPageFetcher.available()) {
             browserAttempted = true;
             try {
@@ -85,6 +86,8 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
                         engine(), NetUtils.maskUrl(url));
             }
         }
+        // 常规引擎先走轻量 HTTP；只有结果为空且尚未用过浏览器时才回退，
+        // 避免同一个查询让浏览器跑两次。
         Document document = fetchWithProtection(url, crawlerProperties.getMaxRedirects(), safeRequest);
         List<WebResult> results = parse(document, limit);
         if (results.isEmpty() && !browserAttempted

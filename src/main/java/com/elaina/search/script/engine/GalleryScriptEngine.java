@@ -379,7 +379,16 @@ public class GalleryScriptEngine {
      */
     public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
                                             Map<String, Object> opts, SearchContext searchContext) {
-        Object result = runInSandbox(definition, searchContext, context -> {
+        return invokeSearch(definition, keyword, page, opts, searchContext, null);
+    }
+
+    /**
+     * 执行 search，并把本次请求的 HTTP 证据写入 evidence
+     */
+    public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
+                                            Map<String, Object> opts, SearchContext searchContext,
+                                            ScriptHttpEvidence evidence) {
+        Object result = runInSandbox(definition, searchContext, evidence, context -> {
             // 以 JSON 为桥接：Map → JSON → 原生 JS 对象，
             // 避免 Map 宿主对象属性访问语义差异（opts.tag 在 Map 上取不到）
             Value optsValue = toJsValue(context, opts);
@@ -444,7 +453,16 @@ public class GalleryScriptEngine {
     @SuppressWarnings("unchecked")
     public Map<String, Object> invokeDetail(ScriptDefinition definition, String url,
                                             SearchContext searchContext) {
-        Object result = runInSandbox(definition, searchContext, context -> {
+        return invokeDetail(definition, url, searchContext, null);
+    }
+
+    /**
+     * 执行 detail，并把本次请求的 HTTP 证据写入 evidence
+     */
+    public Map<String, Object> invokeDetail(ScriptDefinition definition, String url,
+                                            SearchContext searchContext,
+                                            ScriptHttpEvidence evidence) {
+        Object result = runInSandbox(definition, searchContext, evidence, context -> {
             Value fn = context.getBindings("js").getMember("detail");
             if (fn == null || !fn.canExecute()) {
                 throw new ScriptNoDetailException(definition.meta().getName());
@@ -469,11 +487,16 @@ public class GalleryScriptEngine {
      * 统一超时中断 / 资源超限 / 异常分类包装
      */
     private Object runInSandbox(ScriptDefinition definition, SandboxTask task) {
-        return runInSandbox(definition, SearchContext.empty(), task);
+        return runInSandbox(definition, SearchContext.empty(), null, task);
     }
 
     private Object runInSandbox(ScriptDefinition definition, SearchContext searchContext,
                                 SandboxTask task) {
+        return runInSandbox(definition, searchContext, null, task);
+    }
+
+    private Object runInSandbox(ScriptDefinition definition, SearchContext searchContext,
+                                ScriptHttpEvidence evidence, SandboxTask task) {
         if (!properties.isEnabled()) {
             throw new ScriptExecutionException("脚本功能已禁用");
         }
@@ -481,7 +504,7 @@ public class GalleryScriptEngine {
         Future<Object> future;
         try {
             future = sandboxExecutor.submit(() -> {
-                try (Context context = newSandboxContext(definition, searchContext)) {
+                try (Context context = newSandboxContext(definition, searchContext, evidence)) {
                     contextRef.set(context);
                     // 编译缓存 Source 在独立 Context 中求值（无跨请求状态）
                     context.eval(definition.source());
@@ -492,6 +515,7 @@ public class GalleryScriptEngine {
             // 队列满时快速失败，交给上层提示“稍后再试”，不能无限堆积任务。
             throw new ScriptExecutionException("脚本执行队列已满，请稍后再试", e);
         }
+        // 放到专用沙箱线程池执行，主线程只等结果；脚本死循环或阻塞不会占住任务线程。
         try {
             return future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
@@ -551,15 +575,33 @@ public class GalleryScriptEngine {
      */
     public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
                                             long page, Map<String, Object> opts) {
+        return invokeSearch(scriptName, content, keyword, page, opts, null);
+    }
+
+    /**
+     * 直接执行脚本原文的 search，并收集 HTTP 证据
+     */
+    public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
+                                            long page, Map<String, Object> opts,
+                                            ScriptHttpEvidence evidence) {
         return invokeSearch(buildDefinition(scriptName, content), keyword, page, opts,
-                SearchContext.empty());
+                SearchContext.empty(), evidence);
     }
 
     /**
      * 直接执行脚本原文的 detail(url)，用于脚本工坊试跑详情/播放解析。
      */
     public Map<String, Object> invokeDetail(String scriptName, String content, String url) {
-        return invokeDetail(buildDefinition(scriptName, content), url, SearchContext.empty());
+        return invokeDetail(scriptName, content, url, null);
+    }
+
+    /**
+     * 直接执行脚本原文的 detail(url)，并收集 HTTP 证据
+     */
+    public Map<String, Object> invokeDetail(String scriptName, String content, String url,
+                                            ScriptHttpEvidence evidence) {
+        return invokeDetail(buildDefinition(scriptName, content), url, SearchContext.empty(),
+                evidence);
     }
 
     private ScriptDefinition buildDefinition(String scriptName, String content) {
@@ -585,6 +627,11 @@ public class GalleryScriptEngine {
      * 注入受限主机对象 http/console，并施加语句数资源限制
      */
     private Context newSandboxContext(ScriptDefinition definition, SearchContext searchContext) {
+        return newSandboxContext(definition, searchContext, null);
+    }
+
+    private Context newSandboxContext(ScriptDefinition definition, SearchContext searchContext,
+                                      ScriptHttpEvidence evidence) {
         Context.Builder builder = Context.newBuilder("js")
                 .engine(engine())
                 // 仅允许访问显式 @HostAccess.Export 的主机方法
@@ -630,7 +677,8 @@ public class GalleryScriptEngine {
                 definition == null || definition.meta() == null ? List.of()
                         : definition.meta().getChallengeIgnoreSelectors(),
                 definition == null || definition.meta() == null ? List.of()
-                        : definition.meta().getChallengeIgnoreText()));
+                        : definition.meta().getChallengeIgnoreText(),
+                evidence));
         // 浏览器渲染按需使用，地址同样受 allowedHosts 与 SSRF 校验约束；
         // 只在静态 HTML 拿不到视频地址时调用，避免每次搜索都启动 Chrome。
         // 草稿脚本传 null：ScriptBrowser 会返回空串，不会使用带登录态的持久 profile。

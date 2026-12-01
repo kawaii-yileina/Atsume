@@ -179,8 +179,11 @@ public class AnimeMetadataService {
 
     /** 把 Bangumi 搜索响应转成当前页条目和总数，关键字与标签搜索共用。 */
     private SearchPage toSearchPage(JsonNode root) {
-        JsonNode data = root == null ? null : root.path("data");
         List<AnimeMetaVO> items = new ArrayList<>();
+        if (root == null) {
+            return SearchPage.empty();
+        }
+        JsonNode data = root.path("data");
         if (data != null && data.isArray()) {
             for (JsonNode item : data) {
                 AnimeMetaVO meta = toMeta(item);
@@ -189,8 +192,7 @@ public class AnimeMetadataService {
                 }
             }
         }
-        long total = root == null ? items.size()
-                : Math.max(items.size(), root.path("total").asLong(items.size()));
+        long total = Math.max(items.size(), root.path("total").asLong(items.size()));
         return new SearchPage(items, total);
     }
 
@@ -627,9 +629,10 @@ public class AnimeMetadataService {
     }
 
     public record SearchPage(List<AnimeMetaVO> items, long total) {
+        private static final SearchPage EMPTY = new SearchPage(List.of(), 0);
 
         public static SearchPage empty() {
-            return new SearchPage(List.of(), 0);
+            return EMPTY;
         }
     }
 }

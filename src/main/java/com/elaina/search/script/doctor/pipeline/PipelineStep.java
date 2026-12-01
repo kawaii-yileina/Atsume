@@ -1,5 +1,8 @@
 package com.elaina.search.script.doctor.pipeline;
 
+import com.elaina.search.script.doctor.pipeline.engine.PipelineRecorder;
+import com.elaina.search.script.doctor.pipeline.engine.StepExecutor;
+
 /**
  * 工作流中的一个业务步骤。
  *

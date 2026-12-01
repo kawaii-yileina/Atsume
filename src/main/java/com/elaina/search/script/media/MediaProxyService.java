@@ -29,7 +29,7 @@ import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
 import com.elaina.search.utils.http.policy.UrlSafety;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -82,13 +82,13 @@ public class MediaProxyService {
     public MediaResponse open(String sourceUrl, String requestedCredentialHost, String sourceName,
                               String rangeHeader, boolean headOnly) {
         ThrowUtils.throwIf(!properties.isMediaProxyEnabled(), ErrorCode.OPERATION_ERROR, "视频代理未启用");
-        ThrowUtils.throwIf(StrUtil.isBlank(sourceUrl), ErrorCode.PARAMS_ERROR, "视频地址不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(sourceUrl), ErrorCode.PARAMS_ERROR, "视频地址不能为空");
 
         URI source = validateTarget(sourceUrl, sourceName);
         String host = source.getHost().toLowerCase(Locale.ROOT);
         // 前端给的来源页只用于补 Referer；不在白名单时忽略，不能让整个播放失败。
         String credentialHost = host;
-        if (StrUtil.isNotBlank(requestedCredentialHost)) {
+        if (StringUtils.isNotBlank(requestedCredentialHost)) {
             String candidate = requestedCredentialHost.trim().toLowerCase(Locale.ROOT);
             if (egressHostPolicy.isAllowed(candidate, sourceName)) {
                 credentialHost = candidate;
@@ -120,13 +120,13 @@ public class MediaProxyService {
                 return new MediaResponse(response.status(), contentType,
                         response.contentLength(),
                         blankToNull(response.header("content-range")),
-                        StrUtil.blankToDefault(response.header("accept-ranges"), "bytes"),
+                        StringUtils.defaultIfBlank(response.header("accept-ranges"), "bytes"),
                         "private, max-age=300", null, null);
             }
             return new MediaResponse(response.status(), contentType,
                     response.contentLength(),
                     blankToNull(response.header("content-range")),
-                    StrUtil.blankToDefault(response.header("accept-ranges"), "bytes"),
+                    StringUtils.defaultIfBlank(response.header("accept-ranges"), "bytes"),
                     "private, max-age=300", response.body(), null);
         } catch (BusinessException e) {
             closeQuietly(response.body());
@@ -192,7 +192,7 @@ public class MediaProxyService {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "视频拉取被中断");
         }
         if (RedirectPolicy.isRedirect(outcome.response().status())) {
-            ThrowUtils.throwIf(StrUtil.isBlank(outcome.response().location()),
+            ThrowUtils.throwIf(StringUtils.isBlank(outcome.response().location()),
                     ErrorCode.OPERATION_ERROR, "视频源重定向缺少地址");
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "视频源重定向次数过多");
         }
@@ -206,15 +206,15 @@ public class MediaProxyService {
         headers.put("Accept", "*/*");
         // 媒体流要按原始字节转发：让 OkHttp 不要自动加 gzip，避免长度头和 Range 语义错乱。
         headers.put("Accept-Encoding", "identity");
-        if (StrUtil.isNotBlank(rangeHeader)) {
+        if (StringUtils.isNotBlank(rangeHeader)) {
             headers.put("Range", rangeHeader.trim());
         }
         // 同域直链也要带 Referer：KVS 这类站点会校验来源页，缺失时首跳就拒绝。
-        if (StrUtil.isNotBlank(credentialHost)) {
+        if (StringUtils.isNotBlank(credentialHost)) {
             headers.put("Referer", "https://" + credentialHost + "/");
         }
         // 重定向可能换到 CDN 主机，只有目标仍属于凭据站点时才附带 Cookie
-        if (StrUtil.isNotBlank(credential) && credentialAllowed(uri.getHost(), credentialHost)) {
+        if (StringUtils.isNotBlank(credential) && credentialAllowed(uri.getHost(), credentialHost)) {
             headers.put("Cookie", credential);
         }
         return new EgressRequest(headOnly ? "HEAD" : "GET", uri, headers, null);
@@ -286,16 +286,16 @@ public class MediaProxyService {
     }
 
     private String blankToNull(String value) {
-        return StrUtil.isBlank(value) ? null : value;
+        return StringUtils.isBlank(value) ? null : value;
     }
 
     private String proxyUrl(URI target, String credentialHost, String sourceName) {
-        String prefix = StrUtil.blankToDefault(properties.getMediaProxyUrlPrefix(), "/api")
+        String prefix = StringUtils.defaultIfBlank(properties.getMediaProxyUrlPrefix(), "/api")
                 .replaceAll("/+$", "");
         String url = prefix + "/media/proxy?src="
                 + URLEncoder.encode(target.toString(), StandardCharsets.UTF_8);
         url += "&referer=" + URLEncoder.encode(credentialHost, StandardCharsets.UTF_8);
-        if (StrUtil.isNotBlank(sourceName)) {
+        if (StringUtils.isNotBlank(sourceName)) {
             url += "&source=" + URLEncoder.encode(sourceName, StandardCharsets.UTF_8);
         }
         return url;

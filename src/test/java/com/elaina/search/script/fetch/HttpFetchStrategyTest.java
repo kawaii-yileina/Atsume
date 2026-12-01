@@ -1,6 +1,7 @@
 package com.elaina.search.script.fetch;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -125,6 +126,43 @@ class HttpFetchStrategyTest {
     }
 
     @Test
+    @DisplayName("GET 连接被重置时换新连接重试一次")
+    void should_retry_get_after_connection_reset() {
+        StubTransport transport = new StubTransport();
+        transport.enqueueFailure(new java.net.SocketException("Connection reset"));
+        transport.enqueue(200, "<html>ok</html>", Map.of("content-type", "text/html"));
+
+        ScriptProperties scriptProperties = new ScriptProperties();
+        scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
+        HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
+                new FetchProperties(), null, transport);
+
+        FetchResult result = strategy.fetch("https://93.184.216.34/page", null);
+
+        assertEquals(200, result.status());
+        assertEquals(2, transport.requests.size());
+        assertTrue(transport.requests.stream().allMatch(request -> "GET".equals(request.method())));
+    }
+
+    @Test
+    @DisplayName("POST 连接被重置时不重试，避免重复提交")
+    void should_not_retry_post_after_connection_reset() {
+        StubTransport transport = new StubTransport();
+        transport.enqueueFailure(new java.net.SocketException("Connection reset"));
+
+        ScriptProperties scriptProperties = new ScriptProperties();
+        scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
+        HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
+                new FetchProperties(), null, transport);
+
+        FetchNetworkException error = assertThrows(FetchNetworkException.class,
+                () -> strategy.post("https://93.184.216.34/api", "{\"q\":1}", null));
+
+        assertTrue(error.getMessage().contains("Connection reset"), error.getMessage());
+        assertEquals(1, transport.requests.size());
+    }
+
+    @Test
     @DisplayName("全域开启后仍拦截内网地址（SSRF）")
     void should_block_private_host_even_when_any_domain() {
         HttpFetchStrategy strategy = strategy(true, List.of());
@@ -143,6 +181,8 @@ class HttpFetchStrategyTest {
 
         private final Deque<EgressResponse> responses = new ArrayDeque<>();
 
+        private final Deque<IOException> failures = new ArrayDeque<>();
+
         void enqueue(int status, String body, Map<String, String> headers) {
             Map<String, String> normalized = new LinkedHashMap<>();
             headers.forEach((name, value) -> normalized.put(name.toLowerCase(), value));
@@ -150,9 +190,17 @@ class HttpFetchStrategyTest {
                     new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))));
         }
 
+        void enqueueFailure(IOException failure) {
+            failures.addLast(failure);
+        }
+
         @Override
-        public EgressResponse send(EgressRequest request) {
+        public EgressResponse send(EgressRequest request) throws IOException {
             requests.add(request);
+            IOException failure = failures.pollFirst();
+            if (failure != null) {
+                throw failure;
+            }
             EgressResponse response = responses.pollFirst();
             if (response == null) {
                 throw new IllegalStateException("没有预置响应");

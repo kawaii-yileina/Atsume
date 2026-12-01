@@ -40,6 +40,8 @@ class GalleryScriptEngineTest {
         engine = new GalleryScriptEngine(properties);
     }
 
+
+
     @Test
     @DisplayName("沙箱 fetch 拒绝不支持的 method，而不是静默降级为 GET")
     void should_reject_unsupported_fetch_method() {

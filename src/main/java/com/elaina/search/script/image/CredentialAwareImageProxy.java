@@ -26,7 +26,7 @@ import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
 import com.elaina.search.utils.http.policy.UrlSafety;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -71,7 +71,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
 
     @Override
     public boolean supports(String sourceUrl) {
-        if (!properties.isImageProxyEnabled() || StrUtil.isBlank(sourceUrl)) {
+        if (!properties.isImageProxyEnabled() || StringUtils.isBlank(sourceUrl)) {
             return false;
         }
         try {
@@ -84,7 +84,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
 
     @Override
     public boolean supports(String sourceUrl, List<String> imageProxyHosts) {
-        if (!properties.isImageProxyEnabled() || StrUtil.isBlank(sourceUrl)) {
+        if (!properties.isImageProxyEnabled() || StringUtils.isBlank(sourceUrl)) {
             return false;
         }
         try {
@@ -127,7 +127,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
 
     @Override
     public String toDisplayUrl(String sourceUrl, String credentialHost, String sourceName) {
-        if (!properties.isImageProxyEnabled() || StrUtil.isBlank(sourceUrl)) {
+        if (!properties.isImageProxyEnabled() || StringUtils.isBlank(sourceUrl)) {
             return sourceUrl;
         }
         String imageHost;
@@ -147,10 +147,10 @@ public class CredentialAwareImageProxy implements ImageProxy {
                                    String sourceName) {
         String url = properties.getImageProxyUrlPrefix() + "/image/proxy?src="
                 + URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8);
-        if (StrUtil.isNotBlank(credentialHost) && !credentialHost.equalsIgnoreCase(imageHost)) {
+        if (StringUtils.isNotBlank(credentialHost) && !credentialHost.equalsIgnoreCase(imageHost)) {
             url += "&referer=" + URLEncoder.encode(credentialHost, StandardCharsets.UTF_8);
         }
-        if (StrUtil.isNotBlank(sourceName)) {
+        if (StringUtils.isNotBlank(sourceName)) {
             url += "&source=" + URLEncoder.encode(sourceName, StandardCharsets.UTF_8);
         }
         return url;
@@ -170,7 +170,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
     public ImageProxyResult fetch(String sourceUrl, String requestedCredentialHost,
                                   String sourceName) {
         ThrowUtils.throwIf(!properties.isImageProxyEnabled(), ErrorCode.OPERATION_ERROR, "图片代理未启用");
-        ThrowUtils.throwIf(StrUtil.isBlank(sourceUrl), ErrorCode.PARAMS_ERROR, "图片地址不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(sourceUrl), ErrorCode.PARAMS_ERROR, "图片地址不能为空");
 
         URI uri;
         try {
@@ -201,7 +201,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
         if (!refererHost.equals(host)) {
             requestHeaders.put("Referer", "https://" + refererHost + "/");
         }
-        if (StrUtil.isNotBlank(credential)) {
+        if (StringUtils.isNotBlank(credential)) {
             requestHeaders.put("Cookie", credential);
         }
         try (EgressResponse response = transport.send(
@@ -213,7 +213,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
             ThrowUtils.throwIf(body.length == 0, ErrorCode.OPERATION_ERROR, "图片内容为空");
             String contentType = response.header("content-type").split(";")[0].trim().toLowerCase();
             ThrowUtils.throwIf(!IMAGE_CONTENT_TYPES.contains(contentType), ErrorCode.OPERATION_ERROR, "响应不是图片");
-            return new ImageProxyResult(body, contentType, StrUtil.isNotBlank(credential));
+            return new ImageProxyResult(body, contentType, StringUtils.isNotBlank(credential));
         } catch (ResponseLimits.ResponseTooLargeException e) {
             log.warn("image proxy rejected oversized image, host={}, limit={}",
                     host, e.limitBytes());
@@ -246,7 +246,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
             return hosts;
         }
         for (String entry : entries) {
-            if (StrUtil.isBlank(entry)) {
+            if (StringUtils.isBlank(entry)) {
                 continue;
             }
             String[] parts = entry.split("=", 2);
@@ -254,7 +254,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
             if (imageHost.isEmpty()) {
                 continue;
             }
-            String credentialHost = parts.length > 1 && StrUtil.isNotBlank(parts[1])
+            String credentialHost = parts.length > 1 && StringUtils.isNotBlank(parts[1])
                     ? parts[1].trim().toLowerCase(Locale.ROOT)
                     : properties.getCredentialImageHosts().getOrDefault(imageHost, imageHost);
             hosts.put(imageHost, credentialHost);

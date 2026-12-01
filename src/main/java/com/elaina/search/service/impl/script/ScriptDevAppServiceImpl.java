@@ -29,7 +29,7 @@ import com.elaina.search.service.script.ScriptDevTaskService;
 import com.elaina.search.service.script.ScriptRevisionService;
 import com.elaina.search.service.script.ScriptSourceService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -69,7 +69,7 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
             ThrowUtils.throwIf(!canResolveFixTarget(request), ErrorCode.PARAMS_ERROR,
                     "找不到要修复的脚本，请确认站点地址或从脚本源里选择后再试");
         } else {
-            ThrowUtils.throwIf(StrUtil.isBlank(request.getTargetUrl()), ErrorCode.PARAMS_ERROR,
+            ThrowUtils.throwIf(StringUtils.isBlank(request.getTargetUrl()), ErrorCode.PARAMS_ERROR,
                     "请填写要接入的站点地址");
         }
         ScriptDevTask task = devTaskService.createTask(kind, request.getTargetUrl(),
@@ -84,19 +84,19 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
      * 修复任务是否真的能定位到原脚本：按名称或目标地址能在数据库源/注册表里找到即可。
      */
     private boolean canResolveFixTarget(ScriptDevTaskCreateRequest request) {
-        String scriptName = StrUtil.trimToEmpty(request.getSourceScriptName());
-        if (StrUtil.isNotBlank(scriptName)
+        String scriptName = StringUtils.trimToEmpty(request.getSourceScriptName());
+        if (StringUtils.isNotBlank(scriptName)
                 && (sourceService.getByName(scriptName) != null
                 || scriptRegistry.getDefinition(scriptName) != null)) {
             return true;
         }
-        String targetUrl = StrUtil.trimToEmpty(request.getTargetUrl());
-        if (StrUtil.isBlank(targetUrl)) {
+        String targetUrl = StringUtils.trimToEmpty(request.getTargetUrl());
+        if (StringUtils.isBlank(targetUrl)) {
             return false;
         }
         boolean dbMatch = sourceService.listActive().stream()
                 .anyMatch(source -> targetUrl.equals(source.getSourceUrl()));
-        return dbMatch || StrUtil.isNotBlank(
+        return dbMatch || StringUtils.isNotBlank(
                 ScriptTargetMatcher.findScriptName(scriptRegistry.getDefinitions(), targetUrl));
     }
 
@@ -169,10 +169,20 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
                 .map(this::toTimelineRound)
                 .toList();
 
+        // 续跑点：节点标识收敛成枚举，修订 id 反查轮次，前端不用再自己推算
+        ScriptPipelineNodeId resumeNode = ScriptPipelineNodeId.fromName(task.getResumeNode());
+        String resumeNodeText = resumeNode == null ? "" : resumeNode.getDisplayName();
+        Long resumeRevisionId = task.getResumeRevisionId();
+        Integer resumeRoundNo = resumeRevisionId == null ? null : revisions.stream()
+                .filter(revision -> resumeRevisionId.equals(revision.getId()))
+                .map(ScriptRevision::getRoundNo)
+                .findFirst()
+                .orElse(null);
+
         String conclusionCode;
         String conclusionText;
         String nextAction;
-        String status = StrUtil.blankToDefault(task.getStatus(), "");
+        String status = StringUtils.defaultIfBlank(task.getStatus(), "");
         if (ScriptDevTaskStatusEnum.SUCCEEDED.getValue().equals(status)) {
             conclusionCode = "READY";
             conclusionText = "可以启用";
@@ -180,25 +190,41 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
         } else if (ScriptDevTaskStatusEnum.SUCCEEDED_WITH_WARNING.getValue().equals(status)) {
             conclusionCode = "READY_WITH_WARNING";
             conclusionText = "可以启用，但分页未验证";
-            String warning = StrUtil.trimToEmpty(task.getErrorMessage());
+            String warning = StringUtils.trimToEmpty(task.getErrorMessage());
             String warningText = warning.contains("分页")
                     ? warning
-                    : "分页未验证：" + StrUtil.blankToDefault(warning, "没有找到能翻页的关键词");
+                    : "分页未验证：" + StringUtils.defaultIfBlank(warning, "没有找到能翻页的关键词");
             nextAction = warningText + "。可以直接启用，下次真实搜索时会再次尝试验证。";
         } else if (ScriptDevTaskStatusEnum.FAILED.getValue().equals(status)) {
             conclusionCode = "FAILED";
-            conclusionText = "没有解决";
-            nextAction = StrUtil.blankToDefault(task.getErrorMessage(),
-                    "可以重新发起任务，或在需求里补充具体现象。");
+            if (StringUtils.isNotBlank(resumeNodeText)) {
+                int resumeRound = resumeRoundNo == null
+                        ? Math.max(task.getRoundNo() == null ? 0 : task.getRoundNo(), 1)
+                        : resumeRoundNo;
+                conclusionText = "失败，可从「" + resumeNodeText + "」续跑";
+                nextAction = StringUtils.defaultIfBlank(task.getErrorMessage(), "本轮没有通过")
+                        + " 点「续跑」会从「" + resumeNodeText + "」继续，复用第 "
+                        + resumeRound + " 轮脚本，不会重新生成。";
+            } else {
+                conclusionText = "没有解决";
+                nextAction = StringUtils.defaultIfBlank(task.getErrorMessage(),
+                        "可以重新发起任务，或在需求里补充具体现象。");
+            }
         } else if (ScriptDevTaskStatusEnum.CANCELED.getValue().equals(status)) {
             conclusionCode = "CANCELED";
             conclusionText = "已取消";
             nextAction = "需要时重新发起任务。";
         } else {
             conclusionCode = "RUNNING";
-            conclusionText = "正在处理";
-            nextAction = "第 " + Math.max(task.getRoundNo() == null ? 0 : task.getRoundNo(), 1)
-                    + " 轮 · " + stageText(task.getStage());
+            int currentRound = Math.max(task.getRoundNo() == null ? 0 : task.getRoundNo(), 1);
+            if (StringUtils.isNotBlank(resumeNodeText)) {
+                conclusionText = "正在续跑";
+                nextAction = "第 " + currentRound + " 轮 · " + stageText(task.getStage())
+                        + "，不会重新生成脚本。";
+            } else {
+                conclusionText = "正在处理";
+                nextAction = "第 " + currentRound + " 轮 · " + stageText(task.getStage());
+            }
         }
 
         ScriptRevision latest = revisions.isEmpty() ? null : revisions.get(revisions.size() - 1);
@@ -209,6 +235,10 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
                 .status(status)
                 .stage(task.getStage())
                 .roundNo(task.getRoundNo())
+                .resumeNode(task.getResumeNode())
+                .resumeNodeText(resumeNodeText)
+                .resumeRevisionId(resumeRevisionId)
+                .resumeRoundNo(resumeRoundNo)
                 .conclusionCode(conclusionCode)
                 .conclusionText(conclusionText)
                 .nextAction(nextAction)
@@ -253,6 +283,11 @@ public class ScriptDevAppServiceImpl implements ScriptDevAppService {
                 .summary(event.getSummary())
                 .detailJson(event.getDetailJson())
                 .model(event.getModel())
+                .tokens(event.getTokens())
+                .tokensInput(event.getTokensInput())
+                .tokensOutput(event.getTokensOutput())
+                .tokensCacheRead(event.getTokensCacheRead())
+                .tokensCacheWrite(event.getTokensCacheWrite())
                 .durationMs(event.getDurationMs())
                 .createTime(event.getCreateTime())
                 .build();

@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import jakarta.annotation.PostConstruct;
 
 import lombok.Getter;
@@ -73,7 +73,7 @@ public class SensitiveWordManager {
      */
     public Set<String> matchAll(String text) {
         Set<String> hits = new HashSet<>();
-        if (StrUtil.isBlank(text)) {
+        if (StringUtils.isBlank(text)) {
             return hits;
         }
         for (int i = 0; i < text.length(); i++) {
@@ -89,7 +89,7 @@ public class SensitiveWordManager {
      * 脱敏：命中词替换为等长 *
      */
     public String desensitize(String text) {
-        if (StrUtil.isBlank(text) || dictionary.isEmpty()) {
+        if (StringUtils.isBlank(text) || dictionary.isEmpty()) {
             return text;
         }
         StringBuilder builder = new StringBuilder(text);

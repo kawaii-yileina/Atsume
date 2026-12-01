@@ -27,6 +27,7 @@ import com.elaina.search.utils.http.ResponseLimits;
 import com.elaina.search.utils.http.egress.EgressRequest;
 import com.elaina.search.utils.http.egress.EgressResponse;
 import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.NetworkRetry;
 import com.elaina.search.utils.http.policy.RedirectPolicy;
 import com.elaina.search.utils.http.policy.RedirectRunner;
 import com.elaina.search.utils.http.policy.UrlMessages;
@@ -82,6 +83,11 @@ public class ScriptHttpClient {
 
     private final List<String> challengeIgnoreText;
 
+    /**
+     * 本次执行的 HTTP 证据；为 null 时不记录
+     */
+    private final ScriptHttpEvidence evidence;
+
     public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard,
                             EgressTransport transport, List<String> scriptAllowedHosts,
                             BrowserPageFetcher browserPageFetcher, String sourceName,
@@ -89,6 +95,19 @@ public class ScriptHttpClient {
                             ScriptCookieStore cookieStore,
                             EgressAllowlistService egressAllowlist, Map<String, String> credentials,
                             List<String> challengeIgnoreSelectors, List<String> challengeIgnoreText) {
+        this(properties, egressGuard, transport, scriptAllowedHosts, browserPageFetcher, sourceName,
+                challengeCollector, cookieStore, egressAllowlist, credentials,
+                challengeIgnoreSelectors, challengeIgnoreText, null);
+    }
+
+    public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard,
+                            EgressTransport transport, List<String> scriptAllowedHosts,
+                            BrowserPageFetcher browserPageFetcher, String sourceName,
+                            CaptchaChallengeCollector challengeCollector,
+                            ScriptCookieStore cookieStore,
+                            EgressAllowlistService egressAllowlist, Map<String, String> credentials,
+                            List<String> challengeIgnoreSelectors, List<String> challengeIgnoreText,
+                            ScriptHttpEvidence evidence) {
         this.properties = properties;
         this.egressGuard = egressGuard;
         this.transport = transport;
@@ -102,12 +121,13 @@ public class ScriptHttpClient {
                 ? List.of() : List.copyOf(challengeIgnoreSelectors);
         this.challengeIgnoreText = challengeIgnoreText == null
                 ? List.of() : List.copyOf(challengeIgnoreText);
+        this.evidence = evidence;
         this.allowedHosts = properties.getAllowedHosts().stream()
                 .map(host -> host.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
         this.scriptAllowedHosts = scriptAllowedHosts == null ? Set.of()
                 : scriptAllowedHosts.stream()
-                        .filter(host -> host != null && !host.isBlank())
+                        .filter(StringUtils::isNotBlank)
                         .map(host -> host.toLowerCase(Locale.ROOT))
                         .collect(Collectors.toSet());
     }
@@ -155,16 +175,17 @@ public class ScriptHttpClient {
     private String request(HttpMethod method, String url, String requestBody,
                            Map<String, Object> headers, String defaultContentType,
                            boolean browserFallbackAllowed) {
-        String bodyToSend = requestBody;
-        if (bodyToSend != null
-                && bodyToSend.getBytes(StandardCharsets.UTF_8).length > properties.getMaxBodySize()) {
+        // 一次脚本 HTTP 调用的统一入口：先限制请求体，再逐跳跟随重定向，
+        // 最后统一记录证据、识别验证页并缓存可复用的 GET 结果。
+        if (requestBody != null
+                && requestBody.getBytes(StandardCharsets.UTF_8).length > properties.getMaxBodySize()) {
             throw new ScriptExecutionException("脚本 HTTP 请求体超过上限: "
                     + properties.getMaxBodySize() + " 字节");
         }
         URI start = checkUrl(url);
         // 跳转可能把 POST 降级成 GET，方法和请求体需要跨跳保存
         HttpMethod[] methodHolder = {method};
-        String[] bodyHolder = {bodyToSend};
+        String[] bodyHolder = {requestBody};
         // 已经用浏览器回退拿过页面时，不再对渲染结果做一次“验证页”判断，
         // 否则同一个页面会被回退两次
         boolean[] usedBrowserFallback = {false};
@@ -181,6 +202,13 @@ public class ScriptHttpClient {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
+            if (evidence != null) {
+                evidence.recordNetworkFailure();
+            }
+            // 代理、TLS、DNS 等出网层故障也要能定位：只抛异常不在日志里留下上下文，
+            // 生产上只能看到任务失败，无法判断卡在哪一层。
+            log.warn("script http request failed, method={}, url={}, reason={}",
+                    method, NetUtils.maskUrl(start.toString()), NetworkRetry.describe(e));
             throw new ScriptExecutionException("脚本 HTTP 请求失败: "
                     + NetUtils.maskUrl(start.toString()), e);
         }
@@ -190,6 +218,10 @@ public class ScriptHttpClient {
         ScriptHttpResponse response = outcome.response().body();
         int status = response.status();
         String contentType = response.headers().getOrDefault("content-type", "");
+        if (evidence != null) {
+            evidence.record(finalUri.getHost(), finalUri.getPath(),
+                    NetUtils.maskQuery(finalUri.getRawQuery()), status, response.body(), contentType);
+        }
 
         // 跳数用尽或 3xx 没有 Location：按历史行为把这次响应原样交给脚本
         if (RedirectPolicy.isRedirect(status)) {
@@ -214,9 +246,13 @@ public class ScriptHttpClient {
         // 401/403/429/503 也可能来自防盗链、限流或普通权限错误，不能直接当成
         // “需要人工验证”；只有响应体确实是验证页时才交给用户处理。
         if (status == 401 || status == 403 || status == 429 || status == 503) {
-            log.warn("script http denied, method={}, status={}, url={}",
-                    methodHolder[0], status, NetUtils.maskUrl(finalUrl));
+            // 只记录主机无法区分是首页、分类页还是某个接口被限流，保留路径便于定位
+            String path = StringUtils.defaultIfBlank(finalUri.getRawPath(), "/");
+            String query = NetUtils.maskQuery(finalUri.getRawQuery());
+            log.warn("script http denied, method={}, status={}, url={}, path={}, query={}",
+                    methodHolder[0], status, NetUtils.maskUrl(finalUrl), path, query);
         }
+        // 只缓存 GET 200：POST 可能带副作用，重放会改变站点状态。
         if (status == 200 && methodHolder[0] == HttpMethod.GET) {
             egressGuard.cache(buildCacheKey(finalUrl, headers, cookieHeader(finalUri.getHost())), status,
                     response.body(), response.headers());
@@ -268,10 +304,12 @@ public class ScriptHttpClient {
         Map<String, String> requestHeaders = new LinkedHashMap<>();
         requestHeaders.put("User-Agent", userAgent(host));
         boolean hasContentType = false;
+        // 脚本只能补充普通请求头；Host、Content-Length 等由传输层决定，
+        // 允许覆盖会破坏白名单和长度校验。
         if (headers != null) {
             for (Map.Entry<String, Object> entry : headers.entrySet()) {
                 String name = StringUtils.trim(entry.getKey());
-                if (StringUtils.isEmpty(entry.getKey())
+                if (StringUtils.isBlank(entry.getKey())
                         || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
@@ -294,8 +332,55 @@ public class ScriptHttpClient {
                 ? (bodyToSend == null ? new byte[0] : bodyToSend.getBytes(StandardCharsets.UTF_8))
                 : null;
 
-        try (EgressResponse response = transport.send(
-                new EgressRequest(method.name(), current, requestHeaders, requestBody))) {
+        EgressRequest request = new EgressRequest(method.name(), current, requestHeaders, requestBody);
+        ScriptHttpResponse scriptResponse = null;
+        IOException lastError = null;
+        for (int attempt = 1; attempt <= NetworkRetry.MAX_ATTEMPTS; attempt++) {
+            try {
+                scriptResponse = sendOnce(request);
+                break;
+            } catch (ResponseLimits.ResponseTooLargeException e) {
+                throw new ScriptExecutionException("脚本 HTTP 响应超过上限: "
+                        + properties.getMaxBodySize() + " 字节");
+            } catch (IOException e) {
+                lastError = e;
+                if (method != HttpMethod.GET || attempt >= NetworkRetry.MAX_ATTEMPTS
+                        || !NetworkRetry.isConnectionReset(e)) {
+                    break;
+                }
+                // 被复用的旧连接可能已经被对端关闭，换一条新连接再取一次；
+                // 只对 GET 重试，POST 重放可能改变站点状态。
+                log.info("script http retrying after connection reset, url={}, reason={}",
+                        NetUtils.maskUrl(current.toString()), NetworkRetry.describe(e));
+            }
+        }
+        if (scriptResponse == null) {
+            // 浏览器回退成功说明页面本身可访问，之前那条连接失败不代表站点不可用，
+            // 不能计入网络失败；只有回退也失败时才记录。
+            if (browserFallbackAllowed) {
+                ScriptHttpResponse browserResponse = browserFallback(current);
+                if (browserResponse != null) {
+                    usedBrowserFallback[0] = true;
+                    return new RedirectRunner.Response<>(200, null, browserResponse);
+                }
+            }
+            if (evidence != null) {
+                evidence.recordNetworkFailure();
+            }
+            log.warn("script http transport failed, method={}, url={}, reason={}",
+                    method, NetUtils.maskUrl(current.toString()), NetworkRetry.describe(lastError));
+            throw new ScriptExecutionException("脚本 HTTP 请求失败: "
+                    + NetUtils.maskUrl(current.toString()), lastError);
+        }
+        String location = scriptResponse.headers().get("location");
+        return new RedirectRunner.Response<>(scriptResponse.status(), location, scriptResponse);
+    }
+
+    /**
+     * 发一次请求并读完响应体。响应体必须在这里读完，重试才能覆盖读取阶段被重置的情况。
+     */
+    private ScriptHttpResponse sendOnce(EgressRequest request) throws IOException {
+        try (EgressResponse response = transport.send(request)) {
             int status = response.status();
             String rawContentType = response.header("content-type");
             String contentType = rawContentType
@@ -309,21 +394,7 @@ public class ScriptHttpClient {
             try (InputStream is = response.body()) {
                 body = readCapped(is, rawContentType);
             }
-            return new RedirectRunner.Response<>(status, responseHeaders.get("location"),
-                    new ScriptHttpResponse(status, body, responseHeaders));
-        } catch (ResponseLimits.ResponseTooLargeException e) {
-            throw new ScriptExecutionException("脚本 HTTP 响应超过上限: "
-                    + properties.getMaxBodySize() + " 字节");
-        } catch (IOException e) {
-            if (browserFallbackAllowed) {
-                ScriptHttpResponse browserResponse = browserFallback(current);
-                if (browserResponse != null) {
-                    usedBrowserFallback[0] = true;
-                    return new RedirectRunner.Response<>(200, null, browserResponse);
-                }
-            }
-            throw new ScriptExecutionException("脚本 HTTP 请求失败: "
-                    + NetUtils.maskUrl(current.toString()), e);
+            return new ScriptHttpResponse(status, body, responseHeaders);
         }
     }
 
@@ -354,7 +425,7 @@ public class ScriptHttpClient {
     }
 
     private boolean isHtml(String contentType) {
-        return contentType == null || contentType.isBlank()
+        return StringUtils.isBlank(contentType)
                 || contentType.startsWith("text/") || contentType.contains("html");
     }
 
@@ -366,7 +437,7 @@ public class ScriptHttpClient {
     private String cookieHeader(String requestHost) {
         if (cookieStore != null) {
             String cookie = cookieStore.cookieHeader(sourceName, requestHost);
-            if (cookie != null && !cookie.isBlank()) {
+            if (StringUtils.isNotBlank(cookie)) {
                 return cookie;
             }
         }
@@ -386,7 +457,7 @@ public class ScriptHttpClient {
     private String userAgent(String requestHost) {
         if (cookieStore != null) {
             String verifiedUa = cookieStore.userAgent(sourceName, requestHost);
-            if (verifiedUa != null && !verifiedUa.isBlank()) {
+            if (StringUtils.isNotBlank(verifiedUa)) {
                 return verifiedUa;
             }
         }
@@ -438,7 +509,7 @@ public class ScriptHttpClient {
         if (headers != null && !headers.isEmpty()) {
             key += "|" + new TreeMap<>(headers);
         }
-        if (cookie != null && !cookie.isBlank()) {
+        if (StringUtils.isNotBlank(cookie)) {
             key += "|c" + cookie.hashCode();
         }
         return key;

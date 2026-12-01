@@ -31,6 +31,16 @@ public class ScriptRevisionEventVO implements Serializable {
 
     private String model;
 
+    private Integer tokens;
+
+    private Integer tokensInput;
+
+    private Integer tokensOutput;
+
+    private Integer tokensCacheRead;
+
+    private Integer tokensCacheWrite;
+
     private Long durationMs;
 
     private LocalDateTime createTime;

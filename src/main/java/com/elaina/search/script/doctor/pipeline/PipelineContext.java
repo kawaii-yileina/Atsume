@@ -1,9 +1,12 @@
 package com.elaina.search.script.doctor.pipeline;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 import com.elaina.search.model.entity.script.ScriptDevTask;
+import com.elaina.search.script.doctor.profile.SiteProfile;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.script.test.TestExecution;
 
@@ -56,9 +59,48 @@ public class PipelineContext {
 
     private String failedStepId;
 
+    /**
+     * 本次失败归因；终止类失败时由边的去向写入，供编排器生成续跑点和用户原因
+     */
+    private FailureCause failureCause;
+
+    /**
+     * 续跑时的起始节点；为 null 表示从图的默认起点开始
+     */
+    private final String startNodeId;
+
+    /**
+     * 本次运行已得到的站点画像；探查只做一次，后续轮次直接复用
+     */
+    private SiteProfile siteProfile;
+
+    /**
+     * 本节点在本次运行中的执行次数，键为步骤标识
+     */
+    private final Map<String, Integer> stepAttempts = new HashMap<>();
+
+    /**
+     * 最近一次开始执行的节点尝试次数，从 1 开始
+     */
+    private int currentAttempt;
+
     public PipelineContext(ScriptDevTask task, int generation, int roundNo,
                            BooleanSupplier abortSignal, String forcedScriptName,
                            String previousContent, List<String> feedback) {
+        this(task, generation, roundNo, abortSignal, forcedScriptName, previousContent, feedback, null);
+    }
+
+    public PipelineContext(ScriptDevTask task, int generation, int roundNo,
+                           BooleanSupplier abortSignal, String forcedScriptName,
+                           String previousContent, List<String> feedback, String startNodeId) {
+        this(task, generation, roundNo, abortSignal, forcedScriptName, previousContent, feedback,
+                startNodeId, null);
+    }
+
+    public PipelineContext(ScriptDevTask task, int generation, int roundNo,
+                           BooleanSupplier abortSignal, String forcedScriptName,
+                           String previousContent, List<String> feedback, String startNodeId,
+                           SiteProfile siteProfile) {
         this.task = task;
         this.generation = generation;
         this.roundNo = roundNo;
@@ -66,6 +108,8 @@ public class PipelineContext {
         this.forcedScriptName = forcedScriptName == null ? "" : forcedScriptName;
         this.previousContent = previousContent;
         this.feedback = feedback == null ? List.of() : List.copyOf(feedback);
+        this.startNodeId = startNodeId;
+        this.siteProfile = siteProfile;
     }
 
     /**
@@ -161,5 +205,44 @@ public class PipelineContext {
 
     public void setFailedStepId(String failedStepId) {
         this.failedStepId = failedStepId;
+    }
+
+    public FailureCause getFailureCause() {
+        return failureCause;
+    }
+
+    public void setFailureCause(FailureCause failureCause) {
+        this.failureCause = failureCause;
+    }
+
+    /**
+     * 续跑起始节点；为 null 时使用图默认起点
+     */
+    public String getStartNodeId() {
+        return startNodeId;
+    }
+
+    public SiteProfile getSiteProfile() {
+        return siteProfile;
+    }
+
+    public void setSiteProfile(SiteProfile siteProfile) {
+        this.siteProfile = siteProfile;
+    }
+
+    /**
+     * 记录一次节点执行，返回该节点在本次运行中的第几次执行（从 1 开始）
+     */
+    public int beginStepAttempt(String stepId) {
+        int attempt = stepAttempts.merge(stepId, 1, Integer::sum);
+        currentAttempt = attempt;
+        return attempt;
+    }
+
+    /**
+     * 最近一次开始执行的节点尝试次数
+     */
+    public int currentAttempt() {
+        return currentAttempt;
     }
 }

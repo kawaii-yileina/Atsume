@@ -2,6 +2,7 @@ package com.elaina.search.script.doctor.pipeline.engine;
 
 import java.util.function.Consumer;
 
+import com.elaina.search.ai.runtime.usage.ModelUsage;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.entity.script.ScriptRevisionEvent;
 import com.elaina.search.model.enums.ScriptRevisionEventTypeEnum;
@@ -52,8 +53,24 @@ public class PipelineRecorder {
         devTaskService.markFailed(taskId, errorMessage);
     }
 
+    /**
+     * 结束任务并写入续跑点
+     */
+    public void markFailedWithResume(long taskId, String errorMessage, String resumeNode,
+                                     Long resumeRevisionId) {
+        devTaskService.markFailedWithResume(taskId, errorMessage, resumeNode, resumeRevisionId);
+    }
+
+    public void clearResumePoint(long taskId) {
+        devTaskService.clearResumePoint(taskId);
+    }
+
     public ScriptRevision createRevision(ScriptRevision revision) {
         return revisionService.create(revision);
+    }
+
+    public ScriptRevision getRevision(long revisionId) {
+        return revisionService.getById(revisionId);
     }
 
     public void supersedePrevious(long taskId, long revisionId) {
@@ -131,11 +148,28 @@ public class PipelineRecorder {
     }
 
     /**
-     * 追加自定义事件类型：供后续新增步骤使用，不要求同步扩展事件枚举
+     * 追加事件：类型由调用方给出，步骤事件使用 {@code ScriptPipelineNodeId} 的标识。
+     * 新增事件类型前先扩展 {@link com.elaina.search.model.enums.ScriptRevisionEventTypeEnum}，不要在业务代码里散落字符串。
      */
     public void appendEvent(long revisionId, int roundNo, String eventType,
                             String status, String summary, String model, long durationMs,
                             String detailJson) {
+        appendEvent(revisionId, roundNo, eventType, status, summary, model, durationMs, detailJson, null);
+    }
+
+    /**
+     * 追加带真实用量的事件：模型调用类步骤必须走这里，时间线才能显示每次调用的成本。
+     */
+    public void appendEvent(long revisionId, int roundNo, ScriptRevisionEventTypeEnum type,
+                            String status, String summary, String model, long durationMs,
+                            String detailJson, ModelUsage usage) {
+        appendEvent(revisionId, roundNo, type.getValue(), status, summary, model, durationMs,
+                detailJson, usage);
+    }
+
+    public void appendEvent(long revisionId, int roundNo, String eventType,
+                            String status, String summary, String model, long durationMs,
+                            String detailJson, ModelUsage usage) {
         ScriptRevisionEvent event = new ScriptRevisionEvent();
         event.setRevisionId(revisionId);
         event.setRoundNo(roundNo);
@@ -146,7 +180,22 @@ public class PipelineRecorder {
         event.setDetailJson(detailJson);
         event.setModel(model);
         event.setDurationMs(durationMs);
+        applyUsage(event, usage);
         revisionService.appendEvent(event);
+    }
+
+    /**
+     * 用量字段为空时保持 null，避免把“供应商未上报”记录成真实的 0。
+     */
+    private void applyUsage(ScriptRevisionEvent event, ModelUsage usage) {
+        if (usage == null || usage.isEmpty()) {
+            return;
+        }
+        event.setTokens(usage.totalTokens());
+        event.setTokensInput(usage.inputTokens());
+        event.setTokensOutput(usage.outputTokens());
+        event.setTokensCacheRead(usage.cacheReadTokens());
+        event.setTokensCacheWrite(usage.cacheWriteTokens());
     }
 
     public void beginStep(long revisionId, int roundNo, String stepId, String stepName) {

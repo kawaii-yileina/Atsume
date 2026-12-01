@@ -3,7 +3,6 @@ package com.elaina.search.script.doctor.pipeline.graph;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.OutcomeKind;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
 import com.elaina.search.script.doctor.pipeline.PipelineStep;
@@ -22,20 +22,11 @@ import com.elaina.search.script.doctor.pipeline.StepOutcome;
 /**
  * 脚本开发的工作流图。
  *
- * 一句话解释这张图：节点是“要做的事”，边是“做完之后按结果去哪”。
- * 现在的默认计划是一条直线，外加一条统一的失败退路：
+ * 节点是“要做的事”，边是“做完之后按结果去哪”。边可以只按结果种类匹配，
+ * 也可以同时指定失败归因，用来区分“脚本问题重写”和“源站问题终止”。
  *
- * 生成 → 静态检查 → AI 审查 → 沙箱实测 → 分页验证 → 质量评估 → 本轮通过
- * 任意一步未通过 → 本轮失败，带着反馈交给下一轮重新生成
- *
- * 几个刻意的设计取舍：
- *
- * 1. 图是无环的：一轮里只能往前走，不允许回到已经执行过的节点。
- *    需要“重新来一遍”时，由外层编排器开新的一轮，上下文全部重建，避免半成品状态。
- * 2. 引擎不认识具体步骤，也不认识“通过/失败”的语义，只按 {@link OutcomeKind} 查边。
- *    新增步骤、新增结果类型、调整去向，都只改配置，不改引擎。
- * 3. 边可以在构建时统一校验：目标节点是否存在、是否形成环、关键结果有没有声明去向。
- *    配置写错在启动时就报错，不会等到用户点了“开始生成”才炸。
+ * 图是无环的：一轮里只能往前走。需要原地重试当前节点时用
+ * {@link EdgeTarget.RetryStep}，它带次数上限，不构成无限环。
  *
  * @author elaina
  */
@@ -52,29 +43,29 @@ public final class WorkflowGraph {
      * 全局默认边：没有为某个节点单独声明时，就按这里的规则走。
      * 这些是“所有步骤都一样的兜底”，写死在这里是为了不让每个节点重复六遍。
      */
-    private static final Map<OutcomeKind, EdgeTarget> BUILT_IN_DEFAULTS = Map.of(
-            OutcomeKind.FAIL, new EdgeTarget.RetryRound(),
-            OutcomeKind.TERMINAL_FAIL, new EdgeTarget.AbortTask(),
-            OutcomeKind.ABORTED, new EdgeTarget.AbortRound(),
-            OutcomeKind.BRANCH, new EdgeTarget.DynamicBranch());
+    private static final Map<EdgeKey, EdgeTarget> BUILT_IN_DEFAULTS = Map.of(
+            EdgeKey.of(OutcomeKind.FAIL, null), new EdgeTarget.RetryRound(),
+            EdgeKey.of(OutcomeKind.TERMINAL_FAIL, null), new EdgeTarget.AbortTask(),
+            EdgeKey.of(OutcomeKind.ABORTED, null), new EdgeTarget.AbortRound(),
+            EdgeKey.of(OutcomeKind.BRANCH, null), new EdgeTarget.DynamicBranch());
 
     private final Map<String, WorkflowNode> nodes;
 
     /**
-     * 节点自己声明过的边，按“节点 → 结果种类”索引
+     * 节点自己声明过的边，按“节点 → (结果种类, 失败归因)”索引
      */
-    private final Map<String, Map<OutcomeKind, WorkflowEdge>> explicitEdges;
+    private final Map<String, Map<EdgeKey, WorkflowEdge>> explicitEdges;
 
     /**
      * 节点没有声明时使用的默认边
      */
-    private final Map<OutcomeKind, WorkflowEdge> defaultEdges;
+    private final Map<EdgeKey, WorkflowEdge> defaultEdges;
 
     private final String startNodeId;
 
     private WorkflowGraph(Map<String, WorkflowNode> nodes,
-                          Map<String, Map<OutcomeKind, WorkflowEdge>> explicitEdges,
-                          Map<OutcomeKind, WorkflowEdge> defaultEdges,
+                          Map<String, Map<EdgeKey, WorkflowEdge>> explicitEdges,
+                          Map<EdgeKey, WorkflowEdge> defaultEdges,
                           String startNodeId) {
         this.nodes = Map.copyOf(nodes);
         this.explicitEdges = Map.copyOf(explicitEdges);
@@ -106,7 +97,7 @@ public final class WorkflowGraph {
     /**
      * 按“从哪个节点出发 + 步骤结果”查下一步。
      *
-     * 这是引擎唯一会调用的路由方法：先找节点自己声明的边，再退到全局默认边。
+     * 查找顺序：节点+种类+归因 → 节点+种类 → 默认+种类+归因 → 默认+种类。
      * 找不到边说明配置漏了，直接以不可重试的失败结束，避免任务静默卡住。
      *
      * @param fromId 刚执行完的节点
@@ -114,7 +105,8 @@ public final class WorkflowGraph {
      * @param context 本轮上下文，边的附带动作可能需要写入警告或失败节点
      */
     public GraphRoute route(String fromId, StepOutcome outcome, PipelineContext context) {
-        WorkflowEdge edge = findEdge(fromId, outcome.kind());
+        FailureCause cause = outcome instanceof StepOutcome.Fail fail ? fail.cause() : null;
+        WorkflowEdge edge = findEdge(fromId, outcome.kind(), cause);
         if (edge == null) {
             return new GraphRoute.Finish(new RoundResult.TerminalFailed(
                     "工作流节点 " + fromId + " 没有声明“" + outcome.kind().displayName() + "”的去向"));
@@ -125,15 +117,25 @@ public final class WorkflowGraph {
                 context, fromId, outcome, nodes.keySet()));
     }
 
-    private WorkflowEdge findEdge(String fromId, OutcomeKind kind) {
-        Map<OutcomeKind, WorkflowEdge> nodeEdges = explicitEdges.get(fromId);
+    private WorkflowEdge findEdge(String fromId, OutcomeKind kind, FailureCause cause) {
+        Map<EdgeKey, WorkflowEdge> nodeEdges = explicitEdges.get(fromId);
         if (nodeEdges != null) {
-            WorkflowEdge edge = nodeEdges.get(kind);
+            WorkflowEdge edge = nodeEdges.get(EdgeKey.of(kind, cause));
+            if (edge != null) {
+                return edge;
+            }
+            edge = nodeEdges.get(EdgeKey.of(kind, null));
             if (edge != null) {
                 return edge;
             }
         }
-        return defaultEdges.get(kind);
+        if (cause != null) {
+            WorkflowEdge edge = defaultEdges.get(EdgeKey.of(kind, cause));
+            if (edge != null) {
+                return edge;
+            }
+        }
+        return defaultEdges.get(EdgeKey.of(kind, null));
     }
 
     /**
@@ -141,14 +143,13 @@ public final class WorkflowGraph {
      *
      * 用法分三步，读起来就是“先摆节点，再连边，最后补兜底”：
      *
-     *     WorkflowGraph.builder()
-     *         .start(ScriptPipelineNodeId.GENERATE.getName())
-     *         .add(generateStep)
-     *         .add(staticCheckStep)
-     *         .edge(ScriptPipelineNodeId.GENERATE.getName(), PASS).to(ScriptPipelineNodeId.STATIC.getName())
-     *         ...
-     *         .defaultOn(FAIL).retryRound()
-     *         .build();
+     * WorkflowGraph.builder()
+     *     .start(ScriptPipelineNodeId.GENERATE.getName())
+     *     .add(generateStep)
+     *     .edge(ScriptPipelineNodeId.GENERATE.getName(), OutcomeKind.PASS)
+     *         .to(ScriptPipelineNodeId.STATIC.getName())
+     *     .defaultOn(OutcomeKind.FAIL, FailureCause.SCRIPT_DEFECT).retryRound()
+     *     .build();
      */
     public static final class Builder {
 
@@ -156,7 +157,7 @@ public final class WorkflowGraph {
 
         private final List<EdgeDraft> edgeDrafts = new ArrayList<>();
 
-        private final Map<OutcomeKind, EdgeDraft> defaultDrafts = new EnumMap<>(OutcomeKind.class);
+        private final Map<EdgeKey, EdgeDraft> defaultDrafts = new HashMap<>();
 
         private String startNodeId;
 
@@ -195,7 +196,14 @@ public final class WorkflowGraph {
          * 从某个节点出发、遇到某种结果时走哪条边
          */
         public EdgeSpec edge(String fromId, OutcomeKind kind) {
-            EdgeDraft draft = new EdgeDraft(fromId, kind);
+            return edge(fromId, kind, null);
+        }
+
+        /**
+         * 从某个节点出发、遇到某种结果且归因匹配时走哪条边
+         */
+        public EdgeSpec edge(String fromId, OutcomeKind kind, FailureCause cause) {
+            EdgeDraft draft = new EdgeDraft(fromId, kind, cause);
             edgeDrafts.add(draft);
             lastDraft = draft;
             return new EdgeSpec(this, draft);
@@ -205,9 +213,17 @@ public final class WorkflowGraph {
          * 给所有节点补一条默认边；节点自己声明过同种结果时，以节点声明为准
          */
         public EdgeSpec defaultOn(OutcomeKind kind) {
-            EdgeDraft draft = new EdgeDraft(null, kind);
-            if (defaultDrafts.putIfAbsent(kind, draft) != null) {
-                throw new IllegalStateException("默认边重复声明：" + kind.displayName());
+            return defaultOn(kind, null);
+        }
+
+        /**
+         * 给所有节点补一条按归因匹配的默认边
+         */
+        public EdgeSpec defaultOn(OutcomeKind kind, FailureCause cause) {
+            EdgeDraft draft = new EdgeDraft(null, kind, cause);
+            if (defaultDrafts.putIfAbsent(draft.key(), draft) != null) {
+                throw new IllegalStateException("默认边重复声明：" + kind.displayName()
+                        + (cause == null ? "" : "/" + cause.displayName()));
             }
             lastDraft = draft;
             return new EdgeSpec(this, draft);
@@ -232,7 +248,7 @@ public final class WorkflowGraph {
                 throw new IllegalStateException("工作流起点未指定，或者指向了不存在的节点：" + startNodeId);
             }
 
-            Map<String, Map<OutcomeKind, WorkflowEdge>> explicit = new HashMap<>();
+            Map<String, Map<EdgeKey, WorkflowEdge>> explicit = new HashMap<>();
             for (EdgeDraft draft : edgeDrafts) {
                 if (draft.target == null) {
                     throw new IllegalStateException(
@@ -242,23 +258,28 @@ public final class WorkflowGraph {
                     throw new IllegalStateException("边的出发节点不存在：" + draft.fromId);
                 }
                 WorkflowEdge edge = draft.toEdge();
-                Map<OutcomeKind, WorkflowEdge> nodeEdges =
-                        explicit.computeIfAbsent(edge.fromId(), key -> new EnumMap<>(OutcomeKind.class));
-                if (nodeEdges.putIfAbsent(edge.kind(), edge) != null) {
+                Map<EdgeKey, WorkflowEdge> nodeEdges =
+                        explicit.computeIfAbsent(edge.fromId(), key -> new HashMap<>());
+                if (nodeEdges.putIfAbsent(draft.key(), edge) != null) {
                     throw new IllegalStateException("节点 " + edge.fromId()
-                            + " 对“" + edge.kind().displayName() + "”声明了多条边");
+                            + " 对“" + edge.kind().displayName() + "”"
+                            + (draft.cause == null ? "" : "/" + draft.cause.displayName())
+                            + " 声明了多条边");
                 }
             }
 
-            Map<OutcomeKind, WorkflowEdge> defaults = new EnumMap<>(OutcomeKind.class);
+            Map<EdgeKey, WorkflowEdge> defaults = new HashMap<>();
             // 先放内置兜底，再让配置里的默认边覆盖
-            BUILT_IN_DEFAULTS.forEach((kind, target) ->
-                    defaults.put(kind, new WorkflowEdge(null, kind, target, EdgeEffect.none())));
-            defaultDrafts.forEach((kind, draft) -> {
+            BUILT_IN_DEFAULTS.forEach((key, target) ->
+                    defaults.put(key, new WorkflowEdge(null, key.kind(), key.cause(),
+                            target, EdgeEffect.none())));
+            defaultDrafts.forEach((key, draft) -> {
                 if (draft.target == null) {
-                    throw new IllegalStateException("默认边 " + kind.displayName() + " 没有声明去向");
+                    throw new IllegalStateException("默认边 " + key.kind().displayName()
+                            + (key.cause() == null ? "" : "/" + key.cause().displayName())
+                            + " 没有声明去向");
                 }
-                defaults.put(kind, draft.toEdge());
+                defaults.put(key, draft.toEdge());
             });
 
             // “跳过”和“条件不满足”没有单独声明时，跟着这个节点的“通过”边继续走。
@@ -276,24 +297,24 @@ public final class WorkflowGraph {
          * 把“通过”边的去向复制给“跳过”和“条件不满足”，只复制去向，不复制附带动作
          */
         private void mirrorPassEdge(String nodeId,
-                                    Map<String, Map<OutcomeKind, WorkflowEdge>> explicit) {
-            Map<OutcomeKind, WorkflowEdge> nodeEdges =
-                    explicit.computeIfAbsent(nodeId, key -> new EnumMap<>(OutcomeKind.class));
-            WorkflowEdge passEdge = nodeEdges.get(OutcomeKind.PASS);
+                                    Map<String, Map<EdgeKey, WorkflowEdge>> explicit) {
+            Map<EdgeKey, WorkflowEdge> nodeEdges =
+                    explicit.computeIfAbsent(nodeId, key -> new HashMap<>());
+            WorkflowEdge passEdge = nodeEdges.get(EdgeKey.of(OutcomeKind.PASS, null));
             if (passEdge == null) {
                 return;
             }
             for (OutcomeKind kind : List.of(OutcomeKind.SKIP, OutcomeKind.NOT_APPLICABLE)) {
-                nodeEdges.putIfAbsent(kind,
-                        new WorkflowEdge(nodeId, kind, passEdge.target(), EdgeEffect.none()));
+                nodeEdges.putIfAbsent(EdgeKey.of(kind, null),
+                        new WorkflowEdge(nodeId, kind, null, passEdge.target(), EdgeEffect.none()));
             }
         }
 
-        private void validateCoverage(Map<String, Map<OutcomeKind, WorkflowEdge>> explicit) {
+        private void validateCoverage(Map<String, Map<EdgeKey, WorkflowEdge>> explicit) {
             nodes.keySet().forEach(nodeId -> {
-                Map<OutcomeKind, WorkflowEdge> nodeEdges = explicit.getOrDefault(nodeId, Map.of());
+                Map<EdgeKey, WorkflowEdge> nodeEdges = explicit.getOrDefault(nodeId, Map.of());
                 for (OutcomeKind kind : REQUIRED_PER_NODE) {
-                    if (!nodeEdges.containsKey(kind)) {
+                    if (!nodeEdges.containsKey(EdgeKey.of(kind, null))) {
                         throw new IllegalStateException("节点 " + nodeId + " 没有声明“"
                                 + kind.displayName() + "”的去向，请用 edge(\"" + nodeId + "\", "
                                 + kind.name() + ").to(...) 补上");
@@ -302,8 +323,8 @@ public final class WorkflowGraph {
             });
         }
 
-        private void validateTargets(Map<String, Map<OutcomeKind, WorkflowEdge>> explicit,
-                                     Map<OutcomeKind, WorkflowEdge> defaults) {
+        private void validateTargets(Map<String, Map<EdgeKey, WorkflowEdge>> explicit,
+                                     Map<EdgeKey, WorkflowEdge> defaults) {
             List<WorkflowEdge> all = new ArrayList<>(defaults.values());
             explicit.values().forEach(nodeEdges -> all.addAll(nodeEdges.values()));
             for (WorkflowEdge edge : all) {
@@ -318,8 +339,9 @@ public final class WorkflowGraph {
         /**
          * 环检测：无环图是一轮内只能往前走的前提。
          * 用深度优先搜索记录“正在走的路径”，一旦回到路径上的节点就说明成环。
+         * 节点原地重试不是 {@link EdgeTarget.ToNode}，不参与环检测。
          */
-        private void validateAcyclic(Map<String, Map<OutcomeKind, WorkflowEdge>> explicit) {
+        private void validateAcyclic(Map<String, Map<EdgeKey, WorkflowEdge>> explicit) {
             Map<String, Set<String>> adjacency = new HashMap<>();
             explicit.forEach((fromId, nodeEdges) -> {
                 Set<String> targets = new HashSet<>();
@@ -397,6 +419,19 @@ public final class WorkflowGraph {
             return owner;
         }
 
+        public Builder failTask() {
+            draft.target = new EdgeTarget.FailTask();
+            return owner;
+        }
+
+        /**
+         * 原地重试当前节点，最多执行 maxAttempts 次（含第一次）
+         */
+        public Builder retryStep(int maxAttempts) {
+            draft.target = new EdgeTarget.RetryStep(maxAttempts);
+            return owner;
+        }
+
         public Builder abortTask() {
             draft.target = new EdgeTarget.AbortTask();
             return owner;
@@ -414,6 +449,16 @@ public final class WorkflowGraph {
     }
 
     /**
+     * 边的匹配键：结果种类 + 失败归因。归因为 null 表示不区分归因。
+     */
+    private record EdgeKey(OutcomeKind kind, FailureCause cause) {
+
+        static EdgeKey of(OutcomeKind kind, FailureCause cause) {
+            return new EdgeKey(kind, cause);
+        }
+    }
+
+    /**
      * 构建期可变对象，build 时转成不可变的 {@link WorkflowEdge}
      */
     private static final class EdgeDraft {
@@ -422,20 +467,27 @@ public final class WorkflowGraph {
 
         private final OutcomeKind kind;
 
+        private final FailureCause cause;
+
         private EdgeTarget target;
 
         private EdgeEffect effect = EdgeEffect.none();
 
-        private EdgeDraft(String fromId, OutcomeKind kind) {
+        private EdgeDraft(String fromId, OutcomeKind kind, FailureCause cause) {
             if (kind == null) {
                 throw new IllegalStateException("边必须声明触发的结果种类");
             }
             this.fromId = fromId;
             this.kind = kind;
+            this.cause = cause;
+        }
+
+        private EdgeKey key() {
+            return EdgeKey.of(kind, cause);
         }
 
         private WorkflowEdge toEdge() {
-            return new WorkflowEdge(fromId, kind, target, effect);
+            return new WorkflowEdge(fromId, kind, cause, target, effect);
         }
     }
 }

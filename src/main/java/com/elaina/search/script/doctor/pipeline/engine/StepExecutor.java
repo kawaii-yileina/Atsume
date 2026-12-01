@@ -1,22 +1,28 @@
 package com.elaina.search.script.doctor.pipeline.engine;
 
+import java.util.List;
+
 import com.elaina.search.model.enums.ScriptRevisionStepStatusEnum;
+import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
 import com.elaina.search.script.doctor.pipeline.PipelineStep;
 import com.elaina.search.script.doctor.pipeline.StepOutcome;
 
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * 单个步骤的统一执行外壳：阶段推进、时间线事件、计时、异常与步骤结果落库。
  *
- * 业务失败不在这里吞掉：步骤抛出的运行时异常继续向上抛，
- * 由任务运行器兜底标记失败。
+ * 步骤抛出的运行时异常在这里统一转成 {@link FailureCause#INTERNAL_ERROR}，
+ * 交给工作流图按配置重试或终止；不能直接向上抛，否则任务会绕过边的策略。
  *
  * @author elaina
  */
 @Component
+@Slf4j
 @RequiredArgsConstructor
 public class StepExecutor {
 
@@ -28,6 +34,8 @@ public class StepExecutor {
     public StepOutcome execute(PipelineContext context, PipelineStep step, boolean firstExecutedStep) {
         long taskId = context.getTask().getId();
         int roundNo = context.getRoundNo();
+        // 记录本次运行中该节点的第几次执行，供原地重试和审核提示词切换使用
+        context.beginStepAttempt(step.id());
 
         if (firstExecutedStep) {
             recorder.markRunning(taskId, step.id(), roundNo);
@@ -44,7 +52,17 @@ public class StepExecutor {
             eventId = recorder.beginEvent(revisionId, roundNo, step.id(), step.runningSummary(context));
         }
 
-        StepOutcome outcome = step.execute(context);
+        StepOutcome outcome;
+        try {
+            outcome = step.execute(context);
+        } catch (RuntimeException e) {
+            // 未预期异常统一归内部错误：工作流可以按配置重试当前节点，仍失败再终止
+            log.error("工作流步骤执行异常, taskId={}, step={}, round={}",
+                    taskId, step.id(), roundNo, e);
+            String message = "内部错误：" + StringUtils.defaultIfBlank(e.getMessage(), "未知异常");
+            outcome = StepOutcome.fail(FailureCause.INTERNAL_ERROR, "ERROR", message,
+                    null, List.of(message));
+        }
 
         long durationMs = System.currentTimeMillis() - startedAt;
         long finishedRevisionId = context.getRevisionId();

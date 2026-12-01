@@ -1,5 +1,6 @@
 package com.elaina.search.utils.http;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,6 +25,18 @@ class NetUtilsTest {
         // 通配不匹配裸域，避免脚本把声明范围扩大到主站
         assertFalse(NetUtils.hostAllowed("example.com", List.of("*.example.com")));
         assertFalse(NetUtils.hostAllowed("evil-example.com", List.of("*.example.com")));
+    }
+
+    @Test
+    @DisplayName("查询串保留参数名，敏感参数值脱敏")
+    void should_mask_sensitive_query_values() {
+        String masked = NetUtils.maskQuery("s=%E5%86%99%E7%9C%9F&token=abc123&page=2");
+
+        assertTrue(masked.contains("s=%E5%86%99%E7%9C%9F"), masked);
+        assertTrue(masked.contains("page=2"), masked);
+        assertTrue(masked.contains("token=***"), masked);
+        assertFalse(masked.contains("abc123"), masked);
+        assertEquals("", NetUtils.maskQuery(""));
     }
 
     @Test

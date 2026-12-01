@@ -15,17 +15,19 @@ import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.service.egress.EgressAllowlistService;
+import com.elaina.search.utils.http.NetUtils;
 import com.elaina.search.utils.http.ResponseLimits;
 import com.elaina.search.utils.http.egress.EgressRequest;
 import com.elaina.search.utils.http.egress.EgressResponse;
 import com.elaina.search.utils.http.egress.EgressTransport;
+import com.elaina.search.utils.http.egress.NetworkRetry;
 import com.elaina.search.utils.http.egress.OkHttpEgressTransport;
 import com.elaina.search.utils.http.policy.UrlMessages;
 import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
 import com.elaina.search.utils.http.policy.UrlSafety;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -136,7 +138,7 @@ public class HttpFetchStrategy implements FetchStrategy {
 
     @Override
     public boolean supports(String url) {
-        if (StrUtil.isBlank(url)) {
+        if (StringUtils.isBlank(url)) {
             return false;
         }
         try {
@@ -180,11 +182,11 @@ public class HttpFetchStrategy implements FetchStrategy {
         boolean hasContentType = false;
         if (headers != null) {
             for (Map.Entry<String, String> entry : headers.entrySet()) {
-                String name = StrUtil.trim(entry.getKey());
-                if (StrUtil.isBlank(name) || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                String name = StringUtils.trim(entry.getKey());
+                if (StringUtils.isBlank(name) || FORBIDDEN_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
-                if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                if (StringUtils.isNotBlank(entry.getValue())) {
                     if ("content-type".equalsIgnoreCase(name)) {
                         hasContentType = true;
                     }
@@ -196,24 +198,65 @@ public class HttpFetchStrategy implements FetchStrategy {
             requestHeaders.put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
         }
         EgressRequest request = new EgressRequest(method, uri, requestHeaders, requestBytes);
-        try (EgressResponse response = transport.send(request)) {
-            String rawContentType = response.header("content-type");
-            String contentType = rawContentType
-                    .split(";")[0].trim().toLowerCase(Locale.ROOT);
-            ThrowUtils.throwIf(response.status() < 200 || response.status() >= 300,
-                    ErrorCode.OPERATION_ERROR, "抓取失败: HTTP " + response.status());
-            ThrowUtils.throwIf(!contentType.isEmpty() && !contentType.startsWith("text/")
-                    && !ALLOWED_CONTENT_TYPES.contains(contentType),
-                    ErrorCode.OPERATION_ERROR, "响应类型不允许: " + contentType);
-            String text = ResponseLimits.readText(response.body(), max, rawContentType);
-            return new FetchResult(response.status(), contentType, text, uri.toString());
-        } catch (ResponseLimits.ResponseTooLargeException e) {
-            log.warn("fetch exceeded limit, method={}, host={}, limit={}",
-                    method, host, e.limitBytes());
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "响应超过上限");
-        } catch (IOException e) {
-            log.warn("fetch failed, method={}, host={}, reason={}", method, host, e.getMessage());
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "抓取失败");
+        IOException lastError = null;
+        for (int attempt = 1; attempt <= NetworkRetry.MAX_ATTEMPTS; attempt++) {
+            try (EgressResponse response = transport.send(request)) {
+                return readResponse(uri, method, response, max);
+            } catch (ResponseLimits.ResponseTooLargeException e) {
+                log.warn("fetch exceeded limit, method={}, url={}, limit={}",
+                        method, NetUtils.maskUrl(uri.toString()), e.limitBytes());
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "响应超过上限");
+            } catch (IOException e) {
+                lastError = e;
+                if (attempt >= NetworkRetry.MAX_ATTEMPTS || !isRetryable(method, e)) {
+                    break;
+                }
+                // 连接被对端重置多半是旧连接已失效，换一条新连接重试一次即可恢复。
+                log.info("fetch retrying after connection reset, method={}, url={}, reason={}",
+                        method, NetUtils.maskUrl(uri.toString()), NetworkRetry.describe(e));
+                if (!pauseBeforeRetry()) {
+                    break;
+                }
+            }
+        }
+        log.warn("fetch failed, method={}, url={}, reason={}", method,
+                NetUtils.maskUrl(uri.toString()), NetworkRetry.describe(lastError));
+        throw new FetchNetworkException("网络请求失败（" + NetworkRetry.describe(lastError) + "）",
+                lastError);
+    }
+
+    /**
+     * 读取完整响应。
+     */
+    private FetchResult readResponse(URI uri, String method, EgressResponse response, int max)
+            throws IOException {
+        String rawContentType = response.header("content-type");
+        String contentType = rawContentType
+                .split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (response.status() < 200 || response.status() >= 300) {
+            throw new FetchStatusException(response.status());
+        }
+        ThrowUtils.throwIf(!contentType.isEmpty() && !contentType.startsWith("text/")
+                        && !ALLOWED_CONTENT_TYPES.contains(contentType),
+                ErrorCode.OPERATION_ERROR, "响应类型不允许: " + contentType);
+        String text = ResponseLimits.readText(response.body(), max, rawContentType);
+        return new FetchResult(response.status(), contentType, text, uri.toString());
+    }
+
+    /**
+     * 只有幂等请求才重试；POST 重放可能改变站点状态。
+     */
+    private boolean isRetryable(String method, IOException error) {
+        return "GET".equals(method) && NetworkRetry.isConnectionReset(error);
+    }
+
+    private boolean pauseBeforeRetry() {
+        try {
+            Thread.sleep(200L);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 }

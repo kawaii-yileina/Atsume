@@ -42,13 +42,16 @@ public class ScriptDevTaskRunner {
             try {
                 orchestrator.run(taskId, generation);
             } catch (Throwable e) {
-                // 兜底：流水线内部已尽量落失败态，这里防止任务永久停在 RUNNING/QUEUED
-                log.error("script dev task unexpected failure, taskId={}", taskId, e);
-                try {
-                    devTaskService.markFailed(taskId, "内部错误: " + e.getMessage());
-                } catch (Throwable markError) {
-                    log.error("mark script dev task failed error, taskId={}", taskId, markError);
+                // 先落失败态再记日志：日志链路本身也可能失败（例如运行中 jar 被替换导致类加载失败），
+                // 顺序反了会让任务永远停在 RUNNING
+                if (orchestrator.isCurrentRun(taskId, generation)) {
+                    try {
+                        devTaskService.markFailed(taskId, "内部错误: " + e.getMessage());
+                    } catch (Throwable markError) {
+                        e.addSuppressed(markError);
+                    }
                 }
+                log.error("script dev task unexpected failure, taskId={}", taskId, e);
             }
         });
     }

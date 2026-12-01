@@ -4,7 +4,7 @@ import java.util.Locale;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * 从浏览器 Cookie 列表中筛出与目标站点相关的部分，拼成 HTTP Cookie 请求头。
@@ -25,7 +25,7 @@ public final class CaptchaCookieCollector {
      * @return name=value; name=value 形式，未命中返回空串
      */
     public static String toCookieHeader(JsonNode cookies, String host) {
-        if (cookies == null || !cookies.isArray() || StrUtil.isBlank(host)) {
+        if (cookies == null || !cookies.isArray() || StringUtils.isBlank(host)) {
             return "";
         }
         String normalizedHost = host.toLowerCase(Locale.ROOT);
@@ -34,7 +34,7 @@ public final class CaptchaCookieCollector {
             String name = cookie.path("name").asText("");
             String value = cookie.path("value").asText("");
             String domain = cookie.path("domain").asText("");
-            if (StrUtil.isBlank(name) || StrUtil.isBlank(domain) || !matches(normalizedHost, domain)) {
+            if (StringUtils.isBlank(name) || StringUtils.isBlank(domain) || !matches(normalizedHost, domain)) {
                 continue;
             }
             if (!header.isEmpty()) {

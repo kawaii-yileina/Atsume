@@ -106,7 +106,8 @@ class WorkflowExecutorTest {
         AtomicInteger secondExecutions = new AtomicInteger();
         WorkflowGraph graph = WorkflowGraph.builder()
                 .start("A")
-                .add(step("A", StepOutcome.fail("FAIL", "未通过", null, List.of("原因"))))
+                .add(step("A", StepOutcome.fail(FailureCause.SCRIPT_DEFECT, "FAIL", "未通过", null,
+                        List.of("原因"))))
                 .add(step("B", StepOutcome.pass("PASS", "b", null), secondExecutions))
                 .edge("A", OutcomeKind.PASS).to("B")
                 .edge("B", OutcomeKind.PASS).finishRound()
@@ -127,7 +128,8 @@ class WorkflowExecutorTest {
         PipelineContext context = context(false);
         WorkflowGraph graph = WorkflowGraph.builder()
                 .start("A")
-                .add(step("A", StepOutcome.fail("FAIL", "未通过", null, List.of())))
+                .add(step("A", StepOutcome.fail(FailureCause.SCRIPT_DEFECT, "FAIL", "未通过", null,
+                        List.of())))
                 .edge("A", OutcomeKind.PASS).finishRound()
                 .build();
 
@@ -247,6 +249,88 @@ class WorkflowExecutorTest {
         assertInstanceOf(RoundResult.Passed.class, result);
         assertEquals(0, executions.get());
         assertFalse(result instanceof RoundResult.Failed);
+    }
+
+    @Test
+    @DisplayName("源站不可用：按归因终止任务，并记录失败节点")
+    void should_fail_task_on_source_unavailable() {
+        PipelineContext context = context(false);
+        WorkflowGraph graph = WorkflowGraph.builder()
+                .start("A")
+                .add(step("A", StepOutcome.fail(FailureCause.SOURCE_UNAVAILABLE, "FAIL",
+                        "源站 503", null, List.of())))
+                .edge("A", OutcomeKind.PASS).finishRound()
+                .defaultOn(OutcomeKind.FAIL, FailureCause.SOURCE_UNAVAILABLE).failTask()
+                .build();
+
+        RoundResult result = executor(graph).execute(context);
+
+        assertInstanceOf(RoundResult.TerminalFailed.class, result);
+        assertEquals("A", context.getFailedStepId());
+        assertEquals(FailureCause.SOURCE_UNAVAILABLE, context.getFailureCause());
+    }
+
+    @Test
+    @DisplayName("模型输出不合法：当前节点重试一次后通过")
+    void should_retry_current_step_before_failing() {
+        AtomicInteger executions = new AtomicInteger();
+        PipelineStep flaky = new PipelineStep() {
+
+            @Override
+            public String id() {
+                return "A";
+            }
+
+            @Override
+            public String displayName() {
+                return "A";
+            }
+
+            @Override
+            public String runningSummary(PipelineContext context) {
+                return "A";
+            }
+
+            @Override
+            public StepOutcome execute(PipelineContext context) {
+                if (executions.incrementAndGet() == 1) {
+                    return StepOutcome.fail(FailureCause.MODEL_OUTPUT_INVALID, "FAIL",
+                            "输出不合法", null, List.of());
+                }
+                return StepOutcome.pass("PASS", "ok", null);
+            }
+        };
+        WorkflowGraph graph = WorkflowGraph.builder()
+                .start("A")
+                .add(flaky)
+                .edge("A", OutcomeKind.PASS).finishRound()
+                .defaultOn(OutcomeKind.FAIL, FailureCause.MODEL_OUTPUT_INVALID).retryStep(2)
+                .build();
+
+        RoundResult result = executor(graph).execute(context(false));
+
+        assertInstanceOf(RoundResult.Passed.class, result);
+        assertEquals(2, executions.get());
+    }
+
+    @Test
+    @DisplayName("模型输出连续不合法：达到重试上限后终止并保留归因")
+    void should_fail_after_retry_limit() {
+        AtomicInteger executions = new AtomicInteger();
+        PipelineContext context = context(false);
+        WorkflowGraph graph = WorkflowGraph.builder()
+                .start("A")
+                .add(step("A", StepOutcome.fail(FailureCause.MODEL_OUTPUT_INVALID, "FAIL",
+                        "输出不合法", null, List.of()), executions))
+                .edge("A", OutcomeKind.PASS).finishRound()
+                .defaultOn(OutcomeKind.FAIL, FailureCause.MODEL_OUTPUT_INVALID).retryStep(2)
+                .build();
+
+        RoundResult result = executor(graph).execute(context);
+
+        assertInstanceOf(RoundResult.TerminalFailed.class, result);
+        assertEquals(2, executions.get());
+        assertEquals(FailureCause.MODEL_OUTPUT_INVALID, context.getFailureCause());
     }
 
     @Test

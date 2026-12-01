@@ -137,6 +137,7 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
             }
         }
 
+        // 引擎只返回固定一屏候选，这里按本地页码切片；总条数用合并后的候选数。
         long from = (pageNum - 1) * pageSize;
         List<WebResult> records = from >= merged.size() ? List.of()
                 : merged.subList((int) from, (int) Math.min(merged.size(), from + pageSize));

@@ -18,6 +18,7 @@
 - 封面：`_embedded['wp:featuredmedia'][0].source_url`。
 - 详情：正文 `content.rendered` 内按顺序取 `<img>`；视频（iframe）在图片之前。
 - 预览降级：字段解析包 `try/catch`。
+- REST 兜底：`/wp-json` 返回 403/429/503 时改用 `/?s=关键词`、`/tag/关键词/` 或搜索表单，不要设置全局 `blocked`。
 
 ## 范式四：番剧视频站（详情页 → 播放页 → iframe → m3u8）
 - 详情页只提供标题、封面和剧集列表，剧集链接通常是 `/play/...` 页面。

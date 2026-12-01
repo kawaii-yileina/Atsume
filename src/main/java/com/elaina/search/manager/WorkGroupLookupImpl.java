@@ -11,6 +11,7 @@ import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.context.SearchContext;
 
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -24,7 +25,7 @@ public class WorkGroupLookupImpl implements WorkGroupLookup {
     @Override
     @SuppressWarnings("unchecked")
     public WorkItem find(String title, String type, String workUrl, SearchContext context) {
-        if (title == null || title.isBlank() || type == null) {
+        if (StringUtils.isAnyBlank(title, type)) {
             return null;
         }
         WorkItem cached = detailCache.getSourceGroup(type, title, context);

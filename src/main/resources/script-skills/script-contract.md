@@ -20,7 +20,13 @@
 - `allowedHosts` **必填**：脚本出网只会命中这里的域名（与全局白名单取交集）。支持 `*.example.com` 通配子域名；通配符不匹配裸域，裸域要单独写。
 - `challengeIgnoreSelectors` 可选：命中这些元素的页面不当作人机验证页。站点把验证码放在登录弹窗里时（如 AGE 的 `#loginForm`），在这里声明即可，不要要求改 Java。
 - `challengeIgnoreText` 可选：正文包含这些片段时不触发纯文字型验证页判定。
-- `filters` 声明脚本支持的统一筛选维度（见下），**未声明的维度不会被验证**。
+- `filters` 声明脚本支持的统一筛选维度（见下），建议直接写字符串数组，例如 `["pageSize","sort"]`；写成带 `key` 的对象数组会被归一化成字符串，`label` 等字段不参与运行时。
+
+## 语法限制
+- 脚本是同步单文件：**禁止 `async`/`await`、`class`、`import`/`export`**，静态检查会直接拒绝。
+- 网络请求用同步的 `http.get` / `http.post` / `http.postJson`；不要用 `await` 等 Promise。
+- 支持 `const`/`let`、箭头函数、模板字符串、展开、解构、可选链、空值合并。
+- 脚本里没有 `fetchPage`、`fetchJson` 这类函数，那些是 AI 的侦查工具，不是脚本 API。
 
 ## 唯一入口函数
 ```js
@@ -116,8 +122,8 @@ function search(keyword, page, opts) {
    URL 里的 `page`/`offset`/`cursor` 参数或实际请求下一页来判断。
 6. **提交前自测**：至少抓第 1、2 页，确认两页条目不重复、第 2 页从第
    `opts.filters.pageSize + 1` 条开始，再确认最后一页 `hasNext=false`。
-   工坊提供 `verifyPagination` 工具，可直接对整份脚本跑这套检查；
-   自动验收也会用 20 和 12 两组每页条数复测，写死条数会被第二组抓出来。
+   流水线的分页验收会对整份脚本跑这套检查，并用 20 和 12 两组每页条数复测，
+   写死条数会被第二组抓出来。
 
 ## 图集详情 detail(url)（如果搜索结果是一个网页链接（新页面）的情况下必须实现这个方法，便于客户能够显示详细信息，详细信息页有可能还有分页，必须得全部解析出来）
 ```js
@@ -133,6 +139,33 @@ function detail(url) {
 - 未实现时后端会回退到 WordPress 接口 / 通用 HTML 解析，但**页面结构特殊的站点必须实现本函数**，否则详情页打不开。
 - `items` 顺序即展示顺序；`type` 取 `image`（默认）或 `video`（iframe 嵌入）。
 - `detail` 出错或返回空 `items` 时后端会继续尝试回退解析。
+
+### 详情页图片怎么取（通用规则，不要写死站点）
+
+图集图片不一定在 `<img>` 里：阅读器、画廊、漫画插件常把完整图片数组放在页面内嵌的
+`<script type="application/json">` 或 JS 变量里，`<img>` 反而是空的；普通站点则直接是
+正文里的 `<img>`，外面还混着广告、侧栏和推荐文章的封面。
+
+按下面的顺序逐级取，前一级不足 2 张才降级：
+
+1. **内嵌数据**：扫描详情页所有 `<script>` 内容，找出形如
+   `["https://...jpg","https://...webp"]` 的图片数组；JSON 里的 `\/` 要先还原成 `/`。
+   有多个数组时取图片条数最多的一组长。
+2. **正文图片**：只取正文容器内的 `<img>`：`article`、`main`、`[class*=entry-content]`、
+   `[class*=post-content]`、`[class*=gallery]`、`[class*=photos]`、`[class*=reader]`。
+3. **懒加载属性**：`<img>` 的 `data-src`、`data-original`、`data-lazy`、`data-image`、
+   `srcset` 第一个地址。
+4. **整页 img**：只有前面都没有时才用，并且必须排除导航、侧栏、页脚、推荐、广告容器
+   （`aside`、`footer`、`header`、`nav`、`[class*=sidebar]`、`[class*=widget]`、
+   `[class*=related]`、`[class*=recommend]`），以及 logo、图标、头像、占位图、
+   `1x1` 像素图。
+
+约束：
+
+- 不能把列表页缩略图、其他文章封面、广告图当作详情图；返回前按 URL 去重。
+- 图片域名必须写进 `allowedHosts`，否则客户端拉图会被拒绝。
+- 以上都取不到 2 张时，才用 `browser.renderHtml(详情页地址)` 渲染后重新按 1–3 取；
+  仍然不足就返回已确认的图片，不要编造地址。
 
 ## 连续内容 item 契约（novel/comic/anime/drama）
 连续内容脚本的 `search` 返回作品摘要，不要求在列表页抓取完整章节。

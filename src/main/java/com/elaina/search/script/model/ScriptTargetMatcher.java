@@ -3,7 +3,7 @@ package com.elaina.search.script.model;
 import java.net.URI;
 import java.util.List;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * 按目标站点匹配脚本：内置源没有 sourceUrl，只能用 allowedHosts 保守判断。
@@ -22,7 +22,7 @@ public final class ScriptTargetMatcher {
      */
     public static String findScriptName(List<ScriptDefinition> definitions, String targetUrl) {
         String host = hostOf(targetUrl);
-        if (StrUtil.isBlank(host) || definitions == null) {
+        if (StringUtils.isBlank(host) || definitions == null) {
             return "";
         }
         for (ScriptDefinition definition : definitions) {
@@ -38,7 +38,7 @@ public final class ScriptTargetMatcher {
     }
 
     public static String hostOf(String url) {
-        if (StrUtil.isBlank(url)) {
+        if (StringUtils.isBlank(url)) {
             return "";
         }
         try {
@@ -50,7 +50,7 @@ public final class ScriptTargetMatcher {
     }
 
     public static boolean hostMatches(String allowed, String host) {
-        if (StrUtil.isBlank(allowed) || StrUtil.isBlank(host)) {
+        if (StringUtils.isBlank(allowed) || StringUtils.isBlank(host)) {
             return false;
         }
         String normalized = allowed.trim().toLowerCase();

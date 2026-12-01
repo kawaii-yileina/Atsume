@@ -1,32 +1,36 @@
-package com.elaina.search.script.doctor;
+package com.elaina.search.script.doctor.probe;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
+import com.elaina.search.script.doctor.generate.ScriptSandbox;
 import com.elaina.search.script.fetch.FetchResult;
 import com.elaina.search.script.fetch.FetchStrategy;
-import com.elaina.search.script.model.ScriptRegistry;
-import com.elaina.search.script.skill.SkillProvider;
-import com.elaina.search.script.test.ScriptTestRunner;
-import com.elaina.search.script.test.pagination.ScriptPaginationVerifier;
-import com.elaina.search.script.test.pagination.PaginationReport;
-import com.elaina.search.service.script.ScriptRevisionService;
-import com.elaina.search.service.script.ScriptSourceService;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-class ScriptDoctorToolsTest {
+/**
+ * 探查抓取工具测试：任务 id 由实例显式绑定，抓取预算只在绑定任务上扣减。
+ *
+ * @author elaina
+ */
+class ScriptProbeFetchToolsTest {
+
+    private static final long TASK_ID = 42L;
 
     @Test
     @DisplayName("postJson 用 JSON Content-Type 走 POST 抓取工具")
@@ -36,10 +40,7 @@ class ScriptDoctorToolsTest {
                 .thenReturn(new FetchResult(200, "application/json",
                         "{\"ok\":true}", "https://example.com/api"));
 
-        ScriptDoctorTools tools = new ScriptDoctorTools(fetchStrategy,
-                mock(SkillProvider.class), mock(ScriptRegistry.class),
-                mock(ScriptSourceService.class), mock(ScriptRevisionService.class),
-                mock(ScriptTestRunner.class), mock(ScriptPaginationVerifier.class));
+        ScriptProbeFetchTools tools = toolsWith(fetchStrategy);
 
         String result = tools.postJson("https://example.com/api", "{\"q\":\"test\"}");
         assertTrue(result.contains("{\"ok\":true}"));
@@ -59,10 +60,7 @@ class ScriptDoctorToolsTest {
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.post(anyString(), anyString(), anyMap()))
                 .thenReturn(new FetchResult(200, "application/json", "{}", "https://example.com/api"));
-        ScriptDoctorTools tools = new ScriptDoctorTools(fetchStrategy,
-                mock(SkillProvider.class), mock(ScriptRegistry.class),
-                mock(ScriptSourceService.class), mock(ScriptRevisionService.class),
-                mock(ScriptTestRunner.class), mock(ScriptPaginationVerifier.class));
+        ScriptProbeFetchTools tools = toolsWith(fetchStrategy);
 
         tools.postJson("https://example.com/api", "  ");
         verify(fetchStrategy).post(eq("https://example.com/api"), eq("{}"), anyMap());
@@ -70,7 +68,7 @@ class ScriptDoctorToolsTest {
         when(fetchStrategy.post(anyString(), anyString(), anyMap()))
                 .thenThrow(new BusinessException(ErrorCode.OPERATION_ERROR, "接口拒绝"));
         String failed = tools.postJson("https://example.com/api", "{}");
-        assertTrue(failed.startsWith("抓取失败: 接口拒绝"));
+        assertTrue(failed.startsWith("抓取失败：接口拒绝"));
     }
 
     @Test
@@ -85,10 +83,7 @@ class ScriptDoctorToolsTest {
                 .thenReturn(new FetchResult(200, "application/json",
                         "{\"ok\":true}", "https://example.com/api"));
 
-        ScriptDoctorTools tools = new ScriptDoctorTools(fetchStrategy,
-                mock(SkillProvider.class), mock(ScriptRegistry.class),
-                mock(ScriptSourceService.class), mock(ScriptRevisionService.class),
-                mock(ScriptTestRunner.class), mock(ScriptPaginationVerifier.class));
+        ScriptProbeFetchTools tools = toolsWith(fetchStrategy);
 
         String page = tools.fetchPage("https://example.com/page");
         assertTrue(page.contains("示例内容"));
@@ -100,27 +95,34 @@ class ScriptDoctorToolsTest {
     }
 
     @Test
-    @DisplayName("verifyPagination 返回三态、每页条数和 opts.filters.pageSize 契约提示")
-    void should_report_pagination_result() {
-        ScriptPaginationVerifier verifier = mock(ScriptPaginationVerifier.class);
-        when(verifier.verify(any(), anyString(), anyString(), any())).thenReturn(
-                PaginationReport.fail("demo",
-                        java.util.List.of(new PaginationReport.PageSnapshot(20, 1, 24),
-                                new PaginationReport.PageSnapshot(20, 2, 24)),
-                        22, 21,
-                        java.util.List.of("第 2 页有 22 条与第 1 页重复；应从第 21 条开始"),
-                        java.util.List.of("用「demo」找到 24 条，尝试第 2 页")));
+    @DisplayName("抓取预算只在实例绑定的任务上扣减")
+    void should_charge_bound_task_only() {
+        ScriptSandbox sandbox = mock(ScriptSandbox.class);
+        ScriptSiteProbe probe = mock(ScriptSiteProbe.class);
+        when(sandbox.tryAcquireExplore(TASK_ID)).thenReturn(true);
+        when(sandbox.siteProbe(TASK_ID)).thenReturn(probe);
+        when(probe.fetchPage("https://example.com/page")).thenReturn("页面内容");
+        ScriptProbeFetchTools tools = new ScriptProbeFetchTools(sandbox, TASK_ID);
 
-        ScriptDoctorTools tools = new ScriptDoctorTools(mock(FetchStrategy.class),
-                mock(SkillProvider.class), mock(ScriptRegistry.class),
-                mock(ScriptSourceService.class), mock(ScriptRevisionService.class),
-                mock(ScriptTestRunner.class), verifier);
+        String result = tools.fetchPage("https://example.com/page");
 
-        String result = tools.verifyPagination("function search() { return { items: [] }; }", "demo");
+        assertEquals("页面内容", result);
+        verify(sandbox).tryAcquireExplore(TASK_ID);
+        verify(sandbox, never()).tryAcquireExplore(0L);
+        verify(sandbox).siteProbe(TASK_ID);
+    }
 
-        assertTrue(result.contains("结果=FAIL"));
-        assertTrue(result.contains("opts.filters.pageSize"));
-        assertTrue(result.contains("第 2 页返回 24 条"));
-        assertTrue(result.contains("应从第 21 条开始"));
+    @Test
+    @DisplayName("没有有效任务 id 时拒绝创建抓取工具")
+    void should_reject_missing_task_id() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ScriptProbeFetchTools(mock(ScriptSandbox.class), 0L));
+    }
+
+    private ScriptProbeFetchTools toolsWith(FetchStrategy fetchStrategy) {
+        ScriptProperties properties = new ScriptProperties();
+        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, properties, null);
+        sandbox.beginSession(TASK_ID);
+        return new ScriptProbeFetchTools(sandbox, TASK_ID);
     }
 }

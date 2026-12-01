@@ -1,4 +1,4 @@
-package com.elaina.search.script.doctor.pipeline;
+package com.elaina.search.script.doctor;
 
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptSource;
@@ -7,7 +7,7 @@ import com.elaina.search.script.model.ScriptRegistry;
 import com.elaina.search.script.model.ScriptTargetMatcher;
 import com.elaina.search.service.script.ScriptSourceService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -34,7 +34,7 @@ public class FixTargetResolver {
         if (!ScriptDevKindEnum.FIX.getValue().equals(task.getKind())) {
             return null;
         }
-        if (StrUtil.isNotBlank(task.getSourceScriptName())) {
+        if (StringUtils.isNotBlank(task.getSourceScriptName())) {
             ScriptSource byName = sourceService.getByName(task.getSourceScriptName());
             if (byName != null) {
                 return new FixTarget(byName.getScriptName(), byName.getContent());
@@ -44,7 +44,7 @@ public class FixTargetResolver {
                 return new FixTarget(definition.meta().getName(), definition.content());
             }
         }
-        if (StrUtil.isBlank(task.getTargetUrl())) {
+        if (StringUtils.isBlank(task.getTargetUrl())) {
             return null;
         }
         ScriptSource byUrl = sourceService.listActive().stream()
@@ -57,7 +57,7 @@ public class FixTargetResolver {
         // 内置源没有 sourceUrl，用 allowedHosts 和目标主机做保守匹配
         String matchedName = ScriptTargetMatcher.findScriptName(
                 scriptRegistry.getDefinitions(), task.getTargetUrl());
-        if (StrUtil.isNotBlank(matchedName)) {
+        if (StringUtils.isNotBlank(matchedName)) {
             var definition = scriptRegistry.getDefinition(matchedName);
             if (definition != null) {
                 return new FixTarget(definition.meta().getName(), definition.content());

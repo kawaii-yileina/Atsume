@@ -1,23 +1,21 @@
 package com.elaina.search.script.doctor.pipeline.step;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.enums.ScriptRevisionEventTypeEnum;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
+import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
 import com.elaina.search.script.doctor.pipeline.engine.PipelineRecorder;
 import com.elaina.search.script.doctor.pipeline.graph.ScriptPipelineNodeId;
 import com.elaina.search.script.doctor.pipeline.PipelineStep;
+import com.elaina.search.script.doctor.pipeline.RequirementKeywords;
 import com.elaina.search.script.doctor.pipeline.StepOutcome;
 import com.elaina.search.script.test.pagination.PaginationReport;
 import com.elaina.search.script.test.pagination.ScriptPaginationVerifier;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -58,7 +56,7 @@ public class PaginationStep implements PipelineStep {
     public StepOutcome execute(PipelineContext context) {
         PaginationReport report = paginationVerifier.verify(
                 context.getMeta(), context.getScriptName(), context.getGeneratedContent(),
-                requirementKeywords(context.getTask().getRequirement()));
+                RequirementKeywords.extract(context.getTask().getRequirement()));
         for (String trace : report.traces()) {
             recorder.appendEvent(context.getRevisionId(), context.getRoundNo(),
                     ScriptRevisionEventTypeEnum.TEST_KEYWORD, "INFO", trace, null, 0L, null);
@@ -72,8 +70,14 @@ public class PaginationStep implements PipelineStep {
 
         String summary = paginationSummary(report);
         if (report.status() == PaginationReport.Status.FAIL) {
-            recorder.updateRevisionStatus(context.getRevisionId(), ScriptRevisionStatusEnum.PAGINATION_FAILED);
-            return StepOutcome.fail(report.status().name(), summary, detailJson, report.messages());
+            FailureCause cause = report.cause() == null
+                    ? FailureCause.SCRIPT_DEFECT : report.cause();
+            if (cause == FailureCause.SCRIPT_DEFECT) {
+                recorder.updateRevisionStatus(context.getRevisionId(),
+                        ScriptRevisionStatusEnum.PAGINATION_FAILED);
+            }
+            return StepOutcome.fail(cause, report.status().name(), summary, detailJson,
+                    report.messages());
         }
         if (report.skipped()) {
             context.setPaginationSkipped(true);
@@ -96,33 +100,22 @@ public class PaginationStep implements PipelineStep {
         if (report.skipped()) {
             return report.messages().isEmpty() ? "分页未验证" : report.messages().get(0);
         }
-        int first = report.pages().stream()
-                .filter(page -> page.page() == 1 && page.pageSize() == 20)
-                .mapToInt(PaginationReport.PageSnapshot::count).findFirst().orElse(0);
-        int second = report.pages().stream()
-                .filter(page -> page.page() == 2 && page.pageSize() == 20)
-                .mapToInt(PaginationReport.PageSnapshot::count).findFirst().orElse(0);
+        // 用报告里实际执行的每页条数取值，不能写死 20：站点每页条数可配置，
+        // 写死会让非默认条数的验收结论显示成 0 条。
+        int pageSize = report.pages().stream()
+                .mapToInt(PaginationReport.PageSnapshot::pageSize)
+                .max()
+                .orElse(0);
+        int first = pageCount(report, pageSize, 1);
+        int second = pageCount(report, pageSize, 2);
         return "分页检查通过：第 1 页 " + first + " 条、第 2 页 " + second + " 条，没有重复";
     }
 
-    /**
-     * 从需求描述里提取用户明确写出的关键词（引号或「」包裹），优先用于分页验收。
-     * 只取成对引号里的内容，避免把整句中文拆成无意义的关键词。
-     */
-    private List<String> requirementKeywords(String requirement) {
-        if (StrUtil.isBlank(requirement)) {
-            return List.of();
-        }
-        List<String> keywords = new ArrayList<>();
-        Matcher matcher = Pattern
-                .compile("[「“\"'`]([^」”\"'`\\n]{2,40})[」”\"'`]")
-                .matcher(requirement);
-        while (matcher.find() && keywords.size() < 3) {
-            String keyword = matcher.group(1).trim();
-            if (StrUtil.isNotBlank(keyword)) {
-                keywords.add(keyword);
-            }
-        }
-        return keywords;
+    private int pageCount(PaginationReport report, int pageSize, int page) {
+        return report.pages().stream()
+                .filter(snapshot -> snapshot.pageSize() == pageSize && snapshot.page() == page)
+                .mapToInt(PaginationReport.PageSnapshot::count)
+                .findFirst()
+                .orElse(0);
     }
 }

@@ -1,10 +1,13 @@
 package com.elaina.search.controller.script;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.elaina.search.common.BaseResponse;
+import com.elaina.search.common.ErrorCode;
 import com.elaina.search.common.ResultUtils;
+import com.elaina.search.exception.BusinessException;
 import com.elaina.search.quality.health.SourceHealthService;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptRegistry;
@@ -59,7 +62,7 @@ public class ScriptController {
         List<Map<String, Object>> scripts = scriptRegistry.getRegisteredScripts().stream()
                 .map(script -> {
                     var def = script.definition();
-                    Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    Map<String, Object> row = new LinkedHashMap<>();
                     row.put("name", def.meta().getName());
                     row.put("searchType", def.meta().getSearchType());
                     row.put("displayName", def.meta().getDisplayName());
@@ -86,7 +89,7 @@ public class ScriptController {
                     return row;
                 })
                 .toList();
-        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        Map<String, Object> result = new LinkedHashMap<>();
         result.put("lastReloadTime", scriptRegistry.getLastReloadTime());
         result.put("scripts", scripts);
         return ResultUtils.success(result);
@@ -98,8 +101,8 @@ public class ScriptController {
     @GetMapping("/health/{name}")
     public BaseResponse<SourceHealthService.SourceHealthView> healthDetail(@PathVariable String name) {
         if (scriptRegistry.getRegistered(name) == null) {
-            throw new com.elaina.search.exception.BusinessException(
-                    com.elaina.search.common.ErrorCode.NOT_FOUND_ERROR, "脚本不存在或未装载");
+            throw new BusinessException(
+                    ErrorCode.NOT_FOUND_ERROR, "脚本不存在或未装载");
         }
         return ResultUtils.success(sourceHealthService.healthOf(name));
     }

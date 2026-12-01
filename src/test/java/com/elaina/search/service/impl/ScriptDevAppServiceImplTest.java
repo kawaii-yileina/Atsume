@@ -136,6 +136,62 @@ class ScriptDevAppServiceImplTest {
     }
 
     @Test
+    @DisplayName("失败任务带续跑点：结论说明从哪个节点继续，并复用原轮次脚本")
+    void should_build_timeline_with_resume_point() {
+        ScriptDevTask task = new ScriptDevTask();
+        task.setId(6L);
+        task.setTaskNo("SD2");
+        task.setStatus("FAILED");
+        task.setStage("FAILED");
+        task.setRoundNo(4);
+        task.setErrorMessage("模型暂时不可用：HTTP 429");
+        task.setResumeNode("AI_REVIEW");
+        task.setResumeRevisionId(104L);
+        when(devTaskService.getById(6L)).thenReturn(task);
+
+        ScriptRevision revision = revision(ScriptRevisionStatusEnum.FAILED);
+        revision.setTaskId(6L);
+        revision.setId(104L);
+        revision.setRoundNo(4);
+        when(revisionService.listByTask(6L)).thenReturn(java.util.List.of(revision));
+
+        ScriptTaskTimelineVO timeline = service.getTaskTimeline(6L);
+
+        assertEquals("FAILED", timeline.getConclusionCode());
+        assertTrue(timeline.getConclusionText().contains("安全审核"));
+        assertTrue(timeline.getNextAction().contains("不会重新生成"));
+        assertEquals("AI_REVIEW", timeline.getResumeNode());
+        assertEquals("安全审核", timeline.getResumeNodeText());
+        assertEquals(4, timeline.getResumeRoundNo());
+    }
+
+    @Test
+    @DisplayName("续跑中的任务：结论明确写着正在续跑")
+    void should_build_timeline_while_resuming() {
+        ScriptDevTask task = new ScriptDevTask();
+        task.setId(7L);
+        task.setTaskNo("SD3");
+        task.setStatus("RUNNING");
+        task.setStage("AI_REVIEW");
+        task.setRoundNo(4);
+        task.setResumeNode("AI_REVIEW");
+        task.setResumeRevisionId(105L);
+        when(devTaskService.getById(7L)).thenReturn(task);
+
+        ScriptRevision revision = revision(ScriptRevisionStatusEnum.DRAFT);
+        revision.setTaskId(7L);
+        revision.setId(105L);
+        revision.setRoundNo(4);
+        when(revisionService.listByTask(7L)).thenReturn(java.util.List.of(revision));
+
+        ScriptTaskTimelineVO timeline = service.getTaskTimeline(7L);
+
+        assertEquals("RUNNING", timeline.getConclusionCode());
+        assertEquals("正在续跑", timeline.getConclusionText());
+        assertTrue(timeline.getNextAction().contains("不会重新生成"));
+    }
+
+    @Test
     @DisplayName("任务时间线：分页未验证时给出可启用但有警告的结论，并带上每轮事件")
     void should_build_timeline_with_warning() {
         ScriptDevTask task = new ScriptDevTask();

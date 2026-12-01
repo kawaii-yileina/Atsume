@@ -33,9 +33,10 @@ class SqliteSchemaMigratorTest {
         new SqliteSchemaMigrator().migrate(dataSource);
 
         try (Connection connection = dataSource.getConnection()) {
-            assertEquals(9, currentVersion(connection));
+            assertEquals(12, currentVersion(connection));
             assertTrue(tableExists(connection, "script_dev_task"));
             assertTrue(tableExists(connection, "script_revision_step"));
+            assertTrue(tableExists(connection, "llm_call_log"));
             assertTrue(columnExists(connection, "script_dev_task", "source_script_name"));
             assertTrue(columnExists(connection, "favorite_item", "status"));
             assertTrue(tableExists(connection, "script_source_history"));
@@ -84,7 +85,8 @@ class SqliteSchemaMigratorTest {
                      "SELECT COUNT(*) FROM \"script_dev_task\" WHERE \"task_no\" = 'SD-LEGACY'")) {
             assertTrue(columnExists(connection, "script_dev_task", "source_script_name"));
             assertTrue(columnExists(connection, "favorite_item", "status"));
-            assertEquals(9, currentVersion(connection));
+            assertTrue(columnExists(connection, "script_revision_event", "tokens_cache_read"));
+            assertEquals(12, currentVersion(connection));
             assertTrue(resultSet.next());
             assertEquals(1, resultSet.getInt(1), "补列不能删除已有任务");
         }
@@ -103,7 +105,7 @@ class SqliteSchemaMigratorTest {
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery("SELECT COUNT(*) FROM \"schema_version\"")) {
             assertTrue(resultSet.next());
-            assertEquals(9, resultSet.getInt(1));
+            assertEquals(12, resultSet.getInt(1));
         }
     }
 

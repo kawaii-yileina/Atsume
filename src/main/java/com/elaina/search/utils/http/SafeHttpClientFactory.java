@@ -10,10 +10,7 @@ import java.security.KeyStore;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
@@ -23,7 +20,8 @@ import javax.net.ssl.X509TrustManager;
 
 import com.elaina.search.utils.http.proxy.PinnedLocalProxySelector;
 
-import cn.hutool.core.util.StrUtil;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 
@@ -35,6 +33,7 @@ import okhttp3.Protocol;
  *
  * @author elaina
  */
+@Slf4j
 public final class SafeHttpClientFactory {
 
     /**
@@ -75,7 +74,7 @@ public final class SafeHttpClientFactory {
                                       Collection<String> proxyBypassHosts) {
         long timeout = Math.max(50L, timeoutMillis);
         OkHttpClient.Builder builder = baseBuilder(proxyMode, proxyHost, proxyPort, proxyBypassHosts);
-        return builder.connectTimeout(Duration.ofMillis(timeout))
+        return builder.connectTimeout(Duration.ofMillis(timeout)).protocols(List.of(Protocol.HTTP_1_1,Protocol.HTTP_2))
                 .readTimeout(Duration.ofMillis(timeout))
                 .writeTimeout(Duration.ofMillis(timeout))
                 .callTimeout(Duration.ofMillis(timeout))
@@ -135,7 +134,7 @@ public final class SafeHttpClientFactory {
             return ProxySelector.of(null);
         }
         ProxySelector upstream = "manual".equals(mode)
-                && StrUtil.isNotBlank(proxyHost) && proxyPort > 0
+                && StringUtils.isNotBlank(proxyHost) && proxyPort > 0
                 ? new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts)
                 : new SystemProxySelector(proxyBypassHosts);
         // 走代理时目标域名由上游代理解析，PinnedDns 管不到（SR-21）。
@@ -145,7 +144,7 @@ public final class SafeHttpClientFactory {
 
     public static ProxySelector createProxySelector(String proxyHost, int proxyPort,
                                                     Collection<String> proxyBypassHosts) {
-        if (StrUtil.isBlank(proxyHost) || proxyPort <= 0) {
+        if (StringUtils.isBlank(proxyHost) || proxyPort <= 0) {
             return null;
         }
         return new HostProxySelector(proxyHost, proxyPort, proxyBypassHosts);
@@ -183,7 +182,9 @@ public final class SafeHttpClientFactory {
                         sslContext = context;
                         sslSocketFactory = context.getSocketFactory();
                     } catch (Exception ignored) {
-                        // 自定义根证书不可用时回退到 JDK 默认信任链
+                        // 自定义根证书不可用时回退到 JDK 默认信任链；留一条日志，
+                        // 避免企业根证书未生效时只能看到 TLS 失败却查不到原因。
+                        log.warn("加载系统根证书失败，回退到 JDK 默认信任链", ignored);
                     }
                 }
             }
@@ -287,7 +288,7 @@ public final class SafeHttpClientFactory {
                     new InetSocketAddress(proxyHost, proxyPort));
             this.bypassHosts = proxyBypassHosts == null ? List.of()
                     : proxyBypassHosts.stream()
-                            .filter(StrUtil::isNotBlank)
+                            .filter(StringUtils::isNotBlank)
                             .map(host -> host.trim().toLowerCase(Locale.ROOT))
                             .toList();
         }
@@ -351,7 +352,7 @@ public final class SafeHttpClientFactory {
             return false;
         }
         for (String pattern : patterns) {
-            if (StrUtil.isBlank(pattern)) {
+            if (StringUtils.isBlank(pattern)) {
                 continue;
             }
             String normalized = pattern.trim().toLowerCase(Locale.ROOT);
@@ -368,7 +369,7 @@ public final class SafeHttpClientFactory {
     private static List<String> normalizeHosts(Collection<String> hosts) {
         return hosts == null ? List.of()
                 : hosts.stream()
-                        .filter(StrUtil::isNotBlank)
+                        .filter(StringUtils::isNotBlank)
                         .map(host -> host.trim().toLowerCase(Locale.ROOT))
                         .toList();
     }

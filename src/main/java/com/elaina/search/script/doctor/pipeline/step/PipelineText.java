@@ -1,8 +1,8 @@
-package com.elaina.search.script.doctor.pipeline;
+package com.elaina.search.script.doctor.pipeline.step;
 
 import java.util.List;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * 工作流步骤共用的文案处理。
@@ -21,7 +21,7 @@ public final class PipelineText {
         if (reasons == null || reasons.isEmpty()) {
             return "未提供具体原因";
         }
-        String first = StrUtil.blankToDefault(reasons.get(0), "未提供具体原因");
-        return StrUtil.maxLength(first, 200);
+        String first = StringUtils.defaultIfBlank(reasons.get(0), "未提供具体原因");
+        return StringUtils.abbreviate(first, 200);
     }
 }

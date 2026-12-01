@@ -194,6 +194,12 @@ public final class PinnedForwardProxy {
             if (!responseStarted[0]) {
                 respond(client, 502, "Bad Gateway");
             }
+        } catch (RuntimeException e) {
+            // 未预期异常也要留下堆栈，否则连接被直接关闭时无从定位
+            log.warn("pinned proxy request failed, connection={}", id, e);
+            if (!responseStarted[0]) {
+                respond(client, 502, "Bad Gateway");
+            }
         } finally {
             closeQuietly(client);
         }
@@ -218,12 +224,21 @@ public final class PinnedForwardProxy {
                     pump(upstreamSocket.getInputStream(), clientOut);
                 } catch (IOException ignored) {
                     // 任意一侧关闭都会让另一端读到 EOF，属于正常结束。
+                } finally {
+                    // 上游已经结束就同时关掉客户端连接。留着半死的隧道，OkHttp 会把它
+                    // 当作可复用连接，下一次请求写进去只会拿到连接重置。
+                    closeQuietly(client);
+                    closeQuietly(upstreamSocket);
                 }
             }, "pinned-proxy-reverse-" + target.host());
             reverse.setDaemon(true);
             reverse.start();
-            pump(client.getInputStream(), upstreamSocket.getOutputStream());
-            closeQuietly(upstreamSocket);
+            try {
+                pump(client.getInputStream(), upstreamSocket.getOutputStream());
+            } finally {
+                closeQuietly(upstreamSocket);
+                closeQuietly(client);
+            }
         }
     }
 
@@ -278,9 +293,8 @@ public final class PinnedForwardProxy {
             OutputStream upstreamOut = upstreamSocket.getOutputStream();
             upstreamOut.write(request.toString().getBytes(StandardCharsets.UTF_8));
             upstreamOut.flush();
-            responseStarted[0] = true;
             copyRequestBody(client.getInputStream(), upstreamOut, headerLines);
-            pump(upstreamSocket.getInputStream(), client.getOutputStream());
+            pump(upstreamSocket.getInputStream(), client.getOutputStream(), responseStarted);
         }
     }
 
@@ -460,9 +474,23 @@ public final class PinnedForwardProxy {
     }
 
     private void pump(InputStream input, OutputStream output) throws IOException {
+        pump(input, output, null);
+    }
+
+    /**
+     * 转发数据。
+     *
+     * 传入 {@code responseStarted} 时在回传首块数据前置位：只有真的开始向客户端
+     * 写响应，才不能再补发 502，否则客户端会收到半个响应接一段错误页。
+     */
+    private void pump(InputStream input, OutputStream output, boolean[] responseStarted)
+            throws IOException {
         byte[] buffer = new byte[BUFFER_SIZE];
         int read;
         while ((read = input.read(buffer)) >= 0) {
+            if (responseStarted != null) {
+                responseStarted[0] = true;
+            }
             output.write(buffer, 0, read);
             output.flush();
         }

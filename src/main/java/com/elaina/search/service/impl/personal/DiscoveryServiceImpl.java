@@ -18,7 +18,7 @@ import com.elaina.search.service.personal.DiscoveryService;
 import com.elaina.search.service.personal.TasteProfileService;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -55,7 +55,7 @@ public class DiscoveryServiceImpl implements DiscoveryService {
         }
         int inserted = 0;
         for (DiscoveryItem item : items) {
-            item.setSourceKeyword(StrUtil.trimToEmpty(keyword));
+            item.setSourceKeyword(StringUtils.trimToEmpty(keyword));
             item.setStatus(STATUS_PENDING);
             try {
                 discoveryItemMapper.insert(item);
@@ -66,7 +66,7 @@ public class DiscoveryServiceImpl implements DiscoveryService {
         }
         if (inserted > 0) {
             log.info("discovery candidates saved, keyword length={}, inserted={}/{}",
-                    StrUtil.length(keyword), inserted, items.size());
+                    StringUtils.length(keyword), inserted, items.size());
         }
         return inserted;
     }
@@ -77,7 +77,7 @@ public class DiscoveryServiceImpl implements DiscoveryService {
             return Set.of();
         }
         Set<String> existing = new HashSet<>();
-        List<String> distinct = contentKeys.stream().filter(StrUtil::isNotBlank).distinct().toList();
+        List<String> distinct = contentKeys.stream().filter(StringUtils::isNotBlank).distinct().toList();
         for (List<String> batch : partition(distinct, 100)) {
             List<DiscoveryItem> rows = discoveryItemMapper.selectList(new LambdaQueryWrapper<DiscoveryItem>()
                     .in(DiscoveryItem::getContentKey, batch)
@@ -120,7 +120,7 @@ public class DiscoveryServiceImpl implements DiscoveryService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "反馈动作不合法");
         }
         List<String> tags = parseTags(item.getTagsJson());
-        List<String> keywords = StrUtil.isBlank(item.getSourceKeyword())
+        List<String> keywords = StringUtils.isBlank(item.getSourceKeyword())
                 ? List.of() : List.of(item.getSourceKeyword());
         if (liked) {
             // 喜欢：条目标签与来源关键词全部正强化
@@ -139,7 +139,7 @@ public class DiscoveryServiceImpl implements DiscoveryService {
     }
 
     private List<String> parseTags(String tagsJson) {
-        if (StrUtil.isBlank(tagsJson)) {
+        if (StringUtils.isBlank(tagsJson)) {
             return Collections.emptyList();
         }
         try {
@@ -161,7 +161,7 @@ public class DiscoveryServiceImpl implements DiscoveryService {
     public IPage<DiscoveryItem> adminPage(long current, long pageSize, String status) {
         LambdaQueryWrapper<DiscoveryItem> wrapper = new LambdaQueryWrapper<DiscoveryItem>()
                 .orderByDesc(DiscoveryItem::getCreateTime);
-        if (StrUtil.isNotBlank(status)) {
+        if (StringUtils.isNotBlank(status)) {
             wrapper.eq(DiscoveryItem::getStatus, status);
         }
         return discoveryItemMapper.selectPage(new Page<>(Math.max(current, 1), Math.min(pageSize, 50)), wrapper);

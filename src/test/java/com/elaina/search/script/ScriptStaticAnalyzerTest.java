@@ -97,8 +97,50 @@ class ScriptStaticAnalyzerTest {
     }
 
     @Test
+    @DisplayName("脚本里调用 Agent 工具名时给出替换建议")
+    void should_reject_agent_tool_call() {
+        var result = analyzer.analyze(scriptWith("var html = fetchPage('https://example.com');"));
+        assertFalse(result.passed());
+        assertTrue(result.violations().stream()
+                        .anyMatch(text -> text.contains("fetchPage") && text.contains("http.get")),
+                () -> String.join("\n", result.violations()));
+    }
+
+    @Test
+    @DisplayName("ES6 常用语法能通过静态扫描")
+    void should_accept_es6_syntax() {
+        String es6 = scriptWith("""
+                const base = 'https://example.com/api';
+                const parts = [...['a', 'b']];
+                const query = parts?.length ?? 0;
+                return { items: [{ title: query + keyword, url: base }] };""");
+        assertTrue(analyzer.analyze(es6).passed());
+    }
+
+    @Test
+    @DisplayName("async/await 给出可执行的拒绝原因")
+    void should_explain_async_rejection() {
+        var result = analyzer.analyze(scriptWith(
+                "async function load() { await http.get('https://example.com'); }"));
+        assertFalse(result.passed());
+        assertTrue(result.violations().stream().anyMatch(text -> text.contains("async/await")),
+                () -> String.join("\n", result.violations()));
+    }
+
+    @Test
+    @DisplayName("class 给出可执行的拒绝原因")
+    void should_explain_class_rejection() {
+        var result = analyzer.analyze(scriptWith("class Loader { }"));
+        assertFalse(result.passed());
+        assertTrue(result.violations().stream().anyMatch(text -> text.contains("class")),
+                () -> String.join("\n", result.violations()));
+    }
+
+    @Test
     @DisplayName("语法错误被拦截")
     void should_block_syntax_error() {
-        assertFalse(analyzer.analyze(scriptWith("function ( {")).passed());
+        var result = analyzer.analyze(scriptWith("function ( {"));
+        assertFalse(result.passed());
+        assertTrue(result.violations().stream().anyMatch(text -> text.contains("脚本语法错误")));
     }
 }

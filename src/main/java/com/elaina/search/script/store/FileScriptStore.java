@@ -10,7 +10,7 @@ import java.util.stream.Stream;
 
 import com.elaina.search.config.script.ScriptProperties;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
@@ -39,7 +39,7 @@ public class FileScriptStore implements ScriptStore {
     @Override
     public List<StoredScript> loadAll() {
         String dir = properties.getExternalDir();
-        if (StrUtil.isBlank(dir)) {
+        if (StringUtils.isBlank(dir)) {
             return List.of();
         }
         Path path = Path.of(dir);

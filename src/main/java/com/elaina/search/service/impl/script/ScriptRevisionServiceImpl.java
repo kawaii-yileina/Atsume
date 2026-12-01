@@ -20,7 +20,7 @@ import com.elaina.search.model.vo.script.ScriptRevisionVO;
 import com.elaina.search.service.script.ScriptRevisionService;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -97,7 +97,7 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
     public IPage<ScriptRevision> adminPage(long current, long pageSize, String status) {
         LambdaQueryWrapper<ScriptRevision> wrapper = new LambdaQueryWrapper<ScriptRevision>()
                 .orderByDesc(ScriptRevision::getId);
-        if (StrUtil.isNotBlank(status)) {
+        if (StringUtils.isNotBlank(status)) {
             wrapper.eq(ScriptRevision::getStatus, status);
         }
         return scriptRevisionMapper.selectPage(
@@ -226,12 +226,12 @@ public class ScriptRevisionServiceImpl implements ScriptRevisionService {
      * 展示名：优先取修订元数据里的 displayName，缺失时回退脚本名
      */
     private String resolveDisplayName(ScriptRevisionVO vo) {
-        if (StrUtil.isNotBlank(vo.getMetaJson())) {
+        if (StringUtils.isNotBlank(vo.getMetaJson())) {
             try {
                 com.fasterxml.jackson.databind.JsonNode node = JsonUtils.readTree(vo.getMetaJson());
                 if (node != null) {
                     String displayName = node.path("displayName").asText("");
-                    if (StrUtil.isNotBlank(displayName)) {
+                    if (StringUtils.isNotBlank(displayName)) {
                         return displayName;
                     }
                 }

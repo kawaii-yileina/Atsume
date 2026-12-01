@@ -14,7 +14,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import com.elaina.search.config.script.ScriptProperties;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -44,12 +44,12 @@ public class CredentialCipher {
     public CredentialCipher(ScriptProperties properties) {
         String configured = properties.getCredentialKey();
         String keySource = "atsume.script.credential-key";
-        if (StrUtil.isBlank(configured)) {
+        if (StringUtils.isBlank(configured)) {
             // 桌面版首次启动自动生成本地密钥，保证模型 API Key 和用户 Cookie 可以直接保存。
             configured = loadOrCreateKey(properties.getCredentialKeyFile());
             keySource = properties.getCredentialKeyFile();
         }
-        if (StrUtil.isBlank(configured)) {
+        if (StringUtils.isBlank(configured)) {
             this.key = null;
             this.enabled = false;
             log.warn("未配置 credential-key 且没有可用的本地密钥文件，用户凭据功能关闭");
@@ -81,14 +81,14 @@ public class CredentialCipher {
      * 只把密钥写进数据目录，绝不写入日志或数据库。
      */
     private String loadOrCreateKey(String keyFile) {
-        if (StrUtil.isBlank(keyFile)) {
+        if (StringUtils.isBlank(keyFile)) {
             return null;
         }
         Path path = Path.of(keyFile.trim());
         try {
             if (Files.exists(path)) {
                 String existing = Files.readString(path, StandardCharsets.UTF_8).trim();
-                if (StrUtil.isNotBlank(existing)) {
+                if (StringUtils.isNotBlank(existing)) {
                     return existing;
                 }
             }

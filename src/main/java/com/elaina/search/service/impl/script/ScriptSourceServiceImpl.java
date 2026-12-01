@@ -33,7 +33,7 @@ import com.elaina.search.service.script.ScriptDevTaskService;
 import com.elaina.search.service.script.ScriptSourceService;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -82,7 +82,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     @Override
     @Transactional(readOnly = true)
     public ScriptSource getByName(String scriptName) {
-        if (StrUtil.isBlank(scriptName)) {
+        if (StringUtils.isBlank(scriptName)) {
             return null;
         }
         return scriptSourceMapper.selectOne(new LambdaQueryWrapper<ScriptSource>()
@@ -100,7 +100,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     public IPage<ScriptSource> page(long current, long pageSize, String status) {
         LambdaQueryWrapper<ScriptSource> wrapper = new LambdaQueryWrapper<ScriptSource>()
                 .orderByDesc(ScriptSource::getCreateTime);
-        if (StrUtil.isNotBlank(status)) {
+        if (StringUtils.isNotBlank(status)) {
             wrapper.eq(ScriptSource::getStatus, status);
         }
         return scriptSourceMapper.selectPage(
@@ -110,10 +110,10 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ScriptSource applyRevision(ScriptRevision revision) {
-        ThrowUtils.throwIf(revision == null || StrUtil.isBlank(revision.getScriptName()),
+        ThrowUtils.throwIf(revision == null || StringUtils.isBlank(revision.getScriptName()),
                 ErrorCode.PARAMS_ERROR, "修订版本不合法");
         ScriptMeta meta = ScriptMetaParser.parse(revision.getContent());
-        ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
+        ThrowUtils.throwIf(meta == null || StringUtils.isBlank(meta.getName()),
                 ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
         ThrowUtils.throwIf(SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null,
                 ErrorCode.PARAMS_ERROR, "脚本 searchType 非法");
@@ -136,9 +136,9 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         source.setActiveRevisionId(revision.getId());
         source.setStatus(ScriptSourceStatusEnum.ACTIVE.getValue());
         // 持久化目标站点地址：FIX 任务按 targetUrl 匹配既有源（resolveNameHint）依赖它
-        if (StrUtil.isBlank(source.getSourceUrl()) && revision.getTaskId() != null) {
+        if (StringUtils.isBlank(source.getSourceUrl()) && revision.getTaskId() != null) {
             ScriptDevTask task = devTaskService.getById(revision.getTaskId());
-            if (task != null && StrUtil.isNotBlank(task.getTargetUrl())) {
+            if (task != null && StringUtils.isNotBlank(task.getTargetUrl())) {
                 source.setSourceUrl(task.getTargetUrl());
             }
         }
@@ -231,7 +231,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void markReloaded(String scriptName) {
-        if (StrUtil.isBlank(scriptName)) {
+        if (StringUtils.isBlank(scriptName)) {
             return;
         }
         ScriptSource update = new ScriptSource();
@@ -283,7 +283,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
         List<String> normalized = new ArrayList<>();
         if (imageProxyHosts != null) {
             for (String raw : imageProxyHosts) {
-                if (StrUtil.isBlank(raw)) {
+                if (StringUtils.isBlank(raw)) {
                     continue;
                 }
                 String entry = raw.trim();
@@ -392,9 +392,9 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
      * 校验导入内容：导入没有既有源可对照，因此只校验元数据、类型和静态规则。
      */
     private ScriptMeta validateImportedContent(String content) {
-        ThrowUtils.throwIf(StrUtil.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
         ScriptMeta meta = ScriptMetaParser.parse(content);
-        ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
+        ThrowUtils.throwIf(meta == null || StringUtils.isBlank(meta.getName()),
                 ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
         ThrowUtils.throwIf(SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null,
                 ErrorCode.PARAMS_ERROR, "脚本 searchType 非法");
@@ -409,9 +409,9 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
      * 校验放在写入之前，避免坏脚本进入注册表后整个源消失。
      */
     private ScriptMeta validateContent(ScriptSource source, String content) {
-        ThrowUtils.throwIf(StrUtil.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(content), ErrorCode.PARAMS_ERROR, "脚本内容不能为空");
         ScriptMeta meta = ScriptMetaParser.parse(content);
-        ThrowUtils.throwIf(meta == null || StrUtil.isBlank(meta.getName()),
+        ThrowUtils.throwIf(meta == null || StringUtils.isBlank(meta.getName()),
                 ErrorCode.PARAMS_ERROR, "脚本缺少 atsume-script 元数据");
         ThrowUtils.throwIf(!source.getScriptName().equals(meta.getName()),
                 ErrorCode.PARAMS_ERROR, "脚本名不可修改（脚本名是注册表寻址键）");
@@ -439,7 +439,7 @@ public class ScriptSourceServiceImpl implements ScriptSourceService {
      * 内容真正变化前留一份快照；内容相同（例如重复保存）不产生无意义历史。
      */
     private void snapshotBeforeChange(ScriptSource source, String nextContent, String note) {
-        if (source == null || source.getId() == null || StrUtil.isBlank(source.getContent())) {
+        if (source == null || source.getId() == null || StringUtils.isBlank(source.getContent())) {
             return;
         }
         if (Objects.equals(source.getContent(), nextContent)) {

@@ -1,11 +1,18 @@
 package com.elaina.search.ai.memory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import com.elaina.search.ai.runtime.context.CharRatioTokenEstimator;
+import com.elaina.search.ai.runtime.context.compaction.ContextSummarizer;
+import com.elaina.search.ai.runtime.context.compaction.SummarizingContextCompactor;
+import com.elaina.search.ai.runtime.usage.ModelUsage;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
@@ -93,5 +100,34 @@ class RoundWindowChatMemoryTest {
         List<ChatMessage> messages = memory.messages();
         assertEquals(2, messages.size());
         assertEquals("latest", ((UserMessage) messages.get(0)).singleText());
+    }
+
+    @Test
+    @DisplayName("摘要压缩结果写回记忆，重复读取不会重复调用摘要模型")
+    void should_persist_summary_and_not_resummarize() {
+        AtomicInteger calls = new AtomicInteger();
+        ContextSummarizer summarizer = request -> {
+            calls.incrementAndGet();
+            return new ContextSummarizer.Summary("早前确认过列表页", ModelUsage.EMPTY);
+        };
+        RoundWindowChatMemory memory = new RoundWindowChatMemory("s4", new InMemoryStore(), 2, 1_000_000,
+                new SummarizingContextCompactor(summarizer, new CharRatioTokenEstimator()));
+
+        memory.add(UserMessage.from("u1"));
+        memory.add(AiMessage.from("a1"));
+        memory.add(UserMessage.from("u2"));
+        memory.add(AiMessage.from("a2"));
+        assertEquals(0, calls.get());
+        memory.add(UserMessage.from("u3"));
+
+        List<ChatMessage> firstRead = memory.messages();
+        List<ChatMessage> secondRead = memory.messages();
+
+        assertEquals(1, calls.get());
+        assertEquals(2, firstRead.size());
+        assertTrue(((UserMessage) firstRead.get(0)).singleText().contains("早前确认过列表页"));
+        assertEquals("u3", ((UserMessage) firstRead.get(1)).singleText());
+        assertEquals(1, calls.get());
+        assertEquals(2, secondRead.size());
     }
 }

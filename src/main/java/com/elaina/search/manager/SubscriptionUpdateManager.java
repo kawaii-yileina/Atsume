@@ -18,7 +18,6 @@ import com.elaina.search.model.entity.content.Picture;
 import com.elaina.search.model.entity.personal.Subscription;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -126,14 +125,14 @@ public class SubscriptionUpdateManager {
             return webResult.url();
         }
         String json = JsonUtils.toJson(item);
-        // 超长 JSON 用 MD5 摘要压缩键长度；Spring 自带实现，避免为这一个方法引入 hutool-crypto
+        // 超长 JSON 用 MD5 摘要压缩键长度；Spring 自带实现，避免为这一个方法引入额外加密依赖
         return json.length() > 300
                 ? DigestUtils.md5DigestAsHex(json.getBytes(StandardCharsets.UTF_8))
                 : json;
     }
 
     private Set<String> parseSeenKeys(String json) {
-        if (StrUtil.isBlank(json)) {
+        if (StringUtils.isBlank(json)) {
             return Set.of();
         }
         try {

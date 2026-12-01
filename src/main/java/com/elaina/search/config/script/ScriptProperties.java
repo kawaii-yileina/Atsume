@@ -147,9 +147,12 @@ public class ScriptProperties {
     private Map<String, String> credentialImageHosts = new HashMap<>(Map.of("i.pximg.net", "www.pixiv.net"));
 
     /**
-     * 脚本开发流水线最大轮次（§9.5 MAX_ROUNDS）
+     * 脚本开发流水线最大轮次（§9.5 MAX_ROUNDS）。
+     *
+     * 首轮整篇生成，之后按失败反馈做差分修复并跑完整验证，轮次越多成本越高；
+     * 正常站点首轮或一次定向修复即可完成，三轮留出“首轮生成 → 失败反馈修复 → 再修一次”的余量。
      */
-    private int devMaxRounds = 4;
+    private int devMaxRounds = 3;
 
     /**
      * 单用户每日开发任务配额
@@ -173,9 +176,10 @@ public class ScriptProperties {
     private int devFetchLimitPerTask = 60;
 
     /**
-     * 单任务 token 上限
+     * 单任务 token 上限：按供应商返回的真实用量累计，超过后任务失败并停止后续模型调用。
+     * 小于等于 0 表示不限制。
      */
-    private long devTokenLimitPerTask = 200_000L;
+    private long devTokenLimitPerTask = 600_000L;
 
     /**
      * 脚本最大长度（静态扫描长度上限，防超长脚本拖垮解析）
@@ -195,9 +199,59 @@ public class ScriptProperties {
             "girl", "landscape", "cosplay", "anime", "wallpaper", "nature"));
 
     /**
-     * 单任务工具调用轮次上限：模型抓取失败时可能反复重试，限制轮次避免无限循环与 token 失控
+     * 返回给模型的技能文档长度上限。
+     *
+     * 契约文档约 12600 字符，上限低于这个值会让模型只看到半篇，进而猜错脚本 API。
      */
-    private int devMaxToolRounds = 30;
+    private int devSkillTextLimit = 16000;
+
+    /**
+     * 探查阶段允许的工具轮次上限：探查只观察站点结构，轮次用尽后关闭工具直接输出结论。
+     * 一轮可以同时发出多个抓取请求，4 轮通常足够覆盖根页面、列表页、详情页和一个接口。
+     */
+    private int devProbeMaxToolRounds = 4;
+
+    /**
+     * 探查阶段抓取次数上限（fetchPage、fetchJson、postJson 合计）。
+     *
+     * 探查是模型的"眼睛"，但站点持续 403/503 时模型会反复换地址尝试；
+     * 上限防止把全部轮次耗在抓页面上、最终没有结论。
+     */
+    private int devExploreMaxCalls = 8;
+
+    /**
+     * 站点画像正文最大字符数；超出时按字段限长，避免画像重新膨胀成生成阶段的负担。
+     */
+    private int devSiteProfileMaxChars = 2_000;
+
+    /**
+     * 摘要调用接收的探查记录最大字符数，防止把整个探查过程原样塞进摘要请求。
+     */
+    private int devSiteProfileInputChars = 8_000;
+
+    /**
+     * 探查阶段上下文 token 上限（按字符比例估算）；超过后先裁剪较早工具结果，再丢弃最旧轮次。
+     * 小于等于 0 表示不按 token 压缩。
+     */
+    private int devContextMaxTokens = 60_000;
+
+    /**
+     * 探查阶段最多保留的完整对话轮数；小于等于 0 表示不按轮数限制。
+     */
+    private int devContextMaxTurns = 0;
+
+    /**
+     * 压缩上下文时最近多少个工具结果保持原样，更早的才允许裁剪。
+     */
+    private int devRetainRecentToolResults = 2;
+
+    /**
+     * 修复轮是否让模型提交内联编辑，而不是重写整篇脚本。
+     *
+     * 脚本约 5–7KB，整篇重写会重复输出两千 token，还容易把已通过的函数改坏；
+     * 编辑块应用失败时会自动回退到整篇重写，关闭本项等于始终整篇重写。
+     */
+    private boolean devDiffEditEnabled = true;
 
     /**
      * 单次脚本执行的最大出网请求数（防脚本批量请求压垮源站）

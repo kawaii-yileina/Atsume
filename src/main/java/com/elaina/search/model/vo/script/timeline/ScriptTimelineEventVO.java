@@ -37,6 +37,19 @@ public class ScriptTimelineEventVO implements Serializable {
 
     private String model;
 
+    /**
+     * 本次模型调用的输入 + 输出 token 合计。
+     */
+    private Integer tokens;
+
+    private Integer tokensInput;
+
+    private Integer tokensOutput;
+
+    private Integer tokensCacheRead;
+
+    private Integer tokensCacheWrite;
+
     private Long durationMs;
 
     private LocalDateTime createTime;

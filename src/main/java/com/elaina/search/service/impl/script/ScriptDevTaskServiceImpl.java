@@ -16,9 +16,10 @@ import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
 import com.elaina.search.model.vo.script.ScriptDevTaskVO;
+import com.elaina.search.script.doctor.pipeline.graph.ScriptPipelineNodeId;
 import com.elaina.search.service.script.ScriptDevTaskService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -49,8 +50,8 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         boolean fix = kind == ScriptDevKindEnum.FIX;
         ThrowUtils.throwIf(
                 fix
-                        ? StrUtil.isAllBlank(targetUrl, sourceScriptName)
-                        : StrUtil.isBlank(targetUrl),
+                        ? StringUtils.isAllBlank(targetUrl, sourceScriptName)
+                        : StringUtils.isBlank(targetUrl),
                 ErrorCode.PARAMS_ERROR,
                 fix ? "请选择要修复的脚本" : "目标站点地址不能为空");
         // 并发：同一时间仅允许一个进行中任务
@@ -59,9 +60,9 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         ScriptDevTask task = new ScriptDevTask();
         task.setTaskNo(generateUniqueTaskNo());
         task.setKind(kind.getValue());
-        task.setTargetUrl(StrUtil.trimToEmpty(targetUrl));
-        task.setSourceScriptName(StrUtil.trimToNull(sourceScriptName));
-        task.setRequirement(StrUtil.trimToEmpty(requirement));
+        task.setTargetUrl(StringUtils.trimToEmpty(targetUrl));
+        task.setSourceScriptName(StringUtils.trimToNull(sourceScriptName));
+        task.setRequirement(StringUtils.trimToEmpty(requirement));
         task.setStatus(ScriptDevTaskStatusEnum.QUEUED.getValue());
         task.setStage(ScriptDevTaskStatusEnum.QUEUED.getValue());
         task.setRoundNo(0);
@@ -73,7 +74,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
     @Override
     @Transactional(readOnly = true)
     public ScriptDevTask getByTaskNo(String taskNo) {
-        if (StrUtil.isBlank(taskNo)) {
+        if (StringUtils.isBlank(taskNo)) {
             return null;
         }
         return scriptDevTaskMapper.selectOne(new LambdaQueryWrapper<ScriptDevTask>()
@@ -126,6 +127,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setStatus(ScriptDevTaskStatusEnum.SUCCEEDED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.SUCCEEDED.getValue());
         updateUnlessCanceled(update);
+        clearResumePoint(id);
     }
 
     @Override
@@ -135,8 +137,9 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setId(id);
         update.setStatus(ScriptDevTaskStatusEnum.SUCCEEDED_WITH_WARNING.getValue());
         update.setStage(ScriptDevTaskStatusEnum.SUCCEEDED_WITH_WARNING.getValue());
-        update.setErrorMessage(StrUtil.maxLength(StrUtil.trimToEmpty(warningMessage), ERROR_MESSAGE_MAX));
+        update.setErrorMessage(StringUtils.abbreviate(StringUtils.trimToEmpty(warningMessage), ERROR_MESSAGE_MAX));
         updateUnlessCanceled(update);
+        clearResumePoint(id);
     }
 
     @Override
@@ -146,14 +149,44 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setId(id);
         update.setStatus(ScriptDevTaskStatusEnum.FAILED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.FAILED.getValue());
-        update.setErrorMessage(StrUtil.maxLength(StrUtil.trimToEmpty(errorMessage), ERROR_MESSAGE_MAX));
+        update.setErrorMessage(StringUtils.abbreviate(StringUtils.trimToEmpty(errorMessage), ERROR_MESSAGE_MAX));
         updateUnlessCanceled(update);
+        clearResumePoint(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void markFailedWithResume(long id, String errorMessage, String resumeNode,
+                                     Long resumeRevisionId) {
+        scriptDevTaskMapper.update(null, new LambdaUpdateWrapper<ScriptDevTask>()
+                .eq(ScriptDevTask::getId, id)
+                .ne(ScriptDevTask::getStatus, ScriptDevTaskStatusEnum.CANCELED.getValue())
+                .set(ScriptDevTask::getStatus, ScriptDevTaskStatusEnum.FAILED.getValue())
+                .set(ScriptDevTask::getStage, ScriptDevTaskStatusEnum.FAILED.getValue())
+                .set(ScriptDevTask::getErrorMessage,
+                        StringUtils.abbreviate(StringUtils.trimToEmpty(errorMessage), ERROR_MESSAGE_MAX))
+                .set(ScriptDevTask::getResumeNode, resumeNode)
+                .set(ScriptDevTask::getResumeRevisionId, resumeRevisionId)
+                // 条件更新不会触发实体自动填充，这里显式刷新，列表才能显示最近一次失败时间
+                .set(ScriptDevTask::getUpdateTime, LocalDateTime.now()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void clearResumePoint(long id) {
+        scriptDevTaskMapper.update(null, new LambdaUpdateWrapper<ScriptDevTask>()
+                .eq(ScriptDevTask::getId, id)
+                .set(ScriptDevTask::getResumeNode, null)
+                .set(ScriptDevTask::getResumeRevisionId, null));
     }
 
     /**
-     * 状态推进时排除已取消任务：取消是终态，不允许后续 markRunning/Succeeded/Failed 覆盖
+     * 状态推进时排除已取消任务：取消是终态，不允许后续 markRunning/Succeeded/Failed 覆盖。
+     *
+     * 条件更新不会触发实体自动填充，这里显式刷新更新时间，否则重试任务的列表时间仍停在创建时。
      */
     private void updateUnlessCanceled(ScriptDevTask update) {
+        update.setUpdateTime(LocalDateTime.now());
         scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
                 .eq(ScriptDevTask::getId, update.getId())
                 .ne(ScriptDevTask::getStatus, ScriptDevTaskStatusEnum.CANCELED.getValue()));
@@ -165,7 +198,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         ScriptDevTask update = new ScriptDevTask();
         update.setStatus(ScriptDevTaskStatusEnum.FAILED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.FAILED.getValue());
-        update.setErrorMessage(StrUtil.maxLength(StrUtil.trimToEmpty(reason), ERROR_MESSAGE_MAX));
+        update.setErrorMessage(StringUtils.abbreviate(StringUtils.trimToEmpty(reason), ERROR_MESSAGE_MAX));
         return scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
                 .in(ScriptDevTask::getStatus,
                         ScriptDevTaskStatusEnum.QUEUED.getValue(),
@@ -192,12 +225,16 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setId(taskId);
         update.setStatus(ScriptDevTaskStatusEnum.CANCELED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.CANCELED.getValue());
+        // 条件更新不会触发实体自动填充，显式刷新，列表时间才会显示取消时间
+        update.setUpdateTime(LocalDateTime.now());
         // CAS：仅 QUEUED/RUNNING 可取消，避免并发下把已成功/已失败的任务覆盖为取消
         return scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
                 .eq(ScriptDevTask::getId, taskId)
                 .in(ScriptDevTask::getStatus,
                         ScriptDevTaskStatusEnum.QUEUED.getValue(),
-                        ScriptDevTaskStatusEnum.RUNNING.getValue())) > 0;
+                        ScriptDevTaskStatusEnum.RUNNING.getValue())
+                .set(ScriptDevTask::getResumeNode, null)
+                .set(ScriptDevTask::getResumeRevisionId, null)) > 0;
     }
 
     @Override
@@ -211,7 +248,12 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         update.setId(taskId);
         update.setStatus(ScriptDevTaskStatusEnum.QUEUED.getValue());
         update.setStage(ScriptDevTaskStatusEnum.QUEUED.getValue());
-        update.setRoundNo(0);
+        // 条件更新不会触发实体自动填充，显式刷新，列表时间才会显示重新排队时间
+        update.setUpdateTime(LocalDateTime.now());
+        // 有续跑点时保留当前轮次，时间线能看出这是同一次修订的再次尝试
+        if (StringUtils.isBlank(task.getResumeNode())) {
+            update.setRoundNo(0);
+        }
         update.setErrorMessage("");
         // CAS：仅 FAILED/CANCELED 终态可重跑，双击/并发重试只会成功一次
         return scriptDevTaskMapper.update(update, new LambdaUpdateWrapper<ScriptDevTask>()
@@ -226,6 +268,7 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
         if (task == null) {
             return null;
         }
+        ScriptPipelineNodeId resumeNode = ScriptPipelineNodeId.fromName(task.getResumeNode());
         return ScriptDevTaskVO.builder()
                 .id(task.getId())
                 .taskNo(task.getTaskNo())
@@ -236,6 +279,9 @@ public class ScriptDevTaskServiceImpl implements ScriptDevTaskService {
                 .stage(task.getStage())
                 .roundNo(task.getRoundNo())
                 .errorMessage(task.getErrorMessage())
+                .resumeNode(task.getResumeNode())
+                .resumeNodeText(resumeNode == null ? "" : resumeNode.getDisplayName())
+                .resumeRevisionId(task.getResumeRevisionId())
                 .createTime(task.getCreateTime())
                 .updateTime(task.getUpdateTime())
                 .build();

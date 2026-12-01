@@ -72,13 +72,16 @@ class DesktopSqliteIntegrationTest {
     @Autowired
     private com.elaina.search.service.script.ScriptRevisionStepService scriptRevisionStepService;
 
+    @Autowired
+    private com.elaina.search.service.ai.LlmCallLogService llmCallLogService;
+
     @Test
     @DisplayName("桌面配置能建出全部业务表，且不再包含账号表")
     void should_initialize_all_tables_without_user_table() {
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
                 String.class);
-        assertEquals(20, tables.size(), "SQLite 表数量与预期不一致: " + tables);
+        assertEquals(21, tables.size(), "SQLite 表数量与预期不一致: " + tables);
         assertTrue(!tables.contains("user"), "账号表应已删除");
         assertTrue(tables.contains("script_source"));
         assertTrue(tables.contains("script_revision_step"));
@@ -86,11 +89,12 @@ class DesktopSqliteIntegrationTest {
         assertTrue(tables.contains("source_credential"));
         assertTrue(tables.contains("discover_cache"));
         assertTrue(tables.contains("script_source_health"));
+        assertTrue(tables.contains("llm_call_log"));
         assertTrue(tables.contains("schema_version"));
 
         Integer schemaVersion = jdbcTemplate.queryForObject(
                 "SELECT MAX(version) FROM schema_version", Integer.class);
-        assertEquals(9, schemaVersion, "全新数据库应直接迁移到最新结构版本");
+        assertEquals(12, schemaVersion, "全新数据库应直接迁移到最新结构版本");
     }
 
     @Test
@@ -203,5 +207,56 @@ class DesktopSqliteIntegrationTest {
                 scriptSourceService.listHistory(source.getId(), 20);
         assertEquals(2, afterRollback.size(), "回退前也要留快照，保证可以再退回来");
         assertEquals("回退前", afterRollback.get(0).getNote());
+    }
+
+    @Test
+    @DisplayName("模型调用日志能写入、按任务查询并按时间清理")
+    void should_persist_and_query_llm_call_log() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now().withNano(0);
+        com.elaina.search.model.entity.ai.LlmCallLog log =
+                new com.elaina.search.model.entity.ai.LlmCallLog();
+        log.setScopeType(com.elaina.search.ai.trace.LlmCallScopeType.SCRIPT_TASK.getValue());
+        log.setTaskId(8123L);
+        log.setRevisionId(9123L);
+        log.setRoundNo(2);
+        log.setStepId(com.elaina.search.script.doctor.pipeline.graph.ScriptPipelineNodeId
+                .GENERATE.getName());
+        log.setRole("doctor");
+        log.setModel("doctor-model");
+        log.setStatus(com.elaina.search.model.enums.LlmCallStatusEnum.SUCCESS.getValue());
+        log.setRequestJson("{\"messages\":[{\"type\":\"user\",\"text\":\"生成脚本\"}]}");
+        log.setRequestChars(46);
+        log.setResponseText("完成");
+        log.setResponseChars(2);
+        log.setResponseThinking("先看画像");
+        log.setToolCallsJson("[{\"name\":\"fetchPage\"}]");
+        log.setFinishReason("STOP");
+        log.setTokensInput(100);
+        log.setTokensOutput(20);
+        log.setTokensTotal(120);
+        log.setDurationMs(1200L);
+        log.setRequestTime(now);
+        log.setCompleteTime(now);
+
+        llmCallLogService.save(log);
+
+        assertNotNull(log.getId());
+        var detail = llmCallLogService.detail(log.getId());
+        assertEquals(8123L, detail.getTaskId());
+        assertEquals(9123L, detail.getRevisionId());
+        assertEquals(now, detail.getRequestTime());
+        assertEquals("完成", detail.getResponseText());
+        assertEquals("先看画像", detail.getResponseThinking());
+        assertEquals(120, detail.getTokensTotal());
+
+        var page = llmCallLogService.page(new com.elaina.search.model.dto.ai.LlmCallLogQuery(
+                8123L, null, null, "doctor", "SUCCESS", null, null, 1, 10));
+        assertEquals(1, page.getTotal());
+        assertEquals(log.getId(), page.getRecords().get(0).getId());
+
+        assertTrue(llmCallLogService.deleteBefore(now.plusMinutes(1)) >= 1,
+                "超过保留期的记录应被清理");
+        assertEquals(0, llmCallLogService.page(new com.elaina.search.model.dto.ai.LlmCallLogQuery(
+                8123L, null, null, null, null, null, null, 1, 10)).getTotal());
     }
 }

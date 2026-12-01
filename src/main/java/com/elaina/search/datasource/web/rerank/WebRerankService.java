@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import com.elaina.search.ai.llm.LlmProvider;
 import com.elaina.search.ai.llm.LlmProviderRegistry;
 import com.elaina.search.ai.llm.LlmRole;
+import com.elaina.search.ai.trace.LlmCallContext;
+import com.elaina.search.ai.trace.LlmCallScope;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.search.RerankProperties;
 import com.elaina.search.config.script.ScriptProperties;
@@ -106,6 +108,7 @@ public class WebRerankService {
 
         int contentFetched = 0;
         List<String> contents = new ArrayList<>();
+        // 只有 content 级别才抓候选正文；抓取是附加信息，设 8 秒总预算，超时就用已有内容继续排序。
         if (LEVEL_CONTENT.equals(level)) {
             List<CompletableFuture<String>> tasks = new ArrayList<>();
             for (WebResult candidate : candidates) {
@@ -141,7 +144,8 @@ public class WebRerankService {
         ThrowUtils.throwIf(provider == null || !provider.available(), ErrorCode.OPERATION_ERROR,
                 "AI 排序模型未配置，请先在“模型配置”里启用 reranker 角色");
         String raw;
-        try {
+        try (LlmCallScope.Handle ignored =
+                     LlmCallScope.open(LlmCallContext.search())) {
             raw = provider.complete(RERANK_SYSTEM, buildPrompt(searchText, level, candidates, contents));
         } catch (RuntimeException e) {
             log.warn("rerank model call failed, reason={}", e.getMessage());
@@ -149,6 +153,8 @@ public class WebRerankService {
         }
 
         JsonNode scores = parseScores(raw);
+        // 模型可能只返回部分候选的分数，这里按 index 对齐；缺失的候选不进入结果，
+        // 由返回值的 partial 标记告诉前端“不是所有候选都被评估过”。
         Map<Integer, JsonNode> byIndex = new HashMap<>();
         for (JsonNode score : scores) {
             int index = score.path("index").asInt(-1);
@@ -167,6 +173,7 @@ public class WebRerankService {
             int adRisk = clamp(score.path("adRisk").asInt(0));
             int intent = clamp(score.path("intentMatch").asInt(0));
             int quality = clamp(score.path("pageQuality").asInt(0));
+            // 加权时把广告风险作为减分项：相关性/意图/质量再高，广告页也要压到后面。
             int total = clamp((int) Math.round(relevance * 0.55 + intent * 0.25
                     + quality * 0.2 - adRisk * 0.35));
             scored.add(new ScoredCandidate(entry.getKey(), relevance, adRisk, intent, quality, total,

@@ -2,12 +2,11 @@ package com.elaina.search.script.engine;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.utils.http.HostRateLimiter;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import com.google.common.util.concurrent.RateLimiter;
 
 /**
  * 脚本出网护栏（A4.1 §9.3 L2）：每主机限速 + 响应缓存
@@ -17,11 +16,6 @@ import com.google.common.util.concurrent.RateLimiter;
  * @author elaina
  */
 public class ScriptEgressGuard {
-
-    /**
-     * 限速等待上限（毫秒）：拿不到令牌即视为过于频繁
-     */
-    private static final long RATE_WAIT_MILLIS = 500L;
 
     /**
      * 响应缓存总内存上限（按字符数近似，1 字符约 2 字节）。
@@ -38,7 +32,7 @@ public class ScriptEgressGuard {
 
     private final ScriptProperties properties;
 
-    private final Cache<String, RateLimiter> hostLimiters;
+    private final HostRateLimiter hostRateLimiter;
 
     private final Cache<String, CachedBody> responseCache;
 
@@ -51,25 +45,16 @@ public class ScriptEgressGuard {
                         (long) (key.length() + body.body().length()) * 2))
                 .expireAfterWrite(Duration.ofSeconds(Math.max(ttlSeconds, 1)))
                 .build();
-        // 按主机限速的令牌桶必须随空闲过期：否则脚本访问过的每个域名都会
-        // 在进程生命周期内留下一个对象，长时间运行后只增不减。
-        this.hostLimiters = Caffeine.newBuilder()
-                .maximumSize(512)
-                .expireAfterAccess(Duration.ofMinutes(10))
-                .build();
+        // 按主机限速的令牌桶随空闲过期，避免长时间运行后每个访问过的域名都留下一个对象
+        this.hostRateLimiter = new HostRateLimiter(properties.getEgressMaxPerHostPerSecond(),
+                HostRateLimiter.DEFAULT_WAIT_MILLIS, HostRateLimiter.DEFAULT_MAX_HOSTS);
     }
 
     /**
      * 获取主机令牌；超出限速返回 false
      */
     public boolean tryAcquire(String host) {
-        double permitsPerSecond = properties.getEgressMaxPerHostPerSecond();
-        if (permitsPerSecond <= 0) {
-            return true;
-        }
-        RateLimiter limiter = hostLimiters.get(host,
-                key -> RateLimiter.create(permitsPerSecond));
-        return limiter.tryAcquire(1, RATE_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+        return hostRateLimiter.tryAcquire(host);
     }
 
     public CachedBody getCached(String key) {
