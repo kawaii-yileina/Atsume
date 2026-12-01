@@ -306,6 +306,9 @@ class StudioTask {
     this.stage = '',
     this.roundNo = 0,
     this.errorMessage = '',
+    this.resumeNode = '',
+    this.resumeNodeText = '',
+    this.resumeRevisionId = 0,
     this.createTime = '',
     this.updateTime = '',
   });
@@ -319,6 +322,16 @@ class StudioTask {
   final String stage;
   final int roundNo;
   final String errorMessage;
+
+  /// 失败后保留的续跑节点；为空表示下次重试重新生成脚本
+  final String resumeNode;
+
+  /// 续跑节点的中文名
+  final String resumeNodeText;
+
+  /// 续跑时复用的修订 id
+  final int resumeRevisionId;
+
   final String createTime;
   final String updateTime;
 
@@ -329,14 +342,24 @@ class StudioTask {
   bool get succeededWithWarning => status == 'SUCCEEDED_WITH_WARNING';
   bool get finishedSuccessfully => succeeded || succeededWithWarning;
 
+  /// 失败任务还有续跑点：重试会复用已有脚本，不调用生成模型
+  bool get canResume => failed && resumeNodeText.isNotEmpty;
+
+  /// 当前这轮一启动就是续跑，用于运行中标记
+  bool get resuming => running && resumeNodeText.isNotEmpty;
+
+  /// 失败任务行的一句话说明：说清从哪里继续、不会重新生成
+  String get resumeHint =>
+      canResume ? '从「$resumeNodeText」续跑，不会重新生成' : '';
+
   String get kindLabel => fix ? '修复' : '接入';
 
   String get statusLabel => switch (status) {
-    'QUEUED' => '排队中',
-    'RUNNING' => '生成中',
+    'QUEUED' => resuming ? '待续跑' : '排队中',
+    'RUNNING' => resuming ? '续跑中' : '执行中',
     'SUCCEEDED' => '已产出',
     'SUCCEEDED_WITH_WARNING' => '已产出·分页未验证',
-    'FAILED' => '失败',
+    'FAILED' => canResume ? '失败·可续跑' : '失败',
     'CANCELED' => '已取消',
     _ => status,
   };
@@ -368,6 +391,9 @@ class StudioTask {
       stage: json['stage'] as String? ?? '',
       roundNo: (json['roundNo'] as num?)?.toInt() ?? 0,
       errorMessage: json['errorMessage'] as String? ?? '',
+      resumeNode: json['resumeNode'] as String? ?? '',
+      resumeNodeText: json['resumeNodeText'] as String? ?? '',
+      resumeRevisionId: (json['resumeRevisionId'] as num?)?.toInt() ?? 0,
       createTime: json['createTime'] as String? ?? '',
       updateTime: json['updateTime'] as String? ?? '',
     );
@@ -584,6 +610,10 @@ class StudioTimeline {
     required this.conclusionText,
     required this.nextAction,
     required this.rounds,
+    this.resumeNode = '',
+    this.resumeNodeText = '',
+    this.resumeRevisionId = 0,
+    this.resumeRoundNo = 0,
   });
 
   final int taskId;
@@ -596,10 +626,16 @@ class StudioTimeline {
   final String conclusionText;
   final String nextAction;
   final List<StudioTimelineRound> rounds;
+  final String resumeNode;
+  final String resumeNodeText;
+  final int resumeRevisionId;
+  final int resumeRoundNo;
 
   bool get running => status == 'QUEUED' || status == 'RUNNING';
   bool get warning => conclusionCode == 'READY_WITH_WARNING';
   bool get failed => conclusionCode == 'FAILED';
+  bool get canResume => resumeNodeText.isNotEmpty;
+  bool get resuming => running && canResume;
 
   factory StudioTimeline.fromJson(Map<String, dynamic> json) {
     return StudioTimeline(
@@ -616,6 +652,10 @@ class StudioTimeline {
           .whereType<Map<String, dynamic>>()
           .map(StudioTimelineRound.fromJson)
           .toList(),
+      resumeNode: json['resumeNode'] as String? ?? '',
+      resumeNodeText: json['resumeNodeText'] as String? ?? '',
+      resumeRevisionId: (json['resumeRevisionId'] as num?)?.toInt() ?? 0,
+      resumeRoundNo: (json['resumeRoundNo'] as num?)?.toInt() ?? 0,
     );
   }
 }

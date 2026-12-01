@@ -159,9 +159,17 @@ class _TaskRowState extends State<_TaskRow> {
   Future<void> _retry() async {
     setState(() => _busy = true);
     try {
-      await widget.controller.retryTask(widget.task);
+      final task = widget.task;
+      await widget.controller.retryTask(task);
       if (mounted) {
-        showStudioMessage(context, '已重新排队，AI 会再试一次。');
+        // 任务列表接口没有续跑轮次，只有时间线才有；这里不写具体轮次，避免和
+        // 详情弹窗里按 resumeRoundNo 显示的轮次对不上。
+        showStudioMessage(
+          context,
+          task.canResume
+              ? '已排队，将从「${task.resumeNodeText}」继续，复用已有脚本，不会重新生成。'
+              : '已重新排队，将从生成脚本开始。',
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -182,6 +190,21 @@ class _TaskRowState extends State<_TaskRow> {
     final title = task.sourceScriptName.isNotEmpty
         ? task.sourceScriptName
         : (task.targetHost.isNotEmpty ? task.targetHost : task.taskNo);
+    final round = task.roundNo <= 0 ? 1 : task.roundNo;
+    // 续跑与普通重跑必须在列表上就能区分：用户要先知道会从哪个阶段继续
+    final progressText = task.running
+        ? (task.resuming
+              ? (task.stage == 'QUEUED'
+                    ? '第 $round 轮 · 已排队，从「${task.resumeNodeText}」续跑'
+                    : '第 $round 轮 · ${task.stageLabel}（续跑）')
+              : '第 $round 轮 · ${task.stageLabel}')
+        : (task.succeededWithWarning
+              ? '第 ${task.roundNo} 轮 · 已完成，分页未验证'
+              : (task.canResume
+                    ? '第 $round 轮 · ${task.resumeHint}'
+                    : (task.errorMessage.isNotEmpty
+                          ? task.errorMessage
+                          : '第 ${task.roundNo} 轮')));
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -229,13 +252,7 @@ class _TaskRowState extends State<_TaskRow> {
               Expanded(
                 flex: 2,
                 child: Text(
-                  task.running
-                      ? '第 ${task.roundNo <= 0 ? 1 : task.roundNo} 轮 · ${task.stageLabel}'
-                      : (task.succeededWithWarning
-                            ? '第 ${task.roundNo} 轮 · 已完成，分页未验证'
-                            : (task.errorMessage.isNotEmpty
-                                  ? task.errorMessage
-                                  : '第 ${task.roundNo} 轮')),
+                  progressText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.bodySmall?.copyWith(
@@ -249,6 +266,8 @@ class _TaskRowState extends State<_TaskRow> {
                 width: 76,
                 child: Text(
                   task.statusLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: textTheme.labelSmall?.copyWith(
                     fontSize: 10.5,
                     color: task.failed
@@ -279,7 +298,7 @@ class _TaskRowState extends State<_TaskRow> {
                 )
               else if (task.failed || task.status == 'CANCELED')
                 _SmallAction(
-                  label: _busy ? '提交中' : '重试',
+                  label: _busy ? '提交中' : (task.canResume ? '续跑' : '重试'),
                   busy: _busy,
                   onTap: _retry,
                 )
@@ -421,6 +440,16 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
     final task = widget.task;
     final revision = _latestRevision();
     final timeline = _timeline;
+    final resumeNodeText =
+        timeline != null && timeline.resumeNodeText.isNotEmpty
+        ? timeline.resumeNodeText
+        : task.resumeNodeText;
+    final canResume = timeline?.canResume == true || task.canResume;
+    final resuming = timeline?.resuming == true || task.resuming;
+    final resumeRoundNo =
+        timeline?.resumeRoundNo != null && timeline!.resumeRoundNo > 0
+        ? timeline.resumeRoundNo
+        : (task.roundNo <= 0 ? 1 : task.roundNo);
 
     return AlertDialog(
       backgroundColor: colors.panel,
@@ -448,6 +477,13 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
                     ? StudioTagTone.accent
                     : StudioTagTone.neutral,
               ),
+              if (canResume) ...<Widget>[
+                const SizedBox(width: 8),
+                StudioTag(
+                  label: resuming ? '续跑中' : '可续跑',
+                  tone: StudioTagTone.accent,
+                ),
+              ],
               const Spacer(),
               Text(
                 studioTimeLabel(task.createTime),
@@ -487,6 +523,16 @@ class _TaskDetailDialogState extends State<_TaskDetailDialog> {
                       ? StudioCalloutTone.danger
                       : StudioCalloutTone.notice,
                 ),
+                if (canResume) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(
+                    '续跑点：$resumeNodeText · 复用第 $resumeRoundNo 轮脚本',
+                    style: textTheme.bodySmall?.copyWith(
+                      fontSize: 11.5,
+                      color: colors.muted,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 18),
               ] else if (_loading)
                 const Padding(
