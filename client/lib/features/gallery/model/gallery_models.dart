@@ -151,6 +151,21 @@ class GallerySearchPage {
   }
 }
 
+/// 视频条目的播放方式。
+///
+/// 源站可能返回直链文件、HLS 播放清单或第三方播放页；三者需要不同的播放器，
+/// 不能都塞进 WebView2：HLS 在 WebView2 里无法播放，直链还可能因缺少 Referer 被拒。
+enum GalleryVideoKind {
+  /// 可直接交给 libmpv 的媒体文件，例如 mp4 / webm / mkv。
+  file,
+
+  /// HLS 播放清单，交给 libmpv 播放，不能按普通文件下载。
+  hls,
+
+  /// 第三方播放器页面，只能交给 WebView2 打开。
+  embed,
+}
+
 /// 图集详情里的一个媒体条目。
 class GalleryMedia {
   const GalleryMedia({
@@ -159,6 +174,18 @@ class GalleryMedia {
     this.displayUrl = '',
   });
 
+  /// 可作为普通文件播放和保存的视频扩展名。
+  static const Set<String> videoFileExtensions = <String>{
+    '.mp4',
+    '.webm',
+    '.mov',
+    '.mkv',
+    '.m4v',
+  };
+
+  /// 需要交给播放器按流处理的播放清单扩展名。
+  static const Set<String> videoStreamExtensions = <String>{'.m3u8'};
+
   final String type;
   final String url;
 
@@ -166,6 +193,40 @@ class GalleryMedia {
   final String displayUrl;
 
   bool get isVideo => type == 'video';
+
+  /// 视频条目的播放方式；图片或无法识别的地址按播放页处理。
+  GalleryVideoKind get videoKind {
+    if (!isVideo) {
+      return GalleryVideoKind.embed;
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      return GalleryVideoKind.embed;
+    }
+    final extension = _pathExtension(uri.path);
+    if (videoFileExtensions.contains(extension)) {
+      return GalleryVideoKind.file;
+    }
+    if (videoStreamExtensions.contains(extension)) {
+      return GalleryVideoKind.hls;
+    }
+    return GalleryVideoKind.embed;
+  }
+
+  /// 是否是需要交给播放器的直链媒体（普通文件或 HLS）。
+  bool get isDirectVideo => videoKind != GalleryVideoKind.embed;
+
+  /// 是否是能原样保存成单个文件的视频。
+  bool get isDownloadableVideo => videoKind == GalleryVideoKind.file;
+
+  static String _pathExtension(String path) {
+    final slash = path.lastIndexOf('/');
+    final dot = path.lastIndexOf('.');
+    if (dot <= slash || dot == path.length - 1) {
+      return '';
+    }
+    return path.substring(dot).toLowerCase();
+  }
 
   /// 图片实际加载地址：代理地址优先。
   String get imageUrl => displayUrl.isNotEmpty ? displayUrl : url;

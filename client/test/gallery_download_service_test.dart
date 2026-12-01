@@ -158,7 +158,7 @@ void main() {
       url: 'http://127.0.0.1:$port/video.mp4',
     );
 
-    expect(const GalleryDownloadService().isDirectVideo(media), isTrue);
+    expect(const GalleryDownloadService().isDownloadableVideo(media), isTrue);
 
     final folder = await const GalleryDownloadService().downloadVideo(
       media: media,
@@ -291,7 +291,7 @@ void main() {
       url: 'https://example.test/embed/1',
     );
 
-    expect(const GalleryDownloadService().isDirectVideo(media), isFalse);
+    expect(const GalleryDownloadService().isDownloadableVideo(media), isFalse);
     expect(
       () => const GalleryDownloadService().downloadVideo(
         media: media,

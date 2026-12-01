@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/logging/app_logger.dart';
 import '../../catalog/data/catalog_repository.dart' show CatalogException;
 import '../data/gallery_repository.dart';
 import '../model/gallery_models.dart';
@@ -36,7 +37,7 @@ class GalleryDetailController extends ChangeNotifier {
       }
       _detail = detail;
       _phase = GalleryDetailPhase.ready;
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (_disposed) {
         return;
       }
@@ -44,9 +45,19 @@ class GalleryDetailController extends ChangeNotifier {
       if (error is CatalogException) {
         _error = error.message;
         _errorDetail = error.detail;
+        AppLogger.instance.error(
+          '图集详情加载失败：${entry.targetUrl}，原因：${error.message}',
+          error: error.detail,
+          stackTrace: stackTrace,
+        );
       } else {
         _error = '图集加载失败';
         _errorDetail = error.toString();
+        AppLogger.instance.error(
+          '图集详情加载失败：${entry.targetUrl}',
+          error: error,
+          stackTrace: stackTrace,
+        );
       }
     } finally {
       _notify();

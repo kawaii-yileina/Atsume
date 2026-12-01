@@ -133,6 +133,26 @@ void main() {
     expect(find.textContaining('内嵌播放器'), findsNothing);
   });
 
+  testWidgets('HLS 视频标明流式播放，不提示为可下载文件', (tester) async {
+    await _pumpDetail(
+      tester,
+      FakeGalleryRepository(
+        detail: const GalleryDetail(
+          title: 'HLS 图集',
+          items: <GalleryMedia>[
+            GalleryMedia(
+              type: 'video',
+              url: 'https://example.test/video/index.m3u8',
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.textContaining('流式播放地址'), findsOneWidget);
+    expect(find.textContaining('可下载的文件'), findsNothing);
+  });
+
   testWidgets('点击 iframe 视频的下载会说明原因，而不是假装下载', (tester) async {
     await _pumpDetail(
       tester,

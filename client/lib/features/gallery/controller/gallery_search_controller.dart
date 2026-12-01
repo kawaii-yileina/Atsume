@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/logging/app_logger.dart';
 import '../../catalog/data/catalog_repository.dart' show CatalogException;
 import '../../catalog/model/work_models.dart'
     show CatalogSource, SearchSourceHealth;
@@ -96,13 +97,18 @@ class GallerySearchController extends ChangeNotifier {
           !sources.any((item) => item.name == _selectedSource)) {
         _selectedSource = null;
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (_disposed || requestedType != _type) {
         return;
       }
       // 来源列表失败不阻塞搜索，但要把原因留下来，不能显示成“没有配置来源”。
       _sources = const <CatalogSource>[];
       _sourcesError = error is CatalogException ? error.message : '图库来源读取失败';
+      AppLogger.instance.warn(
+        '图库来源读取失败：type=${requestedType.name}',
+        error: error is CatalogException ? error.detail : error,
+        stackTrace: stackTrace,
+      );
     } finally {
       if (!_disposed && requestedType == _type) {
         _sourcesLoading = false;
@@ -112,12 +118,21 @@ class GallerySearchController extends ChangeNotifier {
   }
 
   Future<void> loadHotKeywords() async {
-    final keywords = await repository.hotKeywords();
-    if (_disposed) {
-      return;
+    try {
+      final keywords = await repository.hotKeywords();
+      if (_disposed) {
+        return;
+      }
+      _hotKeywords = keywords;
+      _notify();
+    } catch (error, stackTrace) {
+      // 热门词只是辅助入口，失败时不能影响搜索，但必须在日志里留下原因。
+      AppLogger.instance.warn(
+        '热门关键词读取失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
-    _hotKeywords = keywords;
-    _notify();
   }
 
   Future<void> changeType(GalleryType type) async {
@@ -240,7 +255,7 @@ class GallerySearchController extends ChangeNotifier {
       _favoritedKeys = page.favoritedKeys;
       _sourceWarnings = page.sourceWarnings;
       _phase = page.items.isEmpty ? GalleryPhase.empty : GalleryPhase.ready;
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (_disposed || requestId != _requestId) {
         return;
       }
@@ -250,9 +265,19 @@ class GallerySearchController extends ChangeNotifier {
       if (error is CatalogException) {
         _error = error.message;
         _errorDetail = error.detail;
+        AppLogger.instance.error(
+          '图库检索失败：type=${_type.name}，关键词=$_keyword，原因：${error.message}',
+          error: error.detail,
+          stackTrace: stackTrace,
+        );
       } else {
         _error = '图库检索失败';
         _errorDetail = error.toString();
+        AppLogger.instance.error(
+          '图库检索失败：type=${_type.name}，关键词=$_keyword',
+          error: error,
+          stackTrace: stackTrace,
+        );
       }
     } finally {
       _notify();

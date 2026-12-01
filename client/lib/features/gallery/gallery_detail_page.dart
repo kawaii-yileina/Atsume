@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/logging/app_logger.dart';
 import '../../core/settings/app_settings.dart';
 import '../../design/tokens.dart';
 import '../catalog/data/catalog_repository.dart' show CatalogException;
@@ -15,7 +16,7 @@ import '../settings/download_settings_dialog.dart';
 import 'controller/gallery_detail_controller.dart';
 import 'data/gallery_download_service.dart';
 import 'data/gallery_repository.dart';
-import 'gallery_video_page.dart';
+import 'gallery_video_launcher.dart';
 import 'model/gallery_models.dart';
 import 'widgets/gallery_detail/gallery_detail_top_bar.dart';
 import 'widgets/gallery_detail/gallery_download_progress_dialog.dart';
@@ -271,10 +272,11 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
   }
 
   Future<void> _downloadVideo(GalleryMedia media, int index) async {
-    if (!_downloads.isDirectVideo(media)) {
+    if (!_downloads.isDownloadableVideo(media)) {
       _showError(
         const GalleryDownloadException(
-          '这个视频是源站内嵌播放器，没有可直接保存的文件地址。可以先收藏，再回到源站观看。',
+          '这个视频没有可直接保存的文件地址（流式播放或内嵌播放器）。'
+          '可以先用应用内播放，或回到源站观看。',
         ),
       );
       return;
@@ -332,6 +334,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
       FileSystemException() => '无法写入下载目录：${error.message}，请检查目录权限或换一个目录',
       _ => '下载失败：$error',
     };
+    AppLogger.instance.error('图集操作失败：$message', error: error);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message), width: 420));
   }
@@ -492,7 +495,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
                 ),
               // 后端按源站上传顺序返回图片和视频；这里也按原顺序渲染，
               // 不把视频统一提到最前面，避免打乱作者的组织方式。
-              ..._buildMediaSequence(context, detail, images),
+              ..._buildMediaSequence(context, detail, images, sourceUrl),
               if (images.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 6),
                 Center(
@@ -516,6 +519,7 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
     BuildContext context,
     GalleryDetail detail,
     List<GalleryMedia> images,
+    String sourceUrl,
   ) {
     final widgets = <Widget>[];
     var imageIndex = 0;
@@ -529,18 +533,15 @@ class _GalleryDetailPageState extends ConsumerState<GalleryDetailPage> {
         widgets.add(
           GalleryVideoPlate(
             media: media,
-            directDownload: _downloads.isDirectVideo(media),
             onPlay: () => unawaited(
-              Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (context) => GalleryVideoPage(
-                    media: media,
-                    title: detail.title.isEmpty
-                        ? widget.entry.title
-                        : detail.title,
-                    sourceName: widget.entry.sourceName,
-                  ),
-                ),
+              openGalleryVideo(
+                context,
+                media: media,
+                title: detail.title.isEmpty
+                    ? widget.entry.title
+                    : detail.title,
+                sourceName: widget.entry.sourceName,
+                referer: sourceUrl,
               ),
             ),
             onCopy: () => unawaited(_copy(media.url, '视频页地址已复制')),

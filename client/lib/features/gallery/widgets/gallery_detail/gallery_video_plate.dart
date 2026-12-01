@@ -8,14 +8,12 @@ class GalleryVideoPlate extends StatelessWidget {
   const GalleryVideoPlate({
     super.key,
     required this.media,
-    required this.directDownload,
     required this.onPlay,
     required this.onCopy,
     required this.onDownload,
   });
 
   final GalleryMedia media;
-  final bool directDownload;
   final VoidCallback onPlay;
   final VoidCallback onCopy;
   final VoidCallback onDownload;
@@ -24,6 +22,7 @@ class GalleryVideoPlate extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<AtsumeColors>()!;
     final textTheme = Theme.of(context).textTheme;
+    final kind = media.videoKind;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -60,12 +59,11 @@ class GalleryVideoPlate extends StatelessWidget {
               children: <Widget>[
                 Text('视频', style: textTheme.titleMedium),
                 const SizedBox(height: 5),
-                Text(
-                  directDownload
-                      ? '这个视频是可下载的文件，也可以直接在应用内播放。'
-                      : '内嵌播放器会在应用内打开，由源站控制清晰度和播放控件。',
-                  style: textTheme.bodySmall,
-                ),
+                Text(switch (kind) {
+                  GalleryVideoKind.file => '这个视频是可下载的文件，也可以直接在应用内播放。',
+                  GalleryVideoKind.hls => '这个视频是流式播放地址，可以直接在应用内播放。',
+                  GalleryVideoKind.embed => '内嵌播放器会在应用内打开，由源站控制清晰度和播放控件。',
+                }, style: textTheme.bodySmall),
                 const SizedBox(height: 7),
                 Text(
                   media.url,
