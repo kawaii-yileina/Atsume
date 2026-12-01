@@ -360,6 +360,9 @@ class BackendService {
       paths.jarPath,
       '--server.port=$port',
       '--spring.profiles.active=desktop',
+      // 部署参数放在应用数据目录，用户可直接修改；文件不存在时忽略，不影响启动。
+      '--spring.config.additional-location=optional:'
+          '${Uri.file(p.join(paths.dataDir, 'config', 'atsume.yml'))}',
     ]);
     return arguments;
   }

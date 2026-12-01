@@ -158,6 +158,20 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
     }
   }
 
+  /// 部署配置目录；后端首次启动会在这里生成 atsume.yml 模板。
+  String get _configDir => p.join(BackendPaths.resolve().dataDir, 'config');
+
+  Future<void> _openConfigDir() async {
+    final opened = await openDirectory(_configDir);
+    if (!opened && mounted) {
+      AtsumeToast.show(
+        context,
+        '配置目录还未生成，启动一次应用后再试。',
+        tone: AtsumeToastTone.warning,
+      );
+    }
+  }
+
   /// 清理封面磁盘缓存；下次打开页面时会重新下载。
   Future<void> _clearImageCache() async {
     final before = await appDiskImageCache.currentBytes();
@@ -517,6 +531,44 @@ class _AppSettingsDialogState extends ConsumerState<_AppSettingsDialog> {
                     child: const Text('恢复默认目录'),
                   ),
                 ],
+              ),
+              const SizedBox(height: 18),
+              Divider(color: colors.hairline, height: 1),
+              const SizedBox(height: 18),
+              Text('部署配置', style: textTheme.labelSmall),
+              const SizedBox(height: 8),
+              Text(
+                '高级部署参数可在配置目录下的 atsume.yml 中覆盖，修改后重启应用生效。'
+                '弹弹play 密钥与模型 API Key 不写入该文件。',
+                style: textTheme.bodySmall?.copyWith(color: colors.muted),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.ground,
+                  borderRadius: AtsumeRadii.md,
+                  border: Border.all(color: colors.hairline),
+                ),
+                child: SelectableText(
+                  _configDir,
+                  style: textTheme.bodySmall?.copyWith(
+                    fontFamily: AtsumeFonts.mono,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _openConfigDir,
+                  child: const Text('打开配置目录'),
+                ),
               ),
               const SizedBox(height: 18),
               Divider(color: colors.hairline, height: 1),
