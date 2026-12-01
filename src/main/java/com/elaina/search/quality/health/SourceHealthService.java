@@ -4,12 +4,13 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.search.SearchProperties;
+import com.elaina.search.config.search.limits.SearchLimits;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.search.SourceHealthVO;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptRegistry;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -43,13 +44,23 @@ public class SourceHealthService {
 
     private final SourceHealthTracker healthTracker;
 
-    private final SearchProperties searchProperties;
+    private final int failureSkipThreshold;
+
+    private final long failureSkipCooldownMillis;
+
+    @Autowired
+    public SourceHealthService(ScriptRegistry scriptRegistry, SourceHealthTracker healthTracker) {
+        this(scriptRegistry, healthTracker,
+                SearchLimits.FAILURE_SKIP_THRESHOLD,
+                SearchLimits.FAILURE_SKIP_COOLDOWN_MINUTES * 60_000L);
+    }
 
     public SourceHealthService(ScriptRegistry scriptRegistry, SourceHealthTracker healthTracker,
-                               SearchProperties searchProperties) {
+                               int failureSkipThreshold, long failureSkipCooldownMillis) {
         this.scriptRegistry = scriptRegistry;
         this.healthTracker = healthTracker;
-        this.searchProperties = searchProperties;
+        this.failureSkipThreshold = Math.max(1, failureSkipThreshold);
+        this.failureSkipCooldownMillis = Math.max(0, failureSkipCooldownMillis);
     }
 
     /**
@@ -128,8 +139,8 @@ public class SourceHealthService {
     }
 
     private String status(SourceHealthSnapshot snapshot) {
-        int threshold = Math.max(1, searchProperties.getFailureSkipThreshold());
-        long cooldownMillis = Math.max(0, searchProperties.getFailureSkipCooldownMinutes()) * 60_000L;
+        int threshold = failureSkipThreshold;
+        long cooldownMillis = failureSkipCooldownMillis;
         if (snapshot.searchFailureCount() >= threshold) {
             boolean cooling = healthTracker.isCoolingDown(
                     snapshot.scriptName(), threshold, cooldownMillis);

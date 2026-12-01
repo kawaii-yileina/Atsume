@@ -3,7 +3,6 @@ package com.elaina.search.datasource.web;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -22,14 +21,13 @@ public class SogouEngineStrategy extends AbstractWebEngineStrategy {
 
     private static final String SEARCH_URL = "https://www.sogou.com/web?query=";
 
-    public SogouEngineStrategy(CrawlerProperties crawlerProperties) {
-        this(crawlerProperties, null);
+    public SogouEngineStrategy() {
+        this(null);
     }
 
     @Autowired
-    public SogouEngineStrategy(CrawlerProperties crawlerProperties,
-                               BrowserPageFetcher browserPageFetcher) {
-        super(crawlerProperties, browserPageFetcher);
+    public SogouEngineStrategy(BrowserPageFetcher browserPageFetcher) {
+        super(browserPageFetcher);
     }
 
     @Override

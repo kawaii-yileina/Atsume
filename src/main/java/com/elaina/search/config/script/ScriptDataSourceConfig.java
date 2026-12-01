@@ -1,5 +1,6 @@
 package com.elaina.search.config.script;
-import com.elaina.search.config.search.SearchProperties;
+
+import com.elaina.search.config.search.limits.SearchLimits;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
 
@@ -23,51 +24,59 @@ import com.elaina.search.service.work.AnimeMetadataService;
 @Configuration
 public class ScriptDataSourceConfig {
 
+    /**
+     * 脚本执行期限制的默认实例；测试可构造同类型的自定义实例直接注入被测类。
+     */
     @Bean
-    public ScriptDataSource illustrationScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy,
-                                                         SearchProperties searchProperties) {
+    public ScriptExecutionLimits scriptExecutionLimits() {
+        return ScriptExecutionLimits.DEFAULT;
+    }
+
+    /**
+     * 脚本工坊生成预算的默认实例。
+     */
+    @Bean
+    public ScriptDevLimits scriptDevLimits() {
+        return ScriptDevLimits.DEFAULT;
+    }
+
+    @Bean
+    public ScriptDataSource illustrationScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy) {
         return new ScriptDataSource(SearchTypeEnum.ILLUSTRATION.getValue(), scriptRegistry, imageProxy,
-                searchProperties.getFailureSkipThreshold(), searchProperties.getFailureSkipCooldownMinutes());
+                SearchLimits.FAILURE_SKIP_THRESHOLD, SearchLimits.FAILURE_SKIP_COOLDOWN_MINUTES);
     }
 
     @Bean
-    public ScriptDataSource albumScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy,
-                                                  SearchProperties searchProperties) {
+    public ScriptDataSource albumScriptDataSource(ScriptRegistry scriptRegistry, ImageProxy imageProxy) {
         return new ScriptDataSource(SearchTypeEnum.ALBUM.getValue(), scriptRegistry, imageProxy,
-                searchProperties.getFailureSkipThreshold(), searchProperties.getFailureSkipCooldownMinutes());
+                SearchLimits.FAILURE_SKIP_THRESHOLD, SearchLimits.FAILURE_SKIP_COOLDOWN_MINUTES);
     }
 
     @Bean
-    public WorkDataSource novelScriptDataSource(ScriptRegistry scriptRegistry,
-                                                SearchProperties searchProperties) {
-        return workDataSource(SearchTypeEnum.NOVEL, scriptRegistry, searchProperties);
+    public WorkDataSource novelScriptDataSource(ScriptRegistry scriptRegistry) {
+        return workDataSource(SearchTypeEnum.NOVEL, scriptRegistry);
     }
 
     @Bean
-    public WorkDataSource comicScriptDataSource(ScriptRegistry scriptRegistry,
-                                                SearchProperties searchProperties) {
-        return workDataSource(SearchTypeEnum.COMIC, scriptRegistry, searchProperties);
+    public WorkDataSource comicScriptDataSource(ScriptRegistry scriptRegistry) {
+        return workDataSource(SearchTypeEnum.COMIC, scriptRegistry);
     }
 
     @Bean
     public AnimeDataSource animeDataSource(AnimeMetadataService metadataService,
-                                           ScriptRegistry scriptRegistry,
-                                           SearchProperties searchProperties) {
-        WorkDataSource sources = workDataSource(SearchTypeEnum.ANIME, scriptRegistry,
-                searchProperties);
+                                           ScriptRegistry scriptRegistry) {
+        WorkDataSource sources = workDataSource(SearchTypeEnum.ANIME, scriptRegistry);
         return new AnimeDataSource(metadataService, sources);
     }
 
     @Bean
-    public WorkDataSource dramaScriptDataSource(ScriptRegistry scriptRegistry,
-                                                SearchProperties searchProperties) {
-        return workDataSource(SearchTypeEnum.DRAMA, scriptRegistry, searchProperties);
+    public WorkDataSource dramaScriptDataSource(ScriptRegistry scriptRegistry) {
+        return workDataSource(SearchTypeEnum.DRAMA, scriptRegistry);
     }
 
-    private WorkDataSource workDataSource(SearchTypeEnum type, ScriptRegistry scriptRegistry,
-                                          SearchProperties searchProperties) {
+    private WorkDataSource workDataSource(SearchTypeEnum type, ScriptRegistry scriptRegistry) {
         return new WorkDataSource(type.getValue(), scriptRegistry,
-                searchProperties.getFailureSkipThreshold(),
-                searchProperties.getFailureSkipCooldownMinutes());
+                SearchLimits.FAILURE_SKIP_THRESHOLD,
+                SearchLimits.FAILURE_SKIP_COOLDOWN_MINUTES);
     }
 }

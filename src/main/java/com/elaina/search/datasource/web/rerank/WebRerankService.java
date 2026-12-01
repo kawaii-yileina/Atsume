@@ -16,6 +16,8 @@ import com.elaina.search.ai.trace.LlmCallContext;
 import com.elaina.search.ai.trace.LlmCallScope;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.search.RerankProperties;
+import com.elaina.search.config.search.limits.RerankLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.WebSearchDataSource;
@@ -87,11 +89,11 @@ public class WebRerankService {
         this.llmProviderRegistry = llmProviderRegistry;
         this.properties = properties;
         this.transport = OkHttpEgressTransport.forRequests(
-                Math.max(1000L, properties.getContentTimeoutMillis()),
+                Math.max(1000L, RerankLimits.CONTENT_TIMEOUT_MILLIS),
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     public WebRerankVO rerank(WebRerankRequest request) {
@@ -182,7 +184,7 @@ public class WebRerankService {
         scored.sort(Comparator.comparingInt(ScoredCandidate::score).reversed()
                 .thenComparingInt(ScoredCandidate::index));
 
-        int topN = Math.min(Math.max(1, properties.getTopN()), scored.size());
+        int topN = Math.min(Math.max(1, RerankLimits.TOP_N), scored.size());
         List<WebRerankItemVO> items = new ArrayList<>(topN);
         for (ScoredCandidate candidate : scored.subList(0, topN)) {
             WebResult item = candidates.get(candidate.index());
@@ -255,8 +257,8 @@ public class WebRerankService {
                     return null;
                 }
                 String body = ResponseLimits.readText(response.body(),
-                        properties.getContentMaxBytes(), response.header("content-type"));
-                return HtmlTextExtractor.toPlainText(body, properties.getContentMaxChars());
+                        RerankLimits.CONTENT_MAX_BYTES, response.header("content-type"));
+                return HtmlTextExtractor.toPlainText(body, RerankLimits.CONTENT_MAX_CHARS);
             }
         } catch (Exception e) {
             log.debug("rerank content fetch failed, url={}", url);

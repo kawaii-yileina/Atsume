@@ -20,6 +20,7 @@ import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
 import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.cache.WorkDetailCache;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.manager.WorkGroupLookup;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
@@ -693,7 +694,7 @@ public class WorkDetailService {
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
         probeTransportCache = current;
         return current;
     }

@@ -1,13 +1,16 @@
 package com.elaina.search.config.search;
 
-import java.util.List;
-
 import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import com.elaina.search.config.search.limits.AnimeLimits;
 
 import lombok.Data;
 
 /**
- * 番剧元数据与弹幕配置。
+ * 番剧用户开关与第三方密钥（atsume.search.anime.*）。
+ *
+ * 请求超时、条数上限和数据源地址见 {@link AnimeLimits}。
+ * 弹弹play 的 AppId/AppKey 由启动环境注入，源码不保存密钥值。
  *
  * @author elaina
  */
@@ -25,42 +28,18 @@ public class AnimeProperties {
      */
     private boolean danmakuEnabled = true;
 
+    /**
+     * 弹弹play AppId，通过 DANDANPLAY_APP_ID 环境变量注入。
+     */
     private String dandanAppId = "";
 
+    /**
+     * 弹弹play AppKey，通过 DANDANPLAY_APP_SECRET 环境变量注入。
+     */
     private String dandanAppKey = "";
-
-    private long metadataTimeoutMillis = 6000;
-
-    private long danmakuTimeoutMillis = 6000;
-
-    /**
-     * 吐槽每页条数。Bangumi 单页上限 50，再多也没有意义。
-     */
-    private int commentPageSize = 20;
-
-    /**
-     * 吐槽单次请求的硬上限，防止前端传入过大的 limit。
-     */
-    private int commentMaxLimit = 50;
 
     /**
      * B 站公开弹幕。读取不需要登录，也不做发送。
      */
     private boolean bilibiliDanmakuEnabled = true;
-
-    /**
-     * bangumi-data 的年份/月份分片地址，按顺序尝试。
-     *
-     * 这个数据集把 Bangumi 条目和 B 站 season_id 对起来，避免调用会被风控的
-     * B 站搜索接口。优先用 jsDelivr，失败再回源 GitHub。
-     */
-    private List<String> bangumiDataBaseUrls = List.of(
-            "https://fastly.jsdelivr.net/gh/bangumi-data/bangumi-data@master/data/items",
-            "https://gcore.jsdelivr.net/gh/bangumi-data/bangumi-data@master/data/items",
-            "https://cdn.jsdelivr.net/gh/bangumi-data/bangumi-data@master/data/items",
-            "https://raw.githubusercontent.com/bangumi-data/bangumi-data/master/data/items");
-
-    /** 单集弹幕条数上限，防止热门集把内存和渲染压垮 */
-    private int bilibiliCommentLimit = 8_000;
 }
-

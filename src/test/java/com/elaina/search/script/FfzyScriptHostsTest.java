@@ -3,7 +3,7 @@ package com.elaina.search.script;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.script.model.ScriptMetaParser;
 import com.elaina.search.utils.http.NetUtils;
@@ -61,9 +61,8 @@ class FfzyScriptHostsTest {
     @Test
     @DisplayName("非凡播放 CDN 默认绕过出站代理")
     void should_bypass_proxy_for_all_current_playback_hosts() {
-        ScriptProperties properties = new ScriptProperties();
         for (String host : PLAYBACK_HOSTS) {
-            assertTrue(SafeHttpClientFactory.hostBypassed(host, properties.getProxyBypassHosts()),
+            assertTrue(SafeHttpClientFactory.hostBypassed(host, ScriptLimits.PROXY_BYPASS_HOSTS),
                     "atsume.script.proxy-bypass-hosts 缺少播放域名: " + host);
         }
     }

@@ -23,7 +23,7 @@ import com.elaina.search.ai.runtime.spill.SpillReadTool;
 import com.elaina.search.ai.runtime.usage.ModelUsage;
 import com.elaina.search.ai.runtime.usage.TaskTokenBudget;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
 import com.elaina.search.script.doctor.ScriptDoctorTools;
@@ -117,7 +117,7 @@ class AgentSiteProfilerTest {
                 probeContent, new ModelUsage(10, 5, 15, 0, 0), 2, 1,
                 AgentStopReason.COMPLETED, null));
 
-        return new AgentSiteProfiler(registry, new ScriptProperties(), loop,
+        return new AgentSiteProfiler(registry, ScriptDevLimits.DEFAULT, loop,
                 request -> ToolResult.untouched(request == null ? "" : request.content()),
                 mock(ScriptDoctorTools.class), mock(SpillReadTool.class),
                 mock(ScriptSandbox.class));

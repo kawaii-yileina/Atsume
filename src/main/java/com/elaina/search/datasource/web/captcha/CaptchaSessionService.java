@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.search.limits.CrawlerLimits;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.datasource.web.browser.BrowserProxyPool;
 import com.elaina.search.exception.BusinessException;
@@ -363,7 +364,7 @@ public class CaptchaSessionService {
                 command.add("--hide-crash-restore-bubble");
                 command.add("--disable-session-crashed-bubble");
                 command.add("--window-size=1280,1000");
-                command.add("--lang=" + browser.browserOptions().getLanguage());
+                command.add("--lang=" + CrawlerLimits.BROWSER_LANGUAGE);
                 command.add("--user-data-dir=" + profile);
                 String proxy = proxyPool.next();
                 if (proxy == null || proxy.isBlank()) {

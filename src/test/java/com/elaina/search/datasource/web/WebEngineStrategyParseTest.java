@@ -2,10 +2,8 @@ package com.elaina.search.datasource.web;
 
 import java.util.List;
 
-import com.elaina.search.config.search.CrawlerProperties;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,13 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author elaina
  */
 class WebEngineStrategyParseTest {
-
-    private CrawlerProperties crawlerProperties;
-
-    @BeforeEach
-    void setUp() {
-        crawlerProperties = new CrawlerProperties();
-    }
 
     @Test
     @DisplayName("Bing 解析：b_algo 卡片 → 标题/摘要/链接映射为统一 WebResult")
@@ -43,7 +34,7 @@ class WebEngineStrategyParseTest {
                   </li>
                 </ol></body></html>
                 """;
-        BingEngineStrategy strategy = new BingEngineStrategy(crawlerProperties);
+        BingEngineStrategy strategy = new BingEngineStrategy();
         List<WebResult> results = strategy.parse(Jsoup.parse(html), 10);
 
         assertEquals(2, results.size());
@@ -67,7 +58,7 @@ class WebEngineStrategyParseTest {
                   </div>
                 </div></body></html>
                 """;
-        BaiduEngineStrategy strategy = new BaiduEngineStrategy(crawlerProperties);
+        BaiduEngineStrategy strategy = new BaiduEngineStrategy();
         List<WebResult> results = strategy.parse(Jsoup.parse(html), 10);
 
         assertEquals(1, results.size());
@@ -87,7 +78,7 @@ class WebEngineStrategyParseTest {
                   </div>
                 </body></html>
                 """;
-        SogouEngineStrategy strategy = new SogouEngineStrategy(crawlerProperties);
+        SogouEngineStrategy strategy = new SogouEngineStrategy();
         List<WebResult> results = strategy.parse(Jsoup.parse(html), 10);
 
         assertEquals(1, results.size());
@@ -105,7 +96,7 @@ class WebEngineStrategyParseTest {
         }
         cards.append("</body></html>");
         Document doc = Jsoup.parse(cards.toString());
-        BingEngineStrategy strategy = new BingEngineStrategy(crawlerProperties);
+        BingEngineStrategy strategy = new BingEngineStrategy();
         List<WebResult> results = strategy.parse(doc, 5);
         assertEquals(5, results.size());
     }
@@ -114,8 +105,8 @@ class WebEngineStrategyParseTest {
     @DisplayName("页面结构变化兜底：选择器全部失配时优雅返回空集")
     void should_return_empty_list_when_page_structure_changed() {
         Document doc = Jsoup.parse("<html><body><div>完全陌生的页面结构</div></body></html>");
-        BingEngineStrategy bing = new BingEngineStrategy(crawlerProperties);
-        BaiduEngineStrategy baidu = new BaiduEngineStrategy(crawlerProperties);
+        BingEngineStrategy bing = new BingEngineStrategy();
+        BaiduEngineStrategy baidu = new BaiduEngineStrategy();
         assertTrue(bing.parse(doc, 10).isEmpty());
         assertTrue(baidu.parse(doc, 10).isEmpty());
     }

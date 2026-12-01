@@ -2,6 +2,7 @@ package com.elaina.search.job.once;
 
 import java.time.LocalDateTime;
 
+import com.elaina.search.config.ai.LlmTraceLimits;
 import com.elaina.search.config.ai.LlmTraceProperties;
 import com.elaina.search.service.ai.LlmCallLogService;
 
@@ -29,7 +30,7 @@ public class LlmCallLogCleaner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        int retentionDays = properties.getRetentionDays();
+        int retentionDays = LlmTraceLimits.RETENTION_DAYS;
         if (retentionDays <= 0) {
             return;
         }

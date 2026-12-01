@@ -5,7 +5,7 @@ import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.app.SubscriptionProperties;
+import com.elaina.search.config.app.SubscriptionLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.manager.SubscriptionUpdateManager;
@@ -56,12 +56,6 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Resource
     private TasteProfileService tasteProfileService;
 
-    private final SubscriptionProperties properties;
-
-    public SubscriptionServiceImpl(SubscriptionProperties properties) {
-        this.properties = properties;
-    }
-
     @Override
     public long addSubscription(SubscriptionAddRequest addRequest) {
         String type = StringUtils.trimToEmpty(addRequest.getSearchType()).toLowerCase();
@@ -73,9 +67,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "关键词无效");
         }
         Long count = subscriptionMapper.selectCount(new LambdaQueryWrapper<>());
-        if (count != null && count >= properties.getMaxCount()) {
+        if (count != null && count >= SubscriptionLimits.MAX_COUNT) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR,
-                    "订阅数量已达上限（" + properties.getMaxCount() + "）");
+                    "订阅数量已达上限（" + SubscriptionLimits.MAX_COUNT + "）");
         }
         Subscription subscription = new Subscription();
         subscription.setSearchType(type);

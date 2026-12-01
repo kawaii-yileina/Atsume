@@ -2,7 +2,6 @@ package com.elaina.search.script.doctor.pipeline.step;
 
 import java.util.List;
 
-import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.enums.ScriptRevisionEventTypeEnum;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
 import com.elaina.search.script.doctor.pipeline.FailureCause;
@@ -30,8 +29,6 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class PaginationStep implements PipelineStep {
-
-    private final ScriptProperties properties;
 
     private final ScriptPaginationVerifier paginationVerifier;
 

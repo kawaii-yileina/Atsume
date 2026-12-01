@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.script.engine.GalleryScriptEngine;
 import com.elaina.search.script.model.ScriptMeta;
@@ -26,7 +27,7 @@ class ScriptPaginationVerifierTest {
     private final ScriptProperties properties = new ScriptProperties();
 
     private final ScriptPaginationVerifier verifier = new ScriptPaginationVerifier(
-            new ScriptTestRunner(new GalleryScriptEngine(properties)), properties);
+            new ScriptTestRunner(new GalleryScriptEngine(properties)), ScriptDevLimits.DEFAULT);
 
     /**
      * 站点每页固定返回 24 条，脚本按调用方给出的每页条数计算偏移。

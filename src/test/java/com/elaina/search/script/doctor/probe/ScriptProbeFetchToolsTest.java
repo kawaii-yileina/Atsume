@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.script.doctor.generate.ScriptSandbox;
 import com.elaina.search.script.fetch.FetchResult;
@@ -120,8 +119,7 @@ class ScriptProbeFetchToolsTest {
     }
 
     private ScriptProbeFetchTools toolsWith(FetchStrategy fetchStrategy) {
-        ScriptProperties properties = new ScriptProperties();
-        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, properties, null);
+        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, null);
         sandbox.beginSession(TASK_ID);
         return new ScriptProbeFetchTools(sandbox, TASK_ID);
     }

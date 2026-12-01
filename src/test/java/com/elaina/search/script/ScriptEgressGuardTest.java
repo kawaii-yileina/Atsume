@@ -3,7 +3,7 @@ import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.cache.CacheName;
 import com.elaina.search.script.engine.ScriptEgressGuard;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,9 +23,9 @@ class ScriptEgressGuardTest {
     @Test
     @DisplayName("每主机限速：同主机连续请求第二次拿不到令牌，不同主机互不影响")
     void should_rate_limit_per_host() {
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(1.0);
-        ScriptEgressGuard guard = new ScriptEgressGuard(properties, new AtsumeCacheManager());
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(1.0);
+        ScriptEgressGuard guard = new ScriptEgressGuard(new AtsumeCacheManager(), limits);
         assertTrue(guard.tryAcquire("example.com"));
         assertFalse(guard.tryAcquire("example.com"));
         assertTrue(guard.tryAcquire("other.com"));
@@ -34,9 +34,9 @@ class ScriptEgressGuardTest {
     @Test
     @DisplayName("限速关闭时始终放行")
     void should_allow_when_rate_limit_disabled() {
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(0);
-        ScriptEgressGuard guard = new ScriptEgressGuard(properties, new AtsumeCacheManager());
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(0);
+        ScriptEgressGuard guard = new ScriptEgressGuard(new AtsumeCacheManager(), limits);
         for (int i = 0; i < 50; i++) {
             assertTrue(guard.tryAcquire("example.com"));
         }
@@ -45,8 +45,8 @@ class ScriptEgressGuardTest {
     @Test
     @DisplayName("响应缓存：写入后可命中")
     void should_cache_response() {
-        ScriptEgressGuard guard = new ScriptEgressGuard(new ScriptProperties(),
-                new AtsumeCacheManager());
+        ScriptEgressGuard guard = new ScriptEgressGuard(new AtsumeCacheManager(),
+                ScriptExecutionLimits.DEFAULT);
         assertNull(guard.getCached("k"));
         guard.cache("k", 200, "body");
         assertEquals(200, guard.getCached("k").status());
@@ -56,8 +56,9 @@ class ScriptEgressGuardTest {
     @Test
     @DisplayName("缓存关闭时不写入")
     void should_not_cache_when_disabled() {
-        ScriptEgressGuard guard = new ScriptEgressGuard(new ScriptProperties(),
-                AtsumeCacheManager.without(CacheName.SCRIPT_RESPONSE));
+        ScriptEgressGuard guard = new ScriptEgressGuard(
+                AtsumeCacheManager.without(CacheName.SCRIPT_RESPONSE),
+                ScriptExecutionLimits.DEFAULT);
         guard.cache("k", 200, "body");
         assertNull(guard.getCached("k"));
     }
@@ -65,8 +66,8 @@ class ScriptEgressGuardTest {
     @Test
     @DisplayName("响应体超过单条上限时不缓存")
     void should_not_cache_oversized_body() {
-        ScriptEgressGuard guard = new ScriptEgressGuard(new ScriptProperties(),
-                new AtsumeCacheManager());
+        ScriptEgressGuard guard = new ScriptEgressGuard(new AtsumeCacheManager(),
+                ScriptExecutionLimits.DEFAULT);
         String oversized = "a".repeat(512 * 1024 + 1);
         guard.cache("big", 200, oversized);
         assertNull(guard.getCached("big"));

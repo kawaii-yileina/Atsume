@@ -11,6 +11,8 @@ import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.cache.CacheName;
 import com.elaina.search.cache.TypedCache;
 import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.search.limits.AnimeLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.danmaku.DanmakuAnimeVO;
 import com.elaina.search.model.vo.danmaku.DanmakuEpisodeVO;
@@ -76,11 +78,11 @@ public class BilibiliDanmakuService {
         this.properties = properties;
         this.metadataService = metadataService;
         this.httpClient = SafeHttpClientFactory.create(
-                properties.getMetadataTimeoutMillis(),
+                AnimeLimits.METADATA_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
         this.monthCache = cacheManager.get(CacheName.BILIBILI_MONTH_ARCHIVE);
         this.seasonCache = cacheManager.get(CacheName.BILIBILI_SEASON);
         this.commentCache = cacheManager.get(CacheName.BILIBILI_COMMENT);
@@ -229,7 +231,7 @@ public class BilibiliDanmakuService {
             byte[] body = getBytes(COMMENT_API + "/" + cid + ".xml");
             byte[] xml = BilibiliDanmakuParser.decompress(body);
             List<DanmakuCommentVO> comments = BilibiliDanmakuParser
-                    .parseComments(xml, properties.getBilibiliCommentLimit());
+                    .parseComments(xml, AnimeLimits.BILIBILI_COMMENT_LIMIT);
             comments.sort((left, right) ->
                     Double.compare(left.getTime(), right.getTime()));
             commentCache.put(cid, comments);
@@ -321,7 +323,7 @@ public class BilibiliDanmakuService {
         if (cached != null) {
             return cached;
         }
-        for (String base : properties.getBangumiDataBaseUrls()) {
+        for (String base : AnimeLimits.BANGUMI_DATA_BASE_URLS) {
             if (base == null || base.isBlank()) {
                 continue;
             }

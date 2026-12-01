@@ -19,7 +19,8 @@ import java.util.concurrent.TimeoutException;
 import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.cache.CacheName;
 import com.elaina.search.cache.TypedCache;
-import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.config.search.limits.CrawlerLimits;
+import com.elaina.search.config.search.limits.QualityLimits;
 import com.elaina.search.config.search.QualityProperties;
 import com.elaina.search.utils.http.policy.UrlMessages;
 import com.elaina.search.utils.http.policy.UrlPolicy;
@@ -71,15 +72,13 @@ public class DeadLinkChecker {
     private final TypedCache<Boolean> deadCache;
 
     public DeadLinkChecker(QualityProperties properties,
-                           CrawlerProperties crawlerProperties,
                            @Qualifier("crawlExecutor") Executor crawlExecutor,
                            AtsumeCacheManager cacheManager) {
         this.properties = properties;
-        this.userAgent = crawlerProperties.getUserAgent();
+        this.userAgent = CrawlerLimits.USER_AGENT;
         this.crawlExecutor = crawlExecutor;
-        QualityProperties.DeadLink config = properties.getDeadLink();
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(Math.max(50, config.getTimeoutMillis())))
+                .connectTimeout(Duration.ofMillis(Math.max(50, QualityLimits.DEAD_LINK_TIMEOUT_MILLIS)))
                 // 不跟随重定向：重定向目标可能是内网地址（SSRF 防护）
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
@@ -122,7 +121,7 @@ public class DeadLinkChecker {
         if (!tasks.isEmpty()) {
             try {
                 CompletableFuture.allOf(tasks.values().toArray(new CompletableFuture[0]))
-                        .get(properties.getDeadLink().getBudgetMillis(), TimeUnit.MILLISECONDS);
+                        .get(QualityLimits.DEAD_LINK_BUDGET_MILLIS, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
                 // 超预算立即放弃：取消未完成任务，释放共享爬虫线程池
                 for (CompletableFuture<Boolean> task : tasks.values()) {
@@ -180,7 +179,7 @@ public class DeadLinkChecker {
         try {
             HttpRequest request = HttpRequest.newBuilder(uri)
                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
-                    .timeout(Duration.ofMillis(Math.max(50, properties.getDeadLink().getTimeoutMillis())))
+                    .timeout(Duration.ofMillis(Math.max(50, QualityLimits.DEAD_LINK_TIMEOUT_MILLIS)))
                     .header("User-Agent", userAgent)
                     .build();
             int status = httpClient.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();

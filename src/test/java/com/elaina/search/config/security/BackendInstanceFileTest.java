@@ -26,7 +26,7 @@ class BackendInstanceFileTest {
     @Test
     void 写入pid端口和关闭密钥() throws Exception {
         Path file = tempDir.resolve("backend.json");
-        BackendInstanceFile instanceFile = new BackendInstanceFile(file.toString());
+        BackendInstanceFile instanceFile = instanceFileAt(file);
 
         instanceFile.onApplicationEvent(eventOnPort(17890));
 
@@ -40,7 +40,7 @@ class BackendInstanceFileTest {
     @Test
     void 正常退出时删除自己写的实例文件() throws Exception {
         Path file = tempDir.resolve("backend.json");
-        BackendInstanceFile instanceFile = new BackendInstanceFile(file.toString());
+        BackendInstanceFile instanceFile = instanceFileAt(file);
         instanceFile.onApplicationEvent(eventOnPort(17890));
         assertTrue(Files.exists(file));
 
@@ -52,9 +52,15 @@ class BackendInstanceFileTest {
     @Test
     void 端口未确定前不写文件() throws Exception {
         Path file = tempDir.resolve("backend.json");
-        new BackendInstanceFile(file.toString());
+        instanceFileAt(file);
 
         assertFalse(Files.exists(file), "没有实际端口时不应写入误导启动器的文件");
+    }
+
+    private static BackendInstanceFile instanceFileAt(Path file) {
+        LocalApiProperties properties = new LocalApiProperties();
+        properties.setInstanceFile(file.toString());
+        return new BackendInstanceFile(properties);
     }
 
     private static WebServerInitializedEvent eventOnPort(int port) {

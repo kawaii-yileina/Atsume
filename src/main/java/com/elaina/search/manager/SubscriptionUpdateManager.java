@@ -8,6 +8,7 @@ import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.elaina.search.config.app.SubscriptionLimits;
 import com.elaina.search.config.app.SubscriptionProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
@@ -61,7 +62,7 @@ public class SubscriptionUpdateManager {
         if (!properties.isEnabled()) {
             return;
         }
-        LocalDateTime dueBefore = LocalDateTime.now().minusMinutes(properties.getPollIntervalMinutes());
+        LocalDateTime dueBefore = LocalDateTime.now().minusMinutes(SubscriptionLimits.POLL_INTERVAL_MINUTES);
         List<Subscription> dueList = subscriptionMapper.selectList(new LambdaQueryWrapper<Subscription>()
                 .and(wrapper -> wrapper
                         .isNull(Subscription::getLastSyncTime)
@@ -100,7 +101,7 @@ public class SubscriptionUpdateManager {
         update.setLastSyncTime(LocalDateTime.now());
         // 快照滚动为最新一页；首检仅建立基线（seen 为空），避免刚订阅就满屏红点
         update.setLastSeenKeys(JsonUtils.toJson(
-                currentKeys.stream().limit(properties.getSnapshotSize()).toList()));
+                currentKeys.stream().limit(SubscriptionLimits.SNAPSHOT_SIZE).toList()));
         if (!seen.isEmpty() && fresh > 0) {
             int newCount = Math.min(MAX_NEW_COUNT,
                     (subscription.getNewCount() == null ? 0 : subscription.getNewCount()) + (int) fresh);

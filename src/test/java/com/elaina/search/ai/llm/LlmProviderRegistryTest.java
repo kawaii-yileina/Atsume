@@ -1,6 +1,7 @@
 package com.elaina.search.ai.llm;
 
 import com.elaina.search.ai.trace.LlmCallRecorder;
+import com.elaina.search.config.ai.LlmProperties;
 import com.elaina.search.service.llm.LlmConfigService;
 
 import org.junit.jupiter.api.BeforeEach;

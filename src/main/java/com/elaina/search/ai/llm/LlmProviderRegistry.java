@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.elaina.search.ai.trace.LlmCallRecorder;
+import com.elaina.search.config.ai.LlmProperties;
 import com.elaina.search.service.llm.LlmConfigService;
 
 import dev.langchain4j.model.chat.ChatModel;

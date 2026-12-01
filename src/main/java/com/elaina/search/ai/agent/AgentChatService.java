@@ -20,6 +20,7 @@ import com.elaina.search.ai.runtime.context.compaction.SummarizingContextCompact
 import com.elaina.search.ai.trace.LlmCallContext;
 import com.elaina.search.ai.trace.LlmCallScope;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.ai.AiLimits;
 import com.elaina.search.config.ai.AiProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.entity.ai.ChatSession;
@@ -200,7 +201,7 @@ public class AgentChatService {
                 AiServices<SearchAgent> builder = AiServices.builder(SearchAgent.class)
                         .chatModel(chatModel)
                         .chatMemoryProvider(memoryId -> newChatMemory(memoryId))
-                        .maxToolCallingRoundTrips(Math.max(aiProperties.getMaxToolCalls(), 1))
+                        .maxToolCallingRoundTrips(Math.max(AiLimits.MAX_TOOL_CALLS, 1))
                         .hallucinatedToolNameStrategy(toolExecutionRequest -> dev.langchain4j.data.message.ToolExecutionResultMessage.from(
                                 toolExecutionRequest,
                                 "工具 '" + toolExecutionRequest.name() + "' 不存在。可用工具：" + availableToolNames
@@ -278,7 +279,7 @@ public class AgentChatService {
      */
     private RoundWindowChatMemory newChatMemory(Object memoryId) {
         return new RoundWindowChatMemory(memoryId, memoryStore,
-                aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens(),
+                AiLimits.CONTEXT_MAX_TURNS, AiLimits.CONTEXT_MAX_TOKENS,
                 new SummarizingContextCompactor(
                         new LlmContextSummarizer(llmProviderRegistry, LlmRole.AGENT),
                         new CharRatioTokenEstimator()));

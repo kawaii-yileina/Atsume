@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.enums.SearchTypeEnum;
 
 import lombok.RequiredArgsConstructor;
@@ -65,7 +65,7 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
     private static final Pattern CREDENTIAL_LITERAL = Pattern.compile(
             "(?i)(cookie|authorization|bearer|sessionid|phpsessid|api[_-]?key|access[_-]?token|secret)");
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     @Override
     public StaticAnalysisResult analyze(String content) {
@@ -73,8 +73,8 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
         if (content == null || content.isBlank()) {
             return StaticAnalysisResult.fail(List.of("脚本内容为空"));
         }
-        if (content.length() > properties.getDevMaxScriptLength()) {
-            return StaticAnalysisResult.fail(List.of("脚本长度超过上限 " + properties.getDevMaxScriptLength()));
+        if (content.length() > devLimits.maxScriptLength()) {
+            return StaticAnalysisResult.fail(List.of("脚本长度超过上限 " + devLimits.maxScriptLength()));
         }
 
         // 1. 元数据完整性（meta + searchType + allowedHosts）

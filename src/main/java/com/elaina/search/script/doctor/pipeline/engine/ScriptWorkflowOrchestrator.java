@@ -5,7 +5,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.elaina.search.ai.runtime.usage.TaskTokenBudgetRegistry;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
@@ -52,7 +52,7 @@ public class ScriptWorkflowOrchestrator {
             ScriptPipelineNodeId.TEST,
             ScriptPipelineNodeId.PAGINATION);
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     private final ScriptGenerator generator;
 
@@ -93,7 +93,7 @@ public class ScriptWorkflowOrchestrator {
      * 防止某个任务在反复重写中无限消耗。预算与代次绑定，旧代结束不会清掉新代的预算。
      */
     public PipelineResult run(long taskId, int generation) {
-        tokenBudgetRegistry.begin(taskId, properties.getDevTokenLimitPerTask(), generation);
+        tokenBudgetRegistry.begin(taskId, devLimits.tokenLimitPerTask(), generation);
         try {
             return executeRun(taskId, generation);
         } finally {
@@ -171,7 +171,7 @@ public class ScriptWorkflowOrchestrator {
             forcedScriptName = fixTarget == null ? "" : fixTarget.scriptName();
         }
 
-        int maxRounds = Math.max(properties.getDevMaxRounds(), 1);
+        int maxRounds = Math.max(devLimits.maxRounds(), 1);
         // 续跑发现脚本问题后，生成轮次接着原轮次编号，避免时间线回退到第 1 轮
         int firstRound = resumeFallback ? Math.max(roundNoOf(task), 1) + 1 : 1;
         int generationAttempts = 0;

@@ -26,7 +26,8 @@ import com.elaina.search.ai.runtime.usage.ModelUsage;
 import com.elaina.search.ai.runtime.usage.TaskTokenBudget;
 import com.elaina.search.ai.runtime.usage.TaskTokenBudgetRegistry;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
 import com.elaina.search.script.doctor.profile.SiteProfile;
@@ -74,9 +75,10 @@ class AgentScriptGeneratorTest {
     void should_abort_before_generation_when_source_blocked() {
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.fetch(any(), any())).thenThrow(new FetchStatusException(403));
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
-        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, properties, null);
+        ScriptExecutionLimits execLimits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT;
+        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, null, execLimits, devLimits);
 
         SiteProfiler profiler = mock(SiteProfiler.class);
         when(profiler.profile(any(), any())).thenAnswer(invocation -> {
@@ -90,7 +92,7 @@ class AgentScriptGeneratorTest {
         when(budgetRegistry.current(9L)).thenReturn(new TaskTokenBudget(1_000));
         AgentLoop agentLoop = mock(AgentLoop.class);
 
-        AgentScriptGenerator generator = new AgentScriptGenerator(registry, properties, sandbox,
+        AgentScriptGenerator generator = new AgentScriptGenerator(registry, devLimits, sandbox,
                 agentLoop, budgetRegistry, mock(SpillStore.class), profiler,
                 mock(SkillProvider.class));
 
@@ -108,7 +110,7 @@ class AgentScriptGeneratorTest {
     void should_apply_diff_edit_on_repair_round() {
         AgentLoop agentLoop = mock(AgentLoop.class);
         when(agentLoop.run(any())).thenReturn(loopResult(EDIT_BLOCK));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
 
         GeneratedScript generated = generator.generate(repairRequest());
 
@@ -127,7 +129,7 @@ class AgentScriptGeneratorTest {
         when(agentLoop.run(any())).thenReturn(
                 loopResult(EDIT_BLOCK.replace("var offset = page;", "var offsetOfPage = page;")),
                 loopResult("function search(keyword, page, opts) {\n  return { items: [] };\n}"));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
 
         GeneratedScript generated = generator.generate(repairRequest());
 
@@ -153,7 +155,7 @@ class AgentScriptGeneratorTest {
                 """;
         AgentLoop agentLoop = mock(AgentLoop.class);
         when(agentLoop.run(any())).thenReturn(loopResult(fullScript));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
 
         GeneratedScript generated = generator.generate(repairRequest());
 
@@ -165,12 +167,11 @@ class AgentScriptGeneratorTest {
     @Test
     @DisplayName("关闭差分编辑后修复轮直接整篇重写")
     void should_rewrite_full_script_when_diff_edit_disabled() {
-        ScriptProperties properties = new ScriptProperties();
-        properties.setDevDiffEditEnabled(false);
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT.withDiffEditEnabled(false);
         AgentLoop agentLoop = mock(AgentLoop.class);
         when(agentLoop.run(any())).thenReturn(
                 loopResult("function search(keyword, page, opts) {\n  return { items: [] };\n}"));
-        AgentScriptGenerator generator = newGenerator(properties, agentLoop);
+        AgentScriptGenerator generator = newGenerator(devLimits, agentLoop);
 
         GeneratedScript generated = generator.generate(repairRequest());
 
@@ -186,7 +187,7 @@ class AgentScriptGeneratorTest {
         when(agentLoop.run(any())).thenReturn(
                 truncated(EDIT_BLOCK),
                 loopResult("/* atsume-script */\nfunction search(keyword, page, opts) {\n  return { items: [] };\n}"));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
 
         GeneratedScript generated = generator.generate(repairRequest());
 
@@ -204,7 +205,7 @@ class AgentScriptGeneratorTest {
                 loopResult(EDIT_BLOCK.replace(
                         "var offset = (page - 1) * opts.filters.pageSize;", "var offset = page;")),
                 loopResult("function search(keyword, page, opts) {\n  return { items: [] };\n}"));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
 
         generator.generate(repairRequest());
 
@@ -235,7 +236,7 @@ class AgentScriptGeneratorTest {
         AgentLoop agentLoop = mock(AgentLoop.class);
         when(agentLoop.run(any())).thenReturn(loopResult(block),
                 loopResult("function search(keyword, page, opts) {\n  return { items: [] };\n}"));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
 
         generator.generate(repairRequest(duplicated));
 
@@ -249,7 +250,7 @@ class AgentScriptGeneratorTest {
     void should_limit_feedback_length() {
         AgentLoop agentLoop = mock(AgentLoop.class);
         when(agentLoop.run(any())).thenReturn(loopResult(EDIT_BLOCK));
-        AgentScriptGenerator generator = newGenerator(new ScriptProperties(), agentLoop);
+        AgentScriptGenerator generator = newGenerator(ScriptDevLimits.DEFAULT, agentLoop);
         List<String> feedback = java.util.stream.IntStream.range(0, 5)
                 .mapToObj(index -> "反馈" + index + "：" + "x".repeat(900))
                 .toList();
@@ -262,7 +263,7 @@ class AgentScriptGeneratorTest {
         assertFalse(instruction.contains("x".repeat(901)), "单条反馈应被截断");
     }
 
-    private AgentScriptGenerator newGenerator(ScriptProperties properties, AgentLoop agentLoop) {
+    private AgentScriptGenerator newGenerator(ScriptDevLimits devLimits, AgentLoop agentLoop) {
         LlmProviderRegistry registry = mock(LlmProviderRegistry.class);
         when(registry.available(LlmRole.DOCTOR)).thenReturn(true);
         when(registry.getChatModel(LlmRole.DOCTOR)).thenReturn(mock(ChatModel.class));
@@ -271,7 +272,7 @@ class AgentScriptGeneratorTest {
         when(registry.get(LlmRole.DOCTOR)).thenReturn(provider);
         TaskTokenBudgetRegistry budgetRegistry = mock(TaskTokenBudgetRegistry.class);
         when(budgetRegistry.current(9L)).thenReturn(new TaskTokenBudget(100_000));
-        return new AgentScriptGenerator(registry, properties, mock(ScriptSandbox.class),
+        return new AgentScriptGenerator(registry, devLimits, mock(ScriptSandbox.class),
                 agentLoop, budgetRegistry, mock(SpillStore.class), mock(SiteProfiler.class),
                 mock(SkillProvider.class));
     }

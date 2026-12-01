@@ -3,7 +3,7 @@ import com.elaina.search.script.analyze.AstStaticAnalyzer;
 
 import java.util.List;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ScriptStaticAnalyzerTest {
 
-    private final AstStaticAnalyzer analyzer = new AstStaticAnalyzer(new ScriptProperties());
+    private final AstStaticAnalyzer analyzer = new AstStaticAnalyzer(ScriptDevLimits.DEFAULT);
 
     private static final String VALID = """
             /* atsume-script

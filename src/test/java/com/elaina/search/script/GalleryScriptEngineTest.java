@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.config.script.ScriptProperties;
 
 import org.graalvm.polyglot.Source;
@@ -35,8 +36,6 @@ class GalleryScriptEngineTest {
     @BeforeEach
     void setUp() {
         properties = new ScriptProperties();
-        properties.setTimeoutMillis(3000);
-        properties.setStatementLimit(2_000_000L);
         engine = new GalleryScriptEngine(properties);
     }
 
@@ -149,7 +148,8 @@ class GalleryScriptEngineTest {
     @Test
     @DisplayName("安全约束：死循环被语句数限制拦截")
     void should_stop_infinite_loop_by_statement_limit() throws Exception {
-        properties.setStatementLimit(50_000L);
+        GalleryScriptEngine limited = new GalleryScriptEngine(properties, null, null, null,
+                ScriptExecutionLimits.DEFAULT.withStatementLimit(50_000L));
         String js = """
                 function search(keyword, page, opts) {
                   var i = 0;
@@ -158,7 +158,7 @@ class GalleryScriptEngineTest {
                 }
                 """;
         ScriptExecutionException e = assertThrows(ScriptExecutionException.class,
-                () -> engine.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
+                () -> limited.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
         System.out.println("STATEMENT_LIMIT_MSG=" + e.getMessage());
         assertTrue(e.getMessage().contains("超限") || e.getMessage().contains("运行错误"));
     }
@@ -166,8 +166,9 @@ class GalleryScriptEngineTest {
     @Test
     @DisplayName("安全约束：执行超时被 watchdog 强制中断")
     void should_interrupt_on_timeout() throws Exception {
-        properties.setTimeoutMillis(400);
-        properties.setStatementLimit(Long.MAX_VALUE / 2);
+        GalleryScriptEngine timed = new GalleryScriptEngine(properties, null, null, null,
+                ScriptExecutionLimits.DEFAULT.withTimeoutMillis(400)
+                        .withStatementLimit(Long.MAX_VALUE / 2));
         String js = """
                 function search(keyword, page, opts) {
                   var i = 0;
@@ -176,7 +177,7 @@ class GalleryScriptEngineTest {
                 }
                 """;
         assertThrows(ScriptExecutionException.class,
-                () -> engine.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
+                () -> timed.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
     }
 
     @Test

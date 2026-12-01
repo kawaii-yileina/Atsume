@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 import com.elaina.search.cache.AtsumeCacheManager;
-import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.config.search.QualityProperties;
 import com.elaina.search.manager.SearchResultProcessor;
 
@@ -54,7 +53,7 @@ class SearchResultProcessorTest {
     void should_skip_when_disabled() {
         QualityProperties properties = new QualityProperties();
         properties.getDeadLink().setEnabled(false);
-        DeadLinkChecker checker = new DeadLinkChecker(properties, new CrawlerProperties(),
+        DeadLinkChecker checker = new DeadLinkChecker(properties,
                 Executors.newSingleThreadExecutor(), new AtsumeCacheManager());
         assertEquals(0, checker.findDead(List.of("https://example.com/a")).size());
     }

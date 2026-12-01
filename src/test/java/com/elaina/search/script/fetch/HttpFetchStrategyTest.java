@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.config.search.limits.FetchLimits;
 import com.elaina.search.config.search.FetchProperties;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
@@ -111,12 +112,12 @@ class HttpFetchStrategyTest {
     @DisplayName("响应超过上限时报错，不返回被截断的内容")
     void should_reject_oversized_response() {
         StubTransport transport = new StubTransport();
-        transport.enqueue(200, "0123456789", Map.of("content-type", "text/plain"));
+        transport.enqueue(200, "0".repeat(FetchLimits.MAX_BODY_SIZE + 1),
+                Map.of("content-type", "text/plain"));
 
         ScriptProperties scriptProperties = new ScriptProperties();
         scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
         FetchProperties fetchProperties = new FetchProperties();
-        fetchProperties.setMaxBodySize(5);
         HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
                 fetchProperties, null, transport);
 

@@ -41,7 +41,7 @@ class FileSpillStoreTest {
         Files.writeString(old.resolve("a.txt"), "x", StandardCharsets.UTF_8);
         markOld(old);
 
-        new FileSpillStore(properties(root, 1));
+        store(root, 1);
 
         assertTrue(Files.exists(old), "用户目录不能被保留期清理删除");
     }
@@ -50,12 +50,12 @@ class FileSpillStoreTest {
     @DisplayName("已接管目录按保留期清理超期任务目录")
     void should_prune_expired_scope_directory() throws IOException {
         Path root = Files.createDirectories(base.resolve("spill"));
-        new FileSpillStore(properties(root, 1));
+        store(root, 1);
         Path old = Files.createDirectories(root.resolve("123"));
         Files.writeString(old.resolve("a.txt"), "x", StandardCharsets.UTF_8);
         markOld(old);
 
-        new FileSpillStore(properties(root, 1));
+        store(root, 1);
 
         assertFalse(Files.exists(old));
     }
@@ -64,7 +64,7 @@ class FileSpillStoreTest {
     @DisplayName("回读分页对越界偏移和非法上限做收敛")
     void should_clamp_read_bounds() throws IOException {
         Path root = Files.createDirectories(base.resolve("spill"));
-        FileSpillStore store = new FileSpillStore(properties(root, 0));
+        FileSpillStore store = store(root, 0);
         String path = store.store("1", "fetchPage", "0123456789");
 
         SpillReadResult first = store.read(path, -5, 0);
@@ -80,17 +80,16 @@ class FileSpillStoreTest {
     @DisplayName("读取不在落盘目录内的路径直接拒绝")
     void should_reject_path_outside_root() throws IOException {
         Path root = Files.createDirectories(base.resolve("spill"));
-        FileSpillStore store = new FileSpillStore(properties(root, 0));
+        FileSpillStore store = store(root, 0);
 
         assertThrows(IllegalArgumentException.class,
                 () -> store.read(root.resolve("../secret.txt").toString(), 0, 10));
     }
 
-    private SpillProperties properties(Path root, int retentionDays) {
+    private FileSpillStore store(Path root, int retentionDays) {
         SpillProperties properties = new SpillProperties();
         properties.setDir(root.toString());
-        properties.setRetentionDays(retentionDays);
-        return properties;
+        return new FileSpillStore(properties, new SpillLimits(4_000, retentionDays));
     }
 
     private void markOld(Path path) throws IOException {

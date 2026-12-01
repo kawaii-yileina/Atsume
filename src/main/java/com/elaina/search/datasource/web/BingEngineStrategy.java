@@ -3,7 +3,6 @@ package com.elaina.search.datasource.web;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -23,14 +22,13 @@ public class BingEngineStrategy extends AbstractWebEngineStrategy {
 
     private static final String SEARCH_URL = "https://cn.bing.com/search?q=";
 
-    public BingEngineStrategy(CrawlerProperties crawlerProperties) {
-        this(crawlerProperties, null);
+    public BingEngineStrategy() {
+        this(null);
     }
 
     @Autowired
-    public BingEngineStrategy(CrawlerProperties crawlerProperties,
-                              BrowserPageFetcher browserPageFetcher) {
-        super(crawlerProperties, browserPageFetcher);
+    public BingEngineStrategy(BrowserPageFetcher browserPageFetcher) {
+        super(browserPageFetcher);
     }
 
     @Override

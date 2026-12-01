@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.search.limits.AnimeLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.utils.http.BangumiEndpointResolver;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
@@ -55,13 +56,13 @@ public class AnimeCalendarService {
 
     private final BangumiEndpointResolver endpointResolver;
 
-    public AnimeCalendarService(AnimeProperties animeProperties, ScriptProperties scriptProperties,
+    public AnimeCalendarService(ScriptProperties scriptProperties,
                                 BangumiEndpointResolver endpointResolver) {
         this.endpointResolver = endpointResolver;
-        this.httpClient = SafeHttpClientFactory.create(animeProperties.getMetadataTimeoutMillis(),
+        this.httpClient = SafeHttpClientFactory.create(AnimeLimits.METADATA_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**

@@ -25,7 +25,7 @@ import com.elaina.search.script.doctor.review.ScriptReviewer;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
@@ -82,7 +82,7 @@ class ScriptWorkflowOrchestratorTest {
             }
             """;
 
-    private ScriptProperties properties;
+    private ScriptDevLimits devLimits;
 
     private ScriptGenerator generator;
 
@@ -106,7 +106,7 @@ class ScriptWorkflowOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        properties = new ScriptProperties();
+        devLimits = ScriptDevLimits.DEFAULT;
         generator = mock(ScriptGenerator.class);
         reviewer = mock(ScriptReviewer.class);
         staticAnalyzer = mock(ScriptStaticAnalyzer.class);
@@ -131,12 +131,12 @@ class ScriptWorkflowOrchestratorTest {
                 new GenerateStep(generator, recorder),
                 new StaticCheckStep(staticAnalyzer, recorder),
                 new AiReviewStep(reviewer, recorder, tokenBudgetRegistry),
-                new SandboxTestStep(properties, testRunner, testValidator, recorder,
+                new SandboxTestStep(devLimits, testRunner, testValidator, recorder,
                         reachabilityProbe),
-                new PaginationStep(properties, paginationVerifier, recorder),
+                new PaginationStep(paginationVerifier, recorder),
                 new QualityGateStep(qualityEvaluator, recorder));
         WorkflowExecutor executor = new WorkflowExecutor(new StepExecutor(recorder), graph);
-        orchestrator = new ScriptWorkflowOrchestrator(properties, generator, executor, recorder,
+        orchestrator = new ScriptWorkflowOrchestrator(devLimits, generator, executor, recorder,
                 devTaskService, fixTargetResolver, tokenBudgetRegistry);
 
         when(generator.available()).thenReturn(true);
@@ -211,7 +211,6 @@ class ScriptWorkflowOrchestratorTest {
     @Test
     @DisplayName("轮次耗尽后任务失败")
     void should_fail_after_max_rounds() {
-        properties.setDevMaxRounds(2);
         when(staticAnalyzer.analyze(anyString())).thenReturn(StaticAnalysisResult.fail(List.of("bad")));
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
 

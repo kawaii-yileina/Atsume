@@ -9,7 +9,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
@@ -58,7 +58,7 @@ class SandboxTestStepTest {
     @Test
     @DisplayName("后续关键词被熔断器短路时，仍用前一次执行里的 503 证据定位路径")
     void should_keep_failed_evidence_when_later_keyword_is_blocked() {
-        ScriptProperties properties = new ScriptProperties();
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT;
         ScriptTestRunner testRunner = mock(ScriptTestRunner.class);
         ScriptTestValidator testValidator = mock(ScriptTestValidator.class);
         PipelineRecorder recorder = mock(PipelineRecorder.class);
@@ -75,7 +75,7 @@ class SandboxTestStepTest {
         when(testRunner.execute(anyString(), anyString(), anyString()))
                 .thenReturn(first, blocked);
 
-        SandboxTestStep step = new SandboxTestStep(properties, testRunner, testValidator,
+        SandboxTestStep step = new SandboxTestStep(devLimits, testRunner, testValidator,
                 recorder, reachabilityProbe);
         StepOutcome outcome = step.execute(context());
 
@@ -90,7 +90,7 @@ class SandboxTestStepTest {
     }
 
     private StepOutcome.Fail outcomeFor(int status, boolean reachable) {
-        ScriptProperties properties = new ScriptProperties();
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT;
         ScriptTestRunner testRunner = mock(ScriptTestRunner.class);
         ScriptTestValidator testValidator = mock(ScriptTestValidator.class);
         PipelineRecorder recorder = mock(PipelineRecorder.class);
@@ -103,7 +103,7 @@ class SandboxTestStepTest {
                 .thenReturn(new TestExecution(true, Map.of("items", List.of()), null, 10L,
                         evidence));
 
-        SandboxTestStep step = new SandboxTestStep(properties, testRunner, testValidator,
+        SandboxTestStep step = new SandboxTestStep(devLimits, testRunner, testValidator,
                 recorder, reachabilityProbe);
         StepOutcome outcome = step.execute(context());
 

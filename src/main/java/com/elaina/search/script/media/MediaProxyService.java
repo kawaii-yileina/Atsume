@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
@@ -69,11 +70,11 @@ public class MediaProxyService {
         this.credentialService = credentialService;
         this.egressHostPolicy = egressHostPolicy;
         this.transport = OkHttpEgressTransport.forStreaming(
-                Math.max(3_000L, properties.getHttpTimeoutMillis()),
+                Math.max(3_000L, ScriptLimits.HTTP_TIMEOUT_MILLIS),
                 properties.getProxyMode(),
                 properties.getProxyHost(),
                 properties.getProxyPort(),
-                properties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**
@@ -150,13 +151,13 @@ public class MediaProxyService {
         byte[] bytes;
         try (InputStream raw = response.body();
              InputStream input = isGzip(response) ? new java.util.zip.GZIPInputStream(raw) : raw) {
-            bytes = input.readNBytes(properties.getMediaPlaylistMaxBytes() + 1);
+            bytes = input.readNBytes(ScriptLimits.MEDIA_PLAYLIST_MAX_BYTES + 1);
         } catch (IOException e) {
             log.warn("read media playlist failed, url={}, reason={}",
                     NetUtils.maskUrl(fetched.uri().toString()), e.getMessage());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "播放列表读取失败");
         }
-        ThrowUtils.throwIf(bytes.length > properties.getMediaPlaylistMaxBytes(),
+        ThrowUtils.throwIf(bytes.length > ScriptLimits.MEDIA_PLAYLIST_MAX_BYTES,
                 ErrorCode.OPERATION_ERROR, "播放列表体积超限");
         String playlist = new String(bytes, StandardCharsets.UTF_8);
         String rewritten = HlsPlaylistRewriter.rewrite(playlist, fetched.uri(),
@@ -290,7 +291,7 @@ public class MediaProxyService {
     }
 
     private String proxyUrl(URI target, String credentialHost, String sourceName) {
-        String prefix = StringUtils.defaultIfBlank(properties.getMediaProxyUrlPrefix(), "/api")
+        String prefix = StringUtils.defaultIfBlank(ScriptLimits.MEDIA_PROXY_URL_PREFIX, "/api")
                 .replaceAll("/+$", "");
         String url = prefix + "/media/proxy?src="
                 + URLEncoder.encode(target.toString(), StandardCharsets.UTF_8);

@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.search.SearchProperties;
+import com.elaina.search.config.search.limits.SearchLimits;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.datasource.SourceOption;
@@ -50,8 +50,6 @@ public class SearchFacade {
 
     private final WebSearchDataSource webSearchDataSource;
 
-    private final SearchProperties searchProperties;
-
     private final SensitiveWordManager sensitiveWordManager;
 
     private final Executor searchQueryExecutor;
@@ -62,14 +60,12 @@ public class SearchFacade {
 
     public SearchFacade(DataSourceRegistry dataSourceRegistry,
                         WebSearchDataSource webSearchDataSource,
-                        SearchProperties searchProperties,
                         SensitiveWordManager sensitiveWordManager,
                         @Qualifier("searchQueryExecutor") Executor searchQueryExecutor,
                         SearchResultProcessor searchResultProcessor,
                         SourceHealthService sourceHealthService) {
         this.dataSourceRegistry = dataSourceRegistry;
         this.webSearchDataSource = webSearchDataSource;
-        this.searchProperties = searchProperties;
         this.sensitiveWordManager = sensitiveWordManager;
         this.searchQueryExecutor = searchQueryExecutor;
         this.searchResultProcessor = searchResultProcessor;
@@ -92,20 +88,20 @@ public class SearchFacade {
     public SearchVO searchAll(SearchRequest searchRequest, SearchContext context) {
         String searchText = sanitize(searchRequest.getSearchText());
         long pageSize = Math.min(searchRequest.getPageSize(), 20);
-        long timeoutMillis = searchProperties.getAggregateTimeoutMillis();
+        long timeoutMillis = SearchLimits.AGGREGATE_TIMEOUT_MILLIS;
 
         // ---- 任务一：网页结果（多引擎，内部分散在 crawl 池）----
         CompletableFuture<IPage<WebResult>> webTask =
                 CompletableFuture.supplyAsync(
                         () -> webSearchDataSource.doSearch(searchText, 1,
-                                searchProperties.getWebResultSize(), context),
+                                SearchLimits.WEB_RESULT_SIZE, context),
                         searchQueryExecutor);
 
         // ---- 任务二：图片（实时爬取，图片数据源内部为慢 IO）----
         CompletableFuture<IPage<Picture>> pictureTask = CompletableFuture.supplyAsync(() -> {
             TypedDataSource<Picture> pictureDataSource =
                     dataSourceRegistry.getDataSourceByType(SearchTypeEnum.PICTURE.getValue());
-            return pictureDataSource.doSearch(searchText, 1, searchProperties.getPicturePageSize(), context);
+            return pictureDataSource.doSearch(searchText, 1, SearchLimits.PICTURE_PAGE_SIZE, context);
         }, searchQueryExecutor);
 
         // ---- 聚合：单源超时/异常一律降级空集合，不向外抛 ----

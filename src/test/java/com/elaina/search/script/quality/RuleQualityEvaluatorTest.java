@@ -3,7 +3,7 @@ package com.elaina.search.script.quality;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RuleQualityEvaluatorTest {
 
     private final RuleQualityEvaluator evaluator =
-            new RuleQualityEvaluator(new ScriptProperties());
+            new RuleQualityEvaluator(ScriptDevLimits.DEFAULT);
 
     private Map<String, Object> item(String title, String url, boolean withTags) {
         return withTags

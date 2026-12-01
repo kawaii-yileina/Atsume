@@ -23,6 +23,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.config.script.ScriptExecutionLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
@@ -231,6 +233,8 @@ public class GalleryScriptEngine {
 
     private final ScriptProperties properties;
 
+    private final ScriptExecutionLimits limits;
+
     /**
      * 出网护栏（限速 + 缓存）：引擎级共享，对同一主机的所有脚本执行统一限速
      */
@@ -253,13 +257,21 @@ public class GalleryScriptEngine {
     private final ScriptCredentialService credentialService;
 
     public GalleryScriptEngine(ScriptProperties properties) {
-        this(properties, null, null, null);
+        this(properties, null, null, null, ScriptExecutionLimits.DEFAULT);
     }
 
     public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                                ScriptCookieStore cookieStore,
                                EgressAllowlistService egressAllowlist) {
-        this(properties, browserPageFetcher, cookieStore, egressAllowlist, null, null, null);
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist,
+                ScriptExecutionLimits.DEFAULT);
+    }
+
+    public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                               ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
+                               ScriptExecutionLimits limits) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist, limits,
+                null, null, null);
     }
 
     @Autowired
@@ -268,25 +280,26 @@ public class GalleryScriptEngine {
                                EgressAllowlistService egressAllowlist,
                                AtsumeCacheManager cacheManager) {
         this(properties, browserPageFetcher, cookieStore, egressAllowlist,
-                null, null, cacheManager);
+                ScriptExecutionLimits.DEFAULT, null, null, cacheManager);
     }
 
     GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                         ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
                         ScriptCredentialService credentialService, EgressTransport transport) {
         this(properties, browserPageFetcher, cookieStore, egressAllowlist,
-                credentialService, transport, null);
+                ScriptExecutionLimits.DEFAULT, credentialService, transport, null);
     }
 
     /**
-     * 全参构造器：生产环境由 Spring 注入共享缓存管理器，测试可以注入出网层避免真实请求。
+     * 全参构造器：生产环境由 Spring 注入共享缓存管理器，测试可以注入出网层和自定义限制。
      * 未注入管理器时创建独立实例，只用于测试。
      */
     GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                         ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
-                        ScriptCredentialService credentialService, EgressTransport transport,
-                        AtsumeCacheManager cacheManager) {
+                        ScriptExecutionLimits limits, ScriptCredentialService credentialService,
+                        EgressTransport transport, AtsumeCacheManager cacheManager) {
         this.properties = properties;
+        this.limits = limits;
         this.browserPageFetcher = browserPageFetcher;
         this.cookieStore = cookieStore;
         this.egressAllowlist = egressAllowlist;
@@ -294,7 +307,7 @@ public class GalleryScriptEngine {
         // 测试构造器不注入管理器时使用独立实例；生产环境由 Spring 注入共享单例。
         AtsumeCacheManager effectiveCacheManager =
                 cacheManager == null ? new AtsumeCacheManager() : cacheManager;
-        this.egressGuard = new ScriptEgressGuard(properties, effectiveCacheManager);
+        this.egressGuard = new ScriptEgressGuard(effectiveCacheManager, limits);
         // 真正构建传输层会加载 TLS/代理相关类；启动阶段不搜索就先不建，
         // 交给后台预热或第一次脚本执行。
         this.injectedTransport = transport;
@@ -367,18 +380,18 @@ public class GalleryScriptEngine {
         }
     }
 
-    private static EgressTransport buildTransport(ScriptProperties properties) {
+    private EgressTransport buildTransport(ScriptProperties properties) {
         // 出站代理：跟随系统 / 直连 / 手动，三种模式统一由 SafeHttpClientFactory 决定；
         // DNS 固定也在同一层，保证校验和连接使用同一次解析结果。
         log.info("script http outbound proxy mode={}, host={}:{}, bypass={}",
                 properties.getProxyMode(), properties.getProxyHost(),
-                properties.getProxyPort(), properties.getProxyBypassHosts());
+                properties.getProxyPort(), ScriptLimits.PROXY_BYPASS_HOSTS);
         return OkHttpEgressTransport.forRequests(
-                properties.getHttpTimeoutMillis(),
+                limits.httpTimeoutMillis(),
                 properties.getProxyMode(),
                 properties.getProxyHost(),
                 properties.getProxyPort(),
-                properties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**
@@ -530,7 +543,7 @@ public class GalleryScriptEngine {
         }
         // 放到专用沙箱线程池执行，主线程只等结果；脚本死循环或阻塞不会占住任务线程。
         try {
-            return future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
+            return future.get(limits.timeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             // 超时兜底：中断沙箱线程上的脚本执行
             Context running = contextRef.get();
@@ -543,7 +556,7 @@ public class GalleryScriptEngine {
                 }
             }
             throw new ScriptExecutionException("脚本执行超时（"
-                    + properties.getTimeoutMillis() + "ms）: " + definition.meta().getName(), e);
+                    + limits.timeoutMillis() + "ms）: " + definition.meta().getName(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ScriptExecutionException("脚本执行被中断", e);
@@ -658,7 +671,7 @@ public class GalleryScriptEngine {
                 .allowPolyglotAccess(PolyglotAccess.NONE)
                 // 语句数限制：死循环/资源耗尽在引擎层被拦截
                 .resourceLimits(ResourceLimits.newBuilder()
-                        .statementLimit(properties.getStatementLimit(), null)
+                        .statementLimit(limits.statementLimit(), null)
                         .build());
         Context context = builder.build();
         Value bindings = context.getBindings("js");
@@ -691,7 +704,7 @@ public class GalleryScriptEngine {
                         : definition.meta().getChallengeIgnoreSelectors(),
                 definition == null || definition.meta() == null ? List.of()
                         : definition.meta().getChallengeIgnoreText(),
-                evidence));
+                evidence, limits));
         // 浏览器渲染按需使用，地址同样受 allowedHosts 与 SSRF 校验约束；
         // 只在静态 HTML 拿不到视频地址时调用，避免每次搜索都启动 Chrome。
         // 草稿脚本传 null：ScriptBrowser 会返回空串，不会使用带登录态的持久 profile。

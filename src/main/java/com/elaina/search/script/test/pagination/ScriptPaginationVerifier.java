@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.script.test.ScriptRunFailureClassifier;
@@ -64,7 +64,7 @@ public class ScriptPaginationVerifier {
 
     private final ScriptTestRunner testRunner;
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     /**
      * 执行分页验收。
@@ -287,8 +287,8 @@ public class ScriptPaginationVerifier {
             meta.getTestKeywords().stream().filter(StringUtils::isNotBlank).map(String::trim)
                     .forEach(candidates::add);
         }
-        if (properties.getDevTestKeywords() != null) {
-            properties.getDevTestKeywords().stream().filter(StringUtils::isNotBlank).map(String::trim)
+        if (devLimits.testKeywords() != null) {
+            devLimits.testKeywords().stream().filter(StringUtils::isNotBlank).map(String::trim)
                     .forEach(candidates::add);
         }
         List<String> distinct = candidates.stream().distinct().toList();

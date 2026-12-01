@@ -18,12 +18,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class TruncatingToolResultPolicy implements ToolResultPolicy {
 
-    private final ToolResultProperties properties;
+    private final ToolResultLimits limits;
 
     private final SpillStore spillStore;
 
-    public TruncatingToolResultPolicy(ToolResultProperties properties, SpillStore spillStore) {
-        this.properties = properties;
+    public TruncatingToolResultPolicy(ToolResultLimits limits, SpillStore spillStore) {
+        this.limits = limits;
         this.spillStore = spillStore;
     }
 
@@ -33,15 +33,15 @@ public class TruncatingToolResultPolicy implements ToolResultPolicy {
             return ToolResult.untouched("");
         }
         String content = request.content() == null ? "" : request.content();
-        int maxChars = Math.max(properties.getMaxChars(), 50);
+        int maxChars = Math.max(limits.maxChars(), 50);
         if (content.length() <= maxChars) {
             return ToolResult.untouched(content);
         }
 
-        int head = clamp(properties.getHeadChars(), 1, maxChars - 1);
-        int tail = clamp(properties.getTailChars(), 0, maxChars - head);
+        int head = clamp(limits.headChars(), 1, maxChars - 1);
+        int tail = clamp(limits.tailChars(), 0, maxChars - head);
         String spillPath = null;
-        if (properties.isSpillEnabled() && spillStore != null) {
+        if (spillStore != null) {
             spillPath = spillStore.store(request.scope(), request.toolName(), content);
         }
 

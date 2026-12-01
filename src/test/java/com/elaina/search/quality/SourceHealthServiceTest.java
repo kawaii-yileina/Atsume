@@ -4,7 +4,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.search.SourceHealthVO;
 import com.elaina.search.quality.health.SourceHealthService;
@@ -50,7 +49,7 @@ class SourceHealthServiceTest {
         when(tracker.isCoolingDown("src1", 3, 10 * 60_000L)).thenReturn(true);
 
         SourceHealthService service = new SourceHealthService(
-                registry, tracker, new SearchProperties());
+                registry, tracker);
 
         List<SourceHealthVO> degraded = service.degradedSources();
         assertEquals(1, degraded.size());
@@ -77,7 +76,7 @@ class SourceHealthServiceTest {
         when(tracker.isCoolingDown("src1", 3, 10 * 60_000L)).thenReturn(false);
 
         SourceHealthService service = new SourceHealthService(
-                registry, tracker, new SearchProperties());
+                registry, tracker);
         assertEquals("DEGRADED", service.degradedSources().get(0).status());
     }
 
@@ -97,7 +96,7 @@ class SourceHealthServiceTest {
                 "src1", 0, 0, 0, null, null, null, null, null, null, verified)));
 
         SourceHealthService service = new SourceHealthService(
-                registry, tracker, new SearchProperties());
+                registry, tracker);
         SourceHealthService.SourceHealthView view = service.healthOf("src1");
         assertEquals("VERIFICATION", view.status());
         assertEquals(0, view.searchFailureCount());
@@ -110,7 +109,7 @@ class SourceHealthServiceTest {
         SourceHealthTracker tracker = mock(SourceHealthTracker.class);
         when(registry.getDefinitions()).thenReturn(List.of());
         SourceHealthService service = new SourceHealthService(
-                registry, tracker, new SearchProperties());
+                registry, tracker);
         assertEquals(0, service.degradedSources().size());
     }
 }

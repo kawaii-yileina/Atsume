@@ -11,7 +11,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.script.doctor.probe.ScriptSiteProbe;
 import com.elaina.search.script.fetch.FetchStatusException;
@@ -32,10 +33,11 @@ class ScriptSandboxTest {
     @Test
     @DisplayName("抓取次数按会话累计，超过上限后拒绝")
     void should_limit_explore_calls() {
-        ScriptProperties properties = new ScriptProperties();
-        ScriptSandbox sandbox = new ScriptSandbox(mock(FetchStrategy.class), properties, null);
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT;
+        ScriptSandbox sandbox = new ScriptSandbox(mock(FetchStrategy.class), null,
+                ScriptExecutionLimits.DEFAULT, devLimits);
 
-        for (int i = 0; i < properties.getDevExploreMaxCalls(); i++) {
+        for (int i = 0; i < devLimits.exploreMaxCalls(); i++) {
             assertTrue(sandbox.tryAcquireExplore(TASK_ID));
         }
         assertFalse(sandbox.tryAcquireExplore(TASK_ID));
@@ -45,9 +47,10 @@ class ScriptSandboxTest {
     @Test
     @DisplayName("beginSession 重置抓取预算并换用新的探查器")
     void should_reset_budget_and_probe_on_begin_session() {
-        ScriptProperties properties = new ScriptProperties();
-        ScriptSandbox sandbox = new ScriptSandbox(mock(FetchStrategy.class), properties, null);
-        for (int i = 0; i < properties.getDevExploreMaxCalls(); i++) {
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT;
+        ScriptSandbox sandbox = new ScriptSandbox(mock(FetchStrategy.class), null,
+                ScriptExecutionLimits.DEFAULT, devLimits);
+        for (int i = 0; i < devLimits.exploreMaxCalls(); i++) {
             sandbox.tryAcquireExplore(TASK_ID);
         }
         ScriptSiteProbe before = sandbox.siteProbe(TASK_ID);
@@ -64,9 +67,10 @@ class ScriptSandboxTest {
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.fetch(anyString(), isNull()))
                 .thenThrow(new FetchStatusException(503));
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
-        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, properties, null);
+        ScriptExecutionLimits execLimits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
+        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, null, execLimits,
+                ScriptDevLimits.DEFAULT);
 
         sandbox.siteProbe(TASK_ID).fetchPage("https://example.com/");
         assertTrue(sandbox.probeObservation(TASK_ID).sourceBlocked());
@@ -90,9 +94,10 @@ class ScriptSandboxTest {
                         + "<img src=\"https://cdn.example.com/1.jpg\">"
                         + "<img src=\"https://cdn.example.com/2.jpg\">"
                         + "</div></body></html>");
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
-        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, properties, fetcher);
+        ScriptExecutionLimits execLimits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
+        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, fetcher, execLimits,
+                ScriptDevLimits.DEFAULT);
 
         sandbox.siteProbe(TASK_ID).fetchPage("https://example.com/detail");
         assertTrue(sandbox.probeObservation(TASK_ID).sourceBlocked());
@@ -111,9 +116,10 @@ class ScriptSandboxTest {
                 .thenThrow(new FetchStatusException(503));
         BrowserPageFetcher fetcher = mock(BrowserPageFetcher.class);
         when(fetcher.available()).thenReturn(true);
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
-        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, properties, fetcher);
+        ScriptExecutionLimits execLimits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
+        ScriptSandbox sandbox = new ScriptSandbox(fetchStrategy, fetcher, execLimits,
+                ScriptDevLimits.DEFAULT);
 
         sandbox.siteProbe(TASK_ID).fetchPage("https://example.com/");
         String rendered = sandbox.renderPage(TASK_ID, "https://example.com/gallery");
@@ -125,9 +131,9 @@ class ScriptSandboxTest {
     @Test
     @DisplayName("并发任务各自持有预算与统计，互不影响")
     void should_isolate_sessions_between_tasks() {
-        ScriptProperties properties = new ScriptProperties();
-        properties.setDevExploreMaxCalls(1);
-        ScriptSandbox sandbox = new ScriptSandbox(mock(FetchStrategy.class), properties, null);
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT.withExploreMaxCalls(1);
+        ScriptSandbox sandbox = new ScriptSandbox(mock(FetchStrategy.class), null,
+                ScriptExecutionLimits.DEFAULT, devLimits);
 
         sandbox.beginSession(1L);
         sandbox.beginSession(2L);

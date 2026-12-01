@@ -78,8 +78,6 @@ class DiscoverServiceImplTest {
         watchProgressService = mock(WatchProgressService.class);
         favoriteService = mock(FavoriteService.class);
         properties = new DiscoverProperties();
-        properties.setHotSize(12);
-        properties.setArchiveInitialPages(1);
         endpointResolver = mock(BangumiEndpointResolver.class);
         service = new DiscoverServiceImpl(cacheMapper, calendarService, archiveService,
                 dramaUpdateService, watchProgressService, favoriteService, properties,

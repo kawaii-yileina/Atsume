@@ -19,6 +19,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.config.search.limits.CrawlerLimits;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
@@ -34,11 +35,9 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class BrowserPageFetcher {
 
-    private final CrawlerProperties crawlerProperties;
+    private final BrowserProxyPool proxyPool;
 
     private final CrawlerProperties.Browser browser;
-
-    private final BrowserProxyPool proxyPool;
 
     private final String chromePath;
 
@@ -53,20 +52,19 @@ public class BrowserPageFetcher {
     private final ThreadLocal<Boolean> lastChallenge = ThreadLocal.withInitial(() -> false);
 
     public BrowserPageFetcher(CrawlerProperties crawlerProperties, BrowserProxyPool proxyPool) {
-        this.crawlerProperties = crawlerProperties;
         this.browser = crawlerProperties.getBrowser();
         this.proxyPool = proxyPool;
         this.chromePath = resolveChromePath(browser.getChromePath());
         this.profileRoot = resolveProfileRoot(browser.getProfileDir());
-        this.browserSlots = new Semaphore(Math.max(0, browser.getMaxConcurrent()), true);
-        this.minFreeMemoryBytes = Math.max(0, browser.getMinFreeMemoryMb()) * 1024L * 1024L;
-        this.acquireTimeoutMillis = Math.max(100L, browser.getAcquireTimeoutMillis());
+        this.browserSlots = new Semaphore(Math.max(0, CrawlerLimits.BROWSER_MAX_CONCURRENT), true);
+        this.minFreeMemoryBytes = Math.max(0, CrawlerLimits.BROWSER_MIN_FREE_MEMORY_MB) * 1024L * 1024L;
+        this.acquireTimeoutMillis = Math.max(100L, CrawlerLimits.BROWSER_ACQUIRE_TIMEOUT_MILLIS);
         if (browser.isEnabled()) {
             if (chromePath == null) {
                 log.warn("browser fetch enabled but Chrome not found, fallback to HTTP");
             } else {
                 log.info("browser fetch enabled, chrome={}, proxies={}, profileRoot={}, headlessFlag={}",
-                        chromePath, proxyPool.size(), profileRoot, browser.getHeadlessFlag());
+                        chromePath, proxyPool.size(), profileRoot, CrawlerLimits.BROWSER_HEADLESS_FLAG);
             }
         }
     }
@@ -110,7 +108,7 @@ public class BrowserPageFetcher {
     }
 
     public boolean tryAcquireBrowserSlot() {
-        if (browser.getMaxConcurrent() <= 0) {
+        if (CrawlerLimits.BROWSER_MAX_CONCURRENT <= 0) {
             log.warn("browser disabled by max-concurrent=0");
             return false;
         }
@@ -123,7 +121,7 @@ public class BrowserPageFetcher {
         try {
             boolean acquired = browserSlots.tryAcquire(acquireTimeoutMillis, TimeUnit.MILLISECONDS);
             if (!acquired) {
-                log.warn("browser skipped, all {} slots busy", browser.getMaxConcurrent());
+                log.warn("browser skipped, all {} slots busy", CrawlerLimits.BROWSER_MAX_CONCURRENT);
             }
             return acquired;
         } catch (InterruptedException e) {
@@ -154,7 +152,7 @@ public class BrowserPageFetcher {
         }
         try {
             int attempts = proxyPool.size() > 1
-                    ? Math.min(Math.max(1, browser.getMaxAttempts()), proxyPool.size()) : 1;
+                    ? Math.min(Math.max(1, CrawlerLimits.BROWSER_MAX_ATTEMPTS), proxyPool.size()) : 1;
             for (int attempt = 1; attempt <= attempts; attempt++) {
                 String proxy = resolveProxy();
                 Document document = fetchOnce(url, proxy, ignoreSelectors, ignoreText);
@@ -250,7 +248,7 @@ public class BrowserPageFetcher {
             if (browser.getRemoteDebuggingUrl() != null
                     && !browser.getRemoteDebuggingUrl().isBlank()) {
                 Document rendered = CdpPageFetcher.fetchRemote(
-                        browser.getRemoteDebuggingUrl(), url, browser.getTimeoutMillis());
+                        browser.getRemoteDebuggingUrl(), url, CrawlerLimits.BROWSER_TIMEOUT_MILLIS);
                 return rejectChallenge(rendered, ignoreSelectors, ignoreText);
             }
             workDir = createWorkDir();
@@ -259,7 +257,7 @@ public class BrowserPageFetcher {
             // 也避免依赖 Chrome 的 --load-extension（新版 Chrome 已逐步禁用）。
             Document rendered = CdpPageFetcher.fetch(chromePath, url,
                     direct ? null : proxy, direct,
-                    profileLease.profile(), browser, browser.getTimeoutMillis());
+                    profileLease.profile(), CrawlerLimits.BROWSER_TIMEOUT_MILLIS);
             return rejectChallenge(rendered, ignoreSelectors, ignoreText);
         } catch (IOException e) {
             log.warn("browser fetch failed, host={}, reason={}", safeHost(url), e.getMessage());
@@ -323,7 +321,7 @@ public class BrowserPageFetcher {
      * 支持 `example.com`、`*.example.com`、`*example.com` 和 `<local>`。
      */
     private boolean shouldBypassProxy(String url) {
-        String list = browser.getProxyBypassList();
+        String list = CrawlerLimits.BROWSER_PROXY_BYPASS_LIST;
         if (list == null || list.isBlank()) {
             return false;
         }

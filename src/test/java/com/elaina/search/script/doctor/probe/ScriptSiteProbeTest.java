@@ -12,7 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.script.fetch.FetchNetworkException;
 import com.elaina.search.script.fetch.FetchResult;
@@ -36,7 +36,7 @@ class ScriptSiteProbeTest {
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.fetch(eq("https://example.com"), isNull()))
                 .thenThrow(new FetchStatusException(503));
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, new ScriptProperties());
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy);
 
         String result = probe.fetchPage("https://example.com");
 
@@ -51,7 +51,7 @@ class ScriptSiteProbeTest {
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.fetch(eq("https://example.com/api"), isNull()))
                 .thenThrow(new FetchStatusException(429));
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, new ScriptProperties());
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy);
 
         String result = probe.fetchJson("https://example.com/api");
 
@@ -68,9 +68,9 @@ class ScriptSiteProbeTest {
         when(fetchStrategy.fetch(eq("https://example.com/api"), isNull()))
                 .thenReturn(new FetchResult(200, "application/json", "{}",
                         "https://example.com/api"));
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, properties);
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, limits);
 
         probe.fetchPage("https://example.com/page");
         String second = probe.fetchJson("https://example.com/api");
@@ -85,9 +85,9 @@ class ScriptSiteProbeTest {
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.fetch(anyString(), isNull()))
                 .thenThrow(new FetchStatusException(503));
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, properties);
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, limits);
 
         probe.fetchPage("https://www.example.com/");
         String second = probe.fetchJson("https://api.example.com/data");
@@ -104,7 +104,7 @@ class ScriptSiteProbeTest {
                 .thenReturn(new FetchResult(200, "text/html",
                         "<html><body><p>示例内容</p></body></html>",
                         "https://example.com/page"));
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, new ScriptProperties());
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy);
 
         String result = probe.fetchPage("https://example.com/page");
 
@@ -121,10 +121,10 @@ class ScriptSiteProbeTest {
                 .thenThrow(new FetchStatusException(403));
         when(fetchStrategy.fetch(eq("https://example.com/b"), isNull()))
                 .thenThrow(new FetchStatusException(404));
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
         ProbeObservation observation = new ProbeObservation();
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, properties,
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, limits,
                 new HostCircuitBreaker(), observation);
 
         probe.fetchPage("https://example.com/a");
@@ -144,10 +144,10 @@ class ScriptSiteProbeTest {
         when(fetchStrategy.fetch(eq("https://example.com/b"), isNull()))
                 .thenReturn(new FetchResult(200, "text/html", "<html>ok</html>",
                         "https://example.com/b"));
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(100);
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(100);
         ProbeObservation observation = new ProbeObservation();
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, properties,
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, limits,
                 new HostCircuitBreaker(), observation);
 
         probe.fetchPage("https://example.com/a");
@@ -160,12 +160,12 @@ class ScriptSiteProbeTest {
     @Test
     @DisplayName("同一主机连发两次时第二次被限速")
     void should_throttle_same_host() {
-        ScriptProperties properties = new ScriptProperties();
-        properties.setEgressMaxPerHostPerSecond(0.1);
+        ScriptExecutionLimits limits =
+                ScriptExecutionLimits.DEFAULT.withEgressMaxPerHostPerSecond(0.1);
         FetchStrategy fetchStrategy = mock(FetchStrategy.class);
         when(fetchStrategy.fetch(eq("https://example.com/api"), isNull()))
                 .thenReturn(new FetchResult(200, "application/json", "{}", "https://example.com/api"));
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, properties);
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, limits);
 
         probe.fetchJson("https://example.com/api");
         String second = probe.fetchJson("https://example.com/api");
@@ -182,7 +182,7 @@ class ScriptSiteProbeTest {
                 .thenThrow(new FetchNetworkException("网络请求失败",
                         new java.net.ConnectException("Connection refused")));
         ProbeObservation observation = new ProbeObservation();
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, new ScriptProperties(),
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, ScriptExecutionLimits.DEFAULT,
                 new HostCircuitBreaker(), observation);
 
         String message = probe.fetchPage("https://example.com/a");
@@ -200,7 +200,7 @@ class ScriptSiteProbeTest {
                 .thenThrow(new FetchNetworkException("网络请求失败",
                         new java.net.SocketException("Connection reset")));
         ProbeObservation observation = new ProbeObservation();
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, new ScriptProperties(),
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, ScriptExecutionLimits.DEFAULT,
                 new HostCircuitBreaker(), observation);
 
         String message = probe.fetchPage("https://example.com/a");
@@ -217,7 +217,7 @@ class ScriptSiteProbeTest {
         when(fetchStrategy.fetch(eq("https://example.com/a"), isNull()))
                 .thenThrow(new BusinessException(ErrorCode.OPERATION_ERROR, "域名不在白名单"));
         ProbeObservation observation = new ProbeObservation();
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, new ScriptProperties(),
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, ScriptExecutionLimits.DEFAULT,
                 new HostCircuitBreaker(), observation);
 
         String message = probe.fetchPage("https://example.com/a");

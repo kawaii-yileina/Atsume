@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
 import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
@@ -56,7 +56,7 @@ public class SandboxTestStep implements PipelineStep {
      */
     private static final long TIME_BUDGET_MS = 60_000L;
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     private final ScriptTestRunner testRunner;
 
@@ -401,8 +401,8 @@ public class SandboxTestStep implements PipelineStep {
                     .filter(StringUtils::isNotBlank).map(String::trim)
                     .forEach(candidates::add);
         }
-        if (properties.getDevTestKeywords() != null) {
-            properties.getDevTestKeywords().stream()
+        if (devLimits.testKeywords() != null) {
+            devLimits.testKeywords().stream()
                     .filter(StringUtils::isNotBlank).map(String::trim)
                     .forEach(candidates::add);
         }

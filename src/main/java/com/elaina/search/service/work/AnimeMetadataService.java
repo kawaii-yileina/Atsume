@@ -19,6 +19,9 @@ import com.elaina.search.cache.CacheValueSerializer;
 import com.elaina.search.cache.JsonCacheValueSerializer;
 import com.elaina.search.cache.TypedCache;
 import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.search.limits.AnimeLimits;
+import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.animeVO.AnimeCharacterVO;
 import com.elaina.search.model.vo.animeVO.AnimeCommentPageVO;
@@ -114,10 +117,10 @@ public class AnimeMetadataService {
                                 AtsumeCacheManager cacheManager) {
         this.properties = properties;
         this.endpointResolver = endpointResolver;
-        this.httpClient = SafeHttpClientFactory.create(properties.getMetadataTimeoutMillis(),
+        this.httpClient = SafeHttpClientFactory.create(AnimeLimits.METADATA_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
         this.cache = cacheManager.get(CacheName.ANIME_METADATA);
         this.commentCache = cacheManager.get(CacheName.ANIME_COMMENT);
         this.characterCache = cacheManager.get(CacheName.ANIME_CHARACTER);
@@ -252,7 +255,7 @@ public class AnimeMetadataService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "缺少有效的 Bangumi 条目编号");
         }
         int safeOffset = Math.max(0, offset);
-        int safeLimit = Math.min(Math.max(1, limit), Math.max(1, properties.getCommentMaxLimit()));
+        int safeLimit = Math.min(Math.max(1, limit), Math.max(1, AnimeLimits.COMMENT_MAX_LIMIT));
         String key = COMMENT_CACHE_PREFIX + subjectId + ':' + safeOffset + ':' + safeLimit;
         AnimeCommentPageVO cached = read(commentCache, key, COMMENT_SERIALIZER);
         if (cached != null) {

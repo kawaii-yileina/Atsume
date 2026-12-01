@@ -36,10 +36,10 @@ public class FileSpillStore implements SpillStore {
 
     private final int retentionDays;
 
-    public FileSpillStore(SpillProperties properties) {
+    public FileSpillStore(SpillProperties properties, SpillLimits limits) {
         this.root = properties.resolveRoot();
-        this.maxReadChars = Math.max(properties.getMaxReadChars(), 200);
-        this.retentionDays = properties.getRetentionDays();
+        this.maxReadChars = Math.max(limits.maxReadChars(), 200);
+        this.retentionDays = limits.retentionDays();
         try {
             Files.createDirectories(root);
             if (!ensureMarker()) {

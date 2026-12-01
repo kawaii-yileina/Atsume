@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.datasource.web.browser.BrowserChallengeDetector;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
@@ -55,6 +56,8 @@ public class ScriptHttpClient {
 
     private final ScriptProperties properties;
 
+    private final ScriptExecutionLimits limits;
+
     private final ScriptEgressGuard egressGuard;
 
     private final Set<String> allowedHosts;
@@ -94,10 +97,11 @@ public class ScriptHttpClient {
                             CaptchaChallengeCollector challengeCollector,
                             ScriptCookieStore cookieStore,
                             EgressAllowlistService egressAllowlist, Map<String, String> credentials,
-                            List<String> challengeIgnoreSelectors, List<String> challengeIgnoreText) {
+                            List<String> challengeIgnoreSelectors, List<String> challengeIgnoreText,
+                            ScriptExecutionLimits limits) {
         this(properties, egressGuard, transport, scriptAllowedHosts, browserPageFetcher, sourceName,
                 challengeCollector, cookieStore, egressAllowlist, credentials,
-                challengeIgnoreSelectors, challengeIgnoreText, null);
+                challengeIgnoreSelectors, challengeIgnoreText, null, limits);
     }
 
     public ScriptHttpClient(ScriptProperties properties, ScriptEgressGuard egressGuard,
@@ -107,8 +111,9 @@ public class ScriptHttpClient {
                             ScriptCookieStore cookieStore,
                             EgressAllowlistService egressAllowlist, Map<String, String> credentials,
                             List<String> challengeIgnoreSelectors, List<String> challengeIgnoreText,
-                            ScriptHttpEvidence evidence) {
+                            ScriptHttpEvidence evidence, ScriptExecutionLimits limits) {
         this.properties = properties;
+        this.limits = limits;
         this.egressGuard = egressGuard;
         this.transport = transport;
         this.browserPageFetcher = browserPageFetcher;
@@ -178,9 +183,9 @@ public class ScriptHttpClient {
         // 一次脚本 HTTP 调用的统一入口：先限制请求体，再逐跳跟随重定向，
         // 最后统一记录证据、识别验证页并缓存可复用的 GET 结果。
         if (requestBody != null
-                && requestBody.getBytes(StandardCharsets.UTF_8).length > properties.getMaxBodySize()) {
+                && requestBody.getBytes(StandardCharsets.UTF_8).length > limits.maxBodySize()) {
             throw new ScriptExecutionException("脚本 HTTP 请求体超过上限: "
-                    + properties.getMaxBodySize() + " 字节");
+                    + limits.maxBodySize() + " 字节");
         }
         URI start = checkUrl(url);
         // 跳转可能把 POST 降级成 GET，方法和请求体需要跨跳保存
@@ -274,9 +279,9 @@ public class ScriptHttpClient {
                                                                 String defaultContentType,
                                                                 boolean browserFallbackAllowed,
                                                                 boolean[] usedBrowserFallback) {
-        if (requestCounter.incrementAndGet() > properties.getEgressMaxRequestsPerExecution()) {
+        if (requestCounter.incrementAndGet() > limits.egressMaxRequestsPerExecution()) {
             throw new ScriptExecutionException("本次脚本执行请求数超过上限，上限 "
-                    + properties.getEgressMaxRequestsPerExecution() + " 次");
+                    + limits.egressMaxRequestsPerExecution() + " 次");
         }
         // 301/302/303 按浏览器语义改 GET；307/308 保留原方法和请求体
         if (previousStatus != null && !RedirectPolicy.keepsMethod(previousStatus)) {
@@ -341,7 +346,7 @@ public class ScriptHttpClient {
                 break;
             } catch (ResponseLimits.ResponseTooLargeException e) {
                 throw new ScriptExecutionException("脚本 HTTP 响应超过上限: "
-                        + properties.getMaxBodySize() + " 字节");
+                        + limits.maxBodySize() + " 字节");
             } catch (IOException e) {
                 lastError = e;
                 if (method != HttpMethod.GET || attempt >= NetworkRetry.MAX_ATTEMPTS
@@ -501,7 +506,7 @@ public class ScriptHttpClient {
     private String readCapped(InputStream is, String contentType) throws IOException {
         // 多读 1 字节以区分“正好读满”和“被截断”，超限时明确报错，避免脚本拿到半截 JSON。
         // 同时按响应头 charset 解码：GBK 站点固定 UTF-8 会变成乱码，正则直接失效。
-        return ResponseLimits.readText(is, properties.getMaxBodySize(), contentType);
+        return ResponseLimits.readText(is, limits.maxBodySize(), contentType);
     }
 
     private String buildCacheKey(String url, Map<String, Object> headers, String cookie) {

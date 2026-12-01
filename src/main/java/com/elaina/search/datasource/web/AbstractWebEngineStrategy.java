@@ -12,7 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.config.search.limits.CrawlerLimits;
 import com.elaina.search.datasource.web.browser.BrowserChallengeDetector;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.exception.BusinessException;
@@ -46,17 +46,13 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
             "www.google.com", "google.com", "www.google.com.hk", "consent.google.com"
     );
 
-    protected final CrawlerProperties crawlerProperties;
-
     protected final BrowserPageFetcher browserPageFetcher;
 
-    protected AbstractWebEngineStrategy(CrawlerProperties crawlerProperties) {
-        this(crawlerProperties, null);
+    protected AbstractWebEngineStrategy() {
+        this(null);
     }
 
-    protected AbstractWebEngineStrategy(CrawlerProperties crawlerProperties,
-                                        BrowserPageFetcher browserPageFetcher) {
-        this.crawlerProperties = crawlerProperties;
+    protected AbstractWebEngineStrategy(BrowserPageFetcher browserPageFetcher) {
         this.browserPageFetcher = browserPageFetcher;
     }
 
@@ -88,7 +84,7 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
         }
         // 常规引擎先走轻量 HTTP；只有结果为空且尚未用过浏览器时才回退，
         // 避免同一个查询让浏览器跑两次。
-        Document document = fetchWithProtection(url, crawlerProperties.getMaxRedirects(), safeRequest);
+        Document document = fetchWithProtection(url, CrawlerLimits.MAX_REDIRECTS, safeRequest);
         List<WebResult> results = parse(document, limit);
         if (results.isEmpty() && !browserAttempted
                 && browserPageFetcher != null && browserPageFetcher.available()) {
@@ -182,8 +178,8 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
      */
     private Connection.Response connect(URI uri, WebEngineRequest request) throws IOException {
         Connection connection = Jsoup.connect(uri.toString())
-                .timeout(crawlerProperties.getTimeoutMillis())
-                .maxBodySize(crawlerProperties.getMaxBodySize())
+                .timeout(CrawlerLimits.TIMEOUT_MILLIS)
+                .maxBodySize(CrawlerLimits.MAX_BODY_SIZE)
                 .userAgent(userAgent(request))
                 .followRedirects(false)
                 .ignoreHttpErrors(true);
@@ -234,7 +230,7 @@ public abstract class AbstractWebEngineStrategy implements WebEngineStrategy {
                 && isSafeHeaderValue(request.userAgent())) {
             return request.userAgent();
         }
-        return crawlerProperties.getUserAgent();
+        return CrawlerLimits.USER_AGENT;
     }
 
     private boolean isSafeHeaderValue(String value) {

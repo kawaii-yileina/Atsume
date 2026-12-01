@@ -6,7 +6,7 @@ import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.cache.CacheName;
 import com.elaina.search.cache.CacheWeighable;
 import com.elaina.search.cache.TypedCache;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.utils.http.HostRateLimiter;
 
 /**
@@ -27,10 +27,10 @@ public class ScriptEgressGuard {
 
     private final TypedCache<CachedBody> responseCache;
 
-    public ScriptEgressGuard(ScriptProperties properties, AtsumeCacheManager cacheManager) {
+    public ScriptEgressGuard(AtsumeCacheManager cacheManager, ScriptExecutionLimits limits) {
         this.responseCache = cacheManager.get(CacheName.SCRIPT_RESPONSE);
         // 按主机限速的令牌桶随空闲过期，避免长时间运行后每个访问过的域名都留下一个对象
-        this.hostRateLimiter = new HostRateLimiter(properties.getEgressMaxPerHostPerSecond(),
+        this.hostRateLimiter = new HostRateLimiter(limits.egressMaxPerHostPerSecond(),
                 HostRateLimiter.DEFAULT_WAIT_MILLIS, HostRateLimiter.DEFAULT_MAX_HOSTS);
     }
 

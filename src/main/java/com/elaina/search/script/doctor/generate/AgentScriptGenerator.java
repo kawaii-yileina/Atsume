@@ -20,7 +20,7 @@ import com.elaina.search.ai.runtime.usage.TaskTokenBudget;
 import com.elaina.search.ai.runtime.usage.TaskTokenBudgetRegistry;
 import com.elaina.search.ai.runtime.usage.TokenBudgetExceededException;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
@@ -91,7 +91,7 @@ public class AgentScriptGenerator implements ScriptGenerator {
 
     private final LlmProviderRegistry llmProviderRegistry;
 
-    private final ScriptProperties scriptProperties;
+    private final ScriptDevLimits devLimits;
 
     private final ScriptSandbox scriptSandbox;
 
@@ -105,12 +105,12 @@ public class AgentScriptGenerator implements ScriptGenerator {
 
     private final SkillProvider skillProvider;
 
-    public AgentScriptGenerator(LlmProviderRegistry llmProviderRegistry, ScriptProperties scriptProperties,
+    public AgentScriptGenerator(LlmProviderRegistry llmProviderRegistry, ScriptDevLimits devLimits,
                                 ScriptSandbox scriptSandbox, AgentLoop agentLoop,
                                 TaskTokenBudgetRegistry tokenBudgetRegistry, SpillStore spillStore,
                                 SiteProfiler siteProfiler, SkillProvider skillProvider) {
         this.llmProviderRegistry = llmProviderRegistry;
-        this.scriptProperties = scriptProperties;
+        this.devLimits = devLimits;
         this.scriptSandbox = scriptSandbox;
         this.agentLoop = agentLoop;
         this.tokenBudgetRegistry = tokenBudgetRegistry;
@@ -249,7 +249,7 @@ public class AgentScriptGenerator implements ScriptGenerator {
      * 只有存在上一版脚本和失败反馈时才走差分编辑；首轮生成没有可修订的底稿。
      */
     private boolean shouldEditScript(ScriptGenerationRequest request) {
-        return scriptProperties.isDevDiffEditEnabled()
+        return devLimits.diffEditEnabled()
                 && StringUtils.isNotBlank(request.previousContent())
                 && request.feedback() != null && !request.feedback().isEmpty();
     }
@@ -302,9 +302,9 @@ public class AgentScriptGenerator implements ScriptGenerator {
                         SystemMessage.from(renderSystemPrompt(editMode)),
                         UserMessage.from(buildInstruction(request, profile, editMode, extraInstruction))))
                 .tools(List.of())
-                .contextMaxTokens(scriptProperties.getDevContextMaxTokens())
-                .contextMaxTurns(scriptProperties.getDevContextMaxTurns())
-                .retainRecentToolResults(scriptProperties.getDevRetainRecentToolResults())
+                .contextMaxTokens(devLimits.contextMaxTokens())
+                .contextMaxTurns(devLimits.contextMaxTurns())
+                .retainRecentToolResults(devLimits.retainRecentToolResults())
                 .budget(budget)
                 .listener(listener(request.taskId()))
                 .build());
@@ -316,7 +316,7 @@ public class AgentScriptGenerator implements ScriptGenerator {
     private String renderSystemPrompt(boolean editMode) {
         String contract = skillProvider.get(AgentPrompts.CONTRACT_SKILL_NAME)
                 .map(skill -> StringUtils.abbreviate(skill.content(),
-                        Math.max(scriptProperties.getDevSkillTextLimit(), 200)))
+                        Math.max(devLimits.skillTextLimit(), 200)))
                 .orElse(CONTRACT_MISSING);
         return PromptTemplate.from(AgentPrompts.SCRIPT_DOCTOR)
                 .apply(Map.<String, Object>of(
@@ -342,7 +342,7 @@ public class AgentScriptGenerator implements ScriptGenerator {
         if (StringUtils.isNotBlank(request.requirement())) {
             builder.append("用户需求: ").append(request.requirement()).append('\n');
         }
-        builder.append('\n').append(profile.toPromptText(scriptProperties.getDevSiteProfileMaxChars()))
+        builder.append('\n').append(profile.toPromptText(devLimits.siteProfileMaxChars()))
                 .append('\n');
         builder.append('\n').append(PAGINATION_RULES);
         if (StringUtils.isNotBlank(request.previousContent())) {

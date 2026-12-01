@@ -11,6 +11,8 @@ import java.util.stream.Collectors;
 
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.config.search.FetchProperties;
+import com.elaina.search.config.search.limits.FetchLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.exception.ThrowUtils;
@@ -124,11 +126,11 @@ public class HttpFetchStrategy implements FetchStrategy {
 
     private EgressTransport buildTransport() {
         return OkHttpEgressTransport.forRequests(
-                fetchProperties.getTimeoutMillis(),
+                FetchLimits.TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     @Override
@@ -172,7 +174,7 @@ public class HttpFetchStrategy implements FetchStrategy {
 
         byte[] requestBytes = requestBody == null ? null
                 : requestBody.getBytes(StandardCharsets.UTF_8);
-        int max = fetchProperties.getMaxBodySize();
+        int max = FetchLimits.MAX_BODY_SIZE;
         ThrowUtils.throwIf(requestBytes != null && requestBytes.length > max,
                 ErrorCode.PARAMS_ERROR, "请求体超过上限");
 

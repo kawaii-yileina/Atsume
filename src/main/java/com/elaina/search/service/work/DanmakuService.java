@@ -14,6 +14,8 @@ import com.elaina.search.cache.TypedCache;
 import com.elaina.search.utils.text.JsonUtils;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.search.limits.AnimeLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.danmaku.DanmakuAnimeVO;
 import com.elaina.search.model.vo.danmaku.DanmakuEpisodeVO;
@@ -52,10 +54,10 @@ public class DanmakuService {
     public DanmakuService(AnimeProperties properties, ScriptProperties scriptProperties,
                           AtsumeCacheManager cacheManager) {
         this.properties = properties;
-        this.httpClient = SafeHttpClientFactory.create(properties.getDanmakuTimeoutMillis(),
+        this.httpClient = SafeHttpClientFactory.create(AnimeLimits.DANMAKU_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
         this.cache = cacheManager.get(CacheName.DANMAKU_QUERY);
         this.bangumiCache = cacheManager.get(CacheName.DANMAKU_BANGUMI);
     }

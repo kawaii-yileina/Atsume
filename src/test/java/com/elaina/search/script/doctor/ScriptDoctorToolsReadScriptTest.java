@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.script.model.ScriptRegistry;
@@ -59,8 +59,8 @@ class ScriptDoctorToolsReadScriptTest {
     }
 
     private ScriptDoctorTools toolsWith(ScriptRegistry registry) {
-        ScriptProperties properties = new ScriptProperties();
-        return new ScriptDoctorTools(properties, mock(SkillProvider.class), registry,
+        ScriptDevLimits devLimits = ScriptDevLimits.DEFAULT;
+        return new ScriptDoctorTools(devLimits, mock(SkillProvider.class), registry,
                 mock(ScriptSourceService.class), mock(ScriptRevisionService.class));
     }
 }

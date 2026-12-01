@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.config.search.limits.CrawlerLimits;
 import com.elaina.search.utils.text.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -55,17 +55,14 @@ public final class CdpPageFetcher {
     }
 
     public static Document fetch(String chromePath, String url, String proxy, boolean direct,
-                                 Path profile,
-                                 CrawlerProperties.Browser browser, long timeoutMillis) {
+                                 Path profile, long timeoutMillis) {
         Process process = null;
         WebSocket socket = null;
         try {
             int port = freePort();
             List<String> command = new ArrayList<>();
             command.add(chromePath);
-            if (browser.getHeadlessFlag() != null && !browser.getHeadlessFlag().isBlank()) {
-                command.add(browser.getHeadlessFlag());
-            }
+            command.add(CrawlerLimits.BROWSER_HEADLESS_FLAG);
             command.add("--remote-debugging-port=" + port);
             command.add("--disable-gpu");
             command.add("--disable-dev-shm-usage");
@@ -78,15 +75,15 @@ public final class CdpPageFetcher {
             command.add("--no-first-run");
             command.add("--no-default-browser-check");
             command.add("--user-data-dir=" + profile);
-            command.add("--lang=" + browser.getLanguage());
+            command.add("--lang=" + CrawlerLimits.BROWSER_LANGUAGE);
             if (direct) {
                 command.add("--no-proxy-server");
             } else {
                 if (proxy != null && !proxy.isBlank()) {
                     command.add("--proxy-server=" + proxy);
                 }
-                if (browser.getProxyBypassList() != null && !browser.getProxyBypassList().isBlank()) {
-                    command.add("--proxy-bypass-list=" + browser.getProxyBypassList());
+                if (!CrawlerLimits.BROWSER_PROXY_BYPASS_LIST.isBlank()) {
+                    command.add("--proxy-bypass-list=" + CrawlerLimits.BROWSER_PROXY_BYPASS_LIST);
                 }
             }
             ProcessBuilder builder = new ProcessBuilder(command);

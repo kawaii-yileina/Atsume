@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +24,7 @@ class ScriptContractDocumentTest {
     void should_fit_skill_text_limit() throws Exception {
         String content = readContract();
 
-        assertTrue(content.length() <= new ScriptProperties().getDevSkillTextLimit(),
+        assertTrue(content.length() <= ScriptDevLimits.DEFAULT.skillTextLimit(),
                 "契约文档 " + content.length() + " 字符，超过注入上限");
     }
 

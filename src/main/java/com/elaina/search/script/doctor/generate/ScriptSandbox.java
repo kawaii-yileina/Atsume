@@ -4,7 +4,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.script.doctor.probe.ProbeObservation;
 import com.elaina.search.script.doctor.probe.ScriptSiteProbe;
@@ -14,6 +15,7 @@ import com.elaina.search.utils.http.HostCircuitBreaker;
 import com.elaina.search.utils.text.PromptSafety;
 
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,20 +40,31 @@ public class ScriptSandbox {
 
     private final FetchStrategy fetchStrategy;
 
-    private final ScriptProperties properties;
-
     private final BrowserPageFetcher browserPageFetcher;
+
+    private final ScriptExecutionLimits executionLimits;
+
+    private final ScriptDevLimits devLimits;
 
     /**
      * 任务 id → 该任务的探查会话；任务结束时由调用方清理
      */
     private final Map<Long, Session> sessions = new ConcurrentHashMap<>();
 
-    public ScriptSandbox(FetchStrategy fetchStrategy, ScriptProperties properties,
+    public ScriptSandbox(FetchStrategy fetchStrategy,
                          BrowserPageFetcher browserPageFetcher) {
+        this(fetchStrategy, browserPageFetcher,
+                ScriptExecutionLimits.DEFAULT, ScriptDevLimits.DEFAULT);
+    }
+
+    @Autowired
+    public ScriptSandbox(FetchStrategy fetchStrategy,
+                         BrowserPageFetcher browserPageFetcher,
+                         ScriptExecutionLimits executionLimits, ScriptDevLimits devLimits) {
         this.fetchStrategy = fetchStrategy;
-        this.properties = properties;
         this.browserPageFetcher = browserPageFetcher;
+        this.executionLimits = executionLimits;
+        this.devLimits = devLimits;
     }
 
     /**
@@ -124,13 +137,13 @@ public class ScriptSandbox {
 
     private Session newSession() {
         ProbeObservation observation = new ProbeObservation();
-        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, properties,
+        ScriptSiteProbe probe = new ScriptSiteProbe(fetchStrategy, executionLimits,
                 new HostCircuitBreaker(), observation);
         return new Session(probe, observation, new AtomicInteger());
     }
 
     private int exploreLimit() {
-        return Math.max(properties.getDevExploreMaxCalls(), 1);
+        return Math.max(devLimits.exploreMaxCalls(), 1);
     }
 
     /**

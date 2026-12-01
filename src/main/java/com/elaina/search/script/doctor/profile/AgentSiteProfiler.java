@@ -23,7 +23,7 @@ import com.elaina.search.ai.runtime.spill.SpillReadTool;
 import com.elaina.search.ai.runtime.usage.ModelUsage;
 import com.elaina.search.ai.runtime.usage.TaskTokenBudget;
 import com.elaina.search.common.ErrorCode;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.enums.ScriptDevKindEnum;
 import com.elaina.search.script.doctor.ScriptDoctorTools;
@@ -81,7 +81,7 @@ public class AgentSiteProfiler implements SiteProfiler {
 
     private final LlmProviderRegistry llmProviderRegistry;
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     private final AgentLoop agentLoop;
 
@@ -95,12 +95,12 @@ public class AgentSiteProfiler implements SiteProfiler {
 
     private final ScriptSandbox scriptSandbox;
 
-    public AgentSiteProfiler(LlmProviderRegistry llmProviderRegistry, ScriptProperties properties,
+    public AgentSiteProfiler(LlmProviderRegistry llmProviderRegistry, ScriptDevLimits devLimits,
                              AgentLoop agentLoop, ToolResultPolicy toolResultPolicy,
                              ScriptDoctorTools scriptDoctorTools, SpillReadTool spillReadTool,
                              ScriptSandbox scriptSandbox) {
         this.llmProviderRegistry = llmProviderRegistry;
-        this.properties = properties;
+        this.devLimits = devLimits;
         this.agentLoop = agentLoop;
         this.toolResultPolicy = toolResultPolicy;
         this.scriptDoctorTools = scriptDoctorTools;
@@ -139,10 +139,10 @@ public class AgentSiteProfiler implements SiteProfiler {
                         SystemMessage.from(renderProbePrompt()),
                         UserMessage.from(buildProbeInstruction(request))))
                 .tools(probeTools(request.taskId()))
-                .maxToolSteps(Math.max(properties.getDevProbeMaxToolRounds(), 1))
-                .contextMaxTokens(properties.getDevContextMaxTokens())
-                .contextMaxTurns(properties.getDevContextMaxTurns())
-                .retainRecentToolResults(properties.getDevRetainRecentToolResults())
+                .maxToolSteps(Math.max(devLimits.probeMaxToolRounds(), 1))
+                .contextMaxTokens(devLimits.contextMaxTokens())
+                .contextMaxTurns(devLimits.contextMaxTurns())
+                .retainRecentToolResults(devLimits.retainRecentToolResults())
                 .compactor(contextCompactor)
                 .toolResultPolicy(toolResultPolicy)
                 .spillScope(String.valueOf(request.taskId()))
@@ -175,8 +175,8 @@ public class AgentSiteProfiler implements SiteProfiler {
      */
     private String renderProbePrompt() {
         String budgetRules = AgentPrompts.probeBudgetRules(
-                Math.max(properties.getDevProbeMaxToolRounds(), 1),
-                Math.max(properties.getDevExploreMaxCalls(), 1));
+                Math.max(devLimits.probeMaxToolRounds(), 1),
+                Math.max(devLimits.exploreMaxCalls(), 1));
         return PromptTemplate.from(AgentPrompts.SITE_PROBE)
                 .apply(Map.<String, Object>of("probeBudgetRules", budgetRules))
                 .text();
@@ -212,7 +212,7 @@ public class AgentSiteProfiler implements SiteProfiler {
                 + "\n用户需求："
                 + StringUtils.defaultIfBlank(request.requirement(), SiteProfile.UNCONFIRMED)
                 + "\n探查记录：\n"
-                + StringUtils.abbreviate(notes, Math.max(properties.getDevSiteProfileInputChars(), 200));
+                + StringUtils.abbreviate(notes, Math.max(devLimits.siteProfileInputChars(), 200));
 
         ModelUsage usage = ModelUsage.EMPTY;
         int modelCalls = 0;

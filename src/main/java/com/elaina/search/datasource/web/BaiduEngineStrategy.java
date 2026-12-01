@@ -3,7 +3,6 @@ package com.elaina.search.datasource.web;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -26,14 +25,13 @@ public class BaiduEngineStrategy extends AbstractWebEngineStrategy {
 
     private static final String SEARCH_URL = "https://www.baidu.com/s?wd=";
 
-    public BaiduEngineStrategy(CrawlerProperties crawlerProperties) {
-        this(crawlerProperties, null);
+    public BaiduEngineStrategy() {
+        this(null);
     }
 
     @Autowired
-    public BaiduEngineStrategy(CrawlerProperties crawlerProperties,
-                               BrowserPageFetcher browserPageFetcher) {
-        super(crawlerProperties, browserPageFetcher);
+    public BaiduEngineStrategy(BrowserPageFetcher browserPageFetcher) {
+        super(browserPageFetcher);
     }
 
     @Override

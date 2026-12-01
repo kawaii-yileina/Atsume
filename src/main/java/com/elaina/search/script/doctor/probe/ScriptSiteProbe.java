@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.script.fetch.FetchNetworkException;
 import com.elaina.search.script.fetch.FetchResult;
@@ -75,19 +75,24 @@ public class ScriptSiteProbe {
      */
     private final ProbeObservation observation;
 
-    public ScriptSiteProbe(FetchStrategy fetchStrategy, ScriptProperties properties) {
-        this(fetchStrategy, properties, new HostCircuitBreaker(), new ProbeObservation());
+    public ScriptSiteProbe(FetchStrategy fetchStrategy) {
+        this(fetchStrategy, ScriptExecutionLimits.DEFAULT,
+                new HostCircuitBreaker(), new ProbeObservation());
     }
 
-    public ScriptSiteProbe(FetchStrategy fetchStrategy, ScriptProperties properties,
+    public ScriptSiteProbe(FetchStrategy fetchStrategy, ScriptExecutionLimits limits) {
+        this(fetchStrategy, limits, new HostCircuitBreaker(), new ProbeObservation());
+    }
+
+    public ScriptSiteProbe(FetchStrategy fetchStrategy, ScriptExecutionLimits limits,
                            HostCircuitBreaker circuitBreaker) {
-        this(fetchStrategy, properties, circuitBreaker, new ProbeObservation());
+        this(fetchStrategy, limits, circuitBreaker, new ProbeObservation());
     }
 
-    public ScriptSiteProbe(FetchStrategy fetchStrategy, ScriptProperties properties,
+    public ScriptSiteProbe(FetchStrategy fetchStrategy, ScriptExecutionLimits limits,
                            HostCircuitBreaker circuitBreaker, ProbeObservation observation) {
         this.fetchStrategy = fetchStrategy;
-        this.rateLimiter = new HostRateLimiter(properties.getEgressMaxPerHostPerSecond(),
+        this.rateLimiter = new HostRateLimiter(limits.egressMaxPerHostPerSecond(),
                 HostRateLimiter.DEFAULT_WAIT_MILLIS, HostRateLimiter.DEFAULT_MAX_HOSTS);
         this.circuitBreaker = circuitBreaker;
         this.observation = observation == null ? new ProbeObservation() : observation;

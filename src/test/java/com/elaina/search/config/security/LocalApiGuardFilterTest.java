@@ -34,7 +34,9 @@ class LocalApiGuardFilterTest {
 
     @BeforeEach
     void setUp() {
-        instanceFile = new BackendInstanceFile(tempDir.resolve("backend.json").toString());
+        LocalApiProperties instanceProperties = new LocalApiProperties();
+        instanceProperties.setInstanceFile(tempDir.resolve("backend.json").toString());
+        instanceFile = new BackendInstanceFile(instanceProperties);
         filter = createFilter(TOKEN);
     }
 

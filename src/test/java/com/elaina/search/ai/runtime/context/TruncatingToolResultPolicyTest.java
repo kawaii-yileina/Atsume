@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 
 import com.elaina.search.ai.runtime.spill.FileSpillStore;
+import com.elaina.search.ai.runtime.spill.SpillLimits;
 import com.elaina.search.ai.runtime.spill.SpillProperties;
 import com.elaina.search.ai.runtime.spill.SpillReadResult;
 
@@ -29,13 +30,10 @@ class TruncatingToolResultPolicyTest {
     void setUp() {
         SpillProperties spillProperties = new SpillProperties();
         spillProperties.setDir(tempDir.toString());
-        spillStore = new FileSpillStore(spillProperties);
+        spillStore = new FileSpillStore(spillProperties, SpillLimits.DEFAULT);
 
-        ToolResultProperties properties = new ToolResultProperties();
-        properties.setMaxChars(100);
-        properties.setHeadChars(40);
-        properties.setTailChars(20);
-        policy = new TruncatingToolResultPolicy(properties, spillStore);
+        ToolResultLimits limits = new ToolResultLimits(100, 40, 20);
+        policy = new TruncatingToolResultPolicy(limits, spillStore);
     }
 
     @Test
@@ -69,12 +67,8 @@ class TruncatingToolResultPolicyTest {
     @Test
     @DisplayName("落盘关闭时仍截断，但不返回路径")
     void should_truncate_without_spill_when_disabled() {
-        ToolResultProperties properties = new ToolResultProperties();
-        properties.setMaxChars(30);
-        properties.setHeadChars(10);
-        properties.setTailChars(5);
-        properties.setSpillEnabled(false);
-        TruncatingToolResultPolicy noSpill = new TruncatingToolResultPolicy(properties, spillStore);
+        ToolResultLimits limits = new ToolResultLimits(30, 10, 5);
+        TruncatingToolResultPolicy noSpill = new TruncatingToolResultPolicy(limits, null);
 
         ToolResult result = noSpill.apply(new ToolResultRequest("1", "tool", "x".repeat(100)));
 

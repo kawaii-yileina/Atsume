@@ -34,7 +34,6 @@ atsume:
   discover:
     # 放送表和本季热门每天刷新一次；应用启动后先读本地缓存，不阻塞首屏
     enabled: true
-    hot-size: 200
   fetch:
     # 脚本工坊需要观察用户新给的站点；只放开公网目标，SSRF 与内网拦截仍然生效
     allow-any-domain: true

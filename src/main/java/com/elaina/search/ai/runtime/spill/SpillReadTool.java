@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 /**
  * 落盘文件回读工具：模型在工具结果被截断后，按需分页取回完整内容。
  *
- * 只读落盘目录，单次返回长度由 {@link SpillProperties#getMaxReadChars()} 限制。
+ * 只读落盘目录，单次返回长度由 {@link SpillLimits#maxReadChars()} 限制。
  *
  * @author elaina
  */
