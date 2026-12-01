@@ -35,10 +35,5 @@ public class QualityProperties {
          * 单页探测总预算（毫秒）：超过预算不再等待，未完成的按"未失效"处理
          */
         private long budgetMillis = 500;
-
-        /**
-         * 探测结果缓存时间（分钟）
-         */
-        private int cacheMinutes = 30;
     }
 }

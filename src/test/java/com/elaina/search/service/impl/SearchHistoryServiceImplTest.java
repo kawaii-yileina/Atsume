@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.mapper.personal.SearchHistoryMapper;
@@ -57,7 +58,7 @@ class SearchHistoryServiceImplTest {
         properties = new SearchProperties();
         tasteProfileService = mock(TasteProfileService.class);
         service = new SearchHistoryServiceImpl(mapper, new SensitiveWordManager(),
-                properties, tasteProfileService);
+                properties, tasteProfileService, new AtsumeCacheManager());
     }
 
     @Test

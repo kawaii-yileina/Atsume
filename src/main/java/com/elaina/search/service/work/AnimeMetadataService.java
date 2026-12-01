@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -14,6 +13,11 @@ import java.util.Map;
 
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.cache.CacheName;
+import com.elaina.search.cache.CacheValueSerializer;
+import com.elaina.search.cache.JsonCacheValueSerializer;
+import com.elaina.search.cache.TypedCache;
 import com.elaina.search.config.search.AnimeProperties;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.animeVO.AnimeCharacterVO;
@@ -26,8 +30,6 @@ import com.elaina.search.utils.http.ResponseLimits;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.utils.text.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.MediaType;
@@ -89,37 +91,36 @@ public class AnimeMetadataService {
     /**
      * 搜索与条目元数据变化慢，按天缓存。
      */
-    private final Cache<String, String> cache;
+    private final TypedCache<String> cache;
 
     /**
      * 吐槽按页缓存；翻页结果不能和元数据混用，否则一次详情加载就会把几十页评论都带出来。
      */
-    private final Cache<String, String> commentCache;
+    private final TypedCache<String> commentCache;
 
-    private final Cache<String, String> characterCache;
+    private final TypedCache<String> characterCache;
+
+    private static final CacheValueSerializer<SearchPage> SEARCH_SERIALIZER =
+            new JsonCacheValueSerializer<>(SearchPage.class);
+
+    private static final CacheValueSerializer<AnimeMetaVO> META_SERIALIZER =
+            new JsonCacheValueSerializer<>(AnimeMetaVO.class);
+
+    private static final CacheValueSerializer<AnimeCommentPageVO> COMMENT_SERIALIZER =
+            new JsonCacheValueSerializer<>(AnimeCommentPageVO.class);
 
     public AnimeMetadataService(AnimeProperties properties, ScriptProperties scriptProperties,
-                                BangumiEndpointResolver endpointResolver) {
+                                BangumiEndpointResolver endpointResolver,
+                                AtsumeCacheManager cacheManager) {
         this.properties = properties;
         this.endpointResolver = endpointResolver;
         this.httpClient = SafeHttpClientFactory.create(properties.getMetadataTimeoutMillis(),
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
                 scriptProperties.getProxyBypassHosts());
-        this.cache = Caffeine.newBuilder()
-                .maximumSize(2_000)
-                .expireAfterWrite(Duration.ofSeconds(Math.max(1, properties.getCacheTtlSeconds())))
-                .build();
-        this.commentCache = Caffeine.newBuilder()
-                .maximumSize(4_000)
-                .expireAfterWrite(Duration.ofSeconds(
-                        Math.max(1, properties.getCommentCacheTtlSeconds())))
-                .build();
-        this.characterCache = Caffeine.newBuilder()
-                .maximumSize(1_000)
-                .expireAfterWrite(Duration.ofSeconds(
-                        Math.max(1, properties.getCharacterCacheTtlSeconds())))
-                .build();
+        this.cache = cacheManager.get(CacheName.ANIME_METADATA);
+        this.commentCache = cacheManager.get(CacheName.ANIME_COMMENT);
+        this.characterCache = cacheManager.get(CacheName.ANIME_CHARACTER);
     }
 
     /**
@@ -132,14 +133,14 @@ public class AnimeMetadataService {
         long safePage = Math.max(1, page);
         long safeSize = Math.min(Math.max(1, pageSize), 20);
         String key = searchKey(keyword, safePage, safeSize);
-        SearchPage cached = read(cache, key, SearchPage.class);
+        SearchPage cached = read(cache, key, SEARCH_SERIALIZER);
         if (cached != null) {
             return cached;
         }
         try {
             JsonNode root = searchSubjects(keyword, List.of(), safePage, safeSize);
             SearchPage result = toSearchPage(root);
-            write(cache, key, result);
+            write(cache, key, result, SEARCH_SERIALIZER);
             return result;
         } catch (Exception e) {
             log.warn("bangumi search failed, keyword={}, reason={}", mask(keyword), e.toString());
@@ -162,14 +163,14 @@ public class AnimeMetadataService {
         long safeSize = Math.min(Math.max(1, pageSize), 20);
         String key = TAG_SEARCH_CACHE_PREFIX
                 + sha256(String.join("|", normalizedTags) + '|' + safePage + '|' + safeSize);
-        SearchPage cached = read(cache, key, SearchPage.class);
+        SearchPage cached = read(cache, key, SEARCH_SERIALIZER);
         if (cached != null) {
             return cached;
         }
         try {
             JsonNode root = searchSubjects("", normalizedTags, safePage, safeSize);
             SearchPage result = toSearchPage(root);
-            write(cache, key, result);
+            write(cache, key, result, SEARCH_SERIALIZER);
             return result;
         } catch (Exception e) {
             log.warn("bangumi tag search failed, tags={}, reason={}", normalizedTags, e.toString());
@@ -214,13 +215,13 @@ public class AnimeMetadataService {
             return null;
         }
         String key = cacheKey(title);
-        AnimeMetaVO cached = read(cache, key, AnimeMetaVO.class);
+        AnimeMetaVO cached = read(cache, key, META_SERIALIZER);
         if (cached != null) {
             return cached;
         }
         AnimeMetaVO meta = loadByTitle(title);
         if (meta != null) {
-            write(cache, key, meta);
+            write(cache, key, meta, META_SERIALIZER);
         }
         return meta;
     }
@@ -230,13 +231,13 @@ public class AnimeMetadataService {
             return null;
         }
         String key = SUBJECT_CACHE_PREFIX + subjectId;
-        AnimeMetaVO cached = read(cache, key, AnimeMetaVO.class);
+        AnimeMetaVO cached = read(cache, key, META_SERIALIZER);
         if (cached != null) {
             return cached;
         }
         AnimeMetaVO meta = loadSubject(subjectId);
         if (meta != null) {
-            write(cache, key, meta);
+            write(cache, key, meta, META_SERIALIZER);
         }
         return meta;
     }
@@ -253,7 +254,7 @@ public class AnimeMetadataService {
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.min(Math.max(1, limit), Math.max(1, properties.getCommentMaxLimit()));
         String key = COMMENT_CACHE_PREFIX + subjectId + ':' + safeOffset + ':' + safeLimit;
-        AnimeCommentPageVO cached = read(commentCache, key, AnimeCommentPageVO.class);
+        AnimeCommentPageVO cached = read(commentCache, key, COMMENT_SERIALIZER);
         if (cached != null) {
             return cached;
         }
@@ -261,7 +262,7 @@ public class AnimeMetadataService {
             JsonNode root = getJson(endpointResolver.next("/p1/subjects/" + subjectId
                     + "/comments?limit=" + safeLimit + "&offset=" + safeOffset), true);
             AnimeCommentPageVO page = parseComments(root, safeOffset, safeLimit);
-            write(commentCache, key, page);
+            write(commentCache, key, page, COMMENT_SERIALIZER);
             return page;
         } catch (BusinessException e) {
             throw e;
@@ -282,14 +283,16 @@ public class AnimeMetadataService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "缺少有效的 Bangumi 条目编号");
         }
         String key = CHARACTER_CACHE_PREFIX + subjectId;
-        String cached = characterCache.getIfPresent(key);
+        String cached = characterCache.get(key);
         if (cached != null) {
             try {
                 JsonNode cachedRoot = JsonUtils.readTree(cached);
                 return cachedRoot != null && cachedRoot.isArray()
                         ? toCharacterList(cachedRoot) : List.of();
             } catch (RuntimeException e) {
-                characterCache.invalidate(key);
+                characterCache.remove(key);
+                log.warn("read bangumi character cache failed, reason={}",
+                        e.getClass().getSimpleName());
             }
         }
         try {
@@ -546,24 +549,25 @@ public class AnimeMetadataService {
         }
     }
 
-    private <T> T read(Cache<String, String> target, String key, Class<T> type) {
-        String json = target.getIfPresent(key);
+    private <T> T read(TypedCache<String> target, String key, CacheValueSerializer<T> serializer) {
+        String json = target.get(key);
         if (json == null) {
             return null;
         }
         try {
-            return JsonUtils.fromJson(json, type);
+            return serializer.deserialize(json);
         } catch (RuntimeException e) {
             // 缓存内容损坏时丢弃，下一次请求会重新访问 Bangumi
-            target.invalidate(key);
+            target.remove(key);
             log.warn("read bangumi cache failed, reason={}", e.getClass().getSimpleName());
             return null;
         }
     }
 
-    private void write(Cache<String, String> target, String key, Object value) {
+    private <T> void write(TypedCache<String> target, String key, T value,
+                           CacheValueSerializer<T> serializer) {
         try {
-            target.put(key, JsonUtils.toJson(value));
+            target.put(key, serializer.serialize(value));
         } catch (RuntimeException e) {
             log.warn("write bangumi cache failed, reason={}", e.getClass().getSimpleName());
         }

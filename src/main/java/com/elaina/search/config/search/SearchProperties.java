@@ -39,11 +39,6 @@ public class SearchProperties {
     private int hotWindowDays = 30;
 
     /**
-     * 热词与相关搜索的本地缓存时间（分钟）
-     */
-    private int hotCacheMinutes = 10;
-
-    /**
      * 每个用户最多保留的历史条数（超出后删除最旧记录）
      */
     private int historyMaxPerUser = 100;

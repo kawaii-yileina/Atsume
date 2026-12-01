@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.config.bangumi.BangumiProperties;
 import com.elaina.search.config.search.AnimeProperties;
 import com.elaina.search.config.script.ScriptProperties;
@@ -33,7 +34,7 @@ class AnimeMetadataServiceTest {
     @BeforeEach
     void setUp() {
         service = new AnimeMetadataService(new AnimeProperties(), new ScriptProperties(),
-                new BangumiEndpointResolver(new BangumiProperties()));
+                new BangumiEndpointResolver(new BangumiProperties()), new AtsumeCacheManager());
     }
 
     private JsonNode node(String json) {

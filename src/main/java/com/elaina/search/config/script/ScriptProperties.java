@@ -264,11 +264,6 @@ public class ScriptProperties {
     private double egressMaxPerHostPerSecond = 2.0;
 
     /**
-     * 出网响应缓存 TTL（秒），0 表示不缓存
-     */
-    private int egressCacheTtlSeconds = 300;
-
-    /**
      * 内置白名单：三类插画源及其 CDN
      */
     public static final class DefaultHosts {

@@ -2,7 +2,6 @@ package com.elaina.search.datasource.web;
 
 import com.elaina.search.datasource.web.engine.WebEngineRequest;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -15,17 +14,16 @@ import java.util.concurrent.TimeUnit;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.cache.CacheName;
+import com.elaina.search.cache.TypedCache;
 import com.elaina.search.common.PageRequest;
-import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.SearchQuery;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.script.engine.ScriptCookieStore;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 
-import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -52,30 +50,20 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
 
     private final WebEngineRegistry webEngineRegistry;
 
-    private final CrawlerProperties crawlerProperties;
-
     private final Executor crawlExecutor;
 
     private final ScriptCookieStore cookieStore;
 
-    private volatile Cache<String, List<WebResult>> resultCache;
+    private final TypedCache<List<WebResult>> resultCache;
 
     public WebSearchDataSource(WebEngineRegistry webEngineRegistry,
-                               CrawlerProperties crawlerProperties,
                                @Qualifier("crawlExecutor") Executor crawlExecutor,
-                               ScriptCookieStore cookieStore) {
+                               ScriptCookieStore cookieStore,
+                               AtsumeCacheManager cacheManager) {
         this.webEngineRegistry = webEngineRegistry;
-        this.crawlerProperties = crawlerProperties;
         this.crawlExecutor = crawlExecutor;
         this.cookieStore = cookieStore;
-    }
-
-    @PostConstruct
-    public void initCache() {
-        this.resultCache = Caffeine.newBuilder()
-                .expireAfterWrite(Duration.ofMinutes(crawlerProperties.getCacheTtlMinutes()))
-                .maximumSize(1000)
-                .build();
+        this.resultCache = cacheManager.get(CacheName.WEB_SEARCH_RESULT);
     }
 
     @Override
@@ -102,7 +90,7 @@ public class WebSearchDataSource implements TypedDataSource<WebResult> {
             String cacheKey = strategy.engine() + ":" + searchText + ":" + limit
                     + request.cacheSuffix();
             futures.add(CompletableFuture.runAsync(() -> {
-                List<WebResult> cached = resultCache.getIfPresent(cacheKey);
+                List<WebResult> cached = resultCache.get(cacheKey);
                 if (cached != null) {
                     byEngine.put(strategy.engine(), cached);
                     return;

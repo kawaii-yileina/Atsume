@@ -8,7 +8,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.script.engine.ScriptCookieStore;
 
 import org.junit.jupiter.api.DisplayName;
@@ -29,12 +29,9 @@ class WebSearchPaginationTest {
     private WebSearchDataSource dataSource(List<WebEngineStrategy> engines) {
         WebEngineRegistry registry = new WebEngineRegistry(engines);
         registry.doInit();
-        CrawlerProperties properties = new CrawlerProperties();
-        properties.setCacheTtlMinutes(5);
         Executor direct = Runnable::run;
-        WebSearchDataSource dataSource = new WebSearchDataSource(registry, properties, direct,
-                mock(ScriptCookieStore.class));
-        dataSource.initCache();
+        WebSearchDataSource dataSource = new WebSearchDataSource(registry, direct,
+                mock(ScriptCookieStore.class), new AtsumeCacheManager());
         return dataSource;
     }
 

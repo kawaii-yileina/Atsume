@@ -16,6 +16,9 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.cache.CacheName;
+import com.elaina.search.cache.TypedCache;
 import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.config.search.QualityProperties;
 import com.elaina.search.utils.http.policy.UrlMessages;
@@ -23,8 +26,6 @@ import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
 import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.utils.text.UrlNormalizer;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -67,11 +68,12 @@ public class DeadLinkChecker {
     /**
      * key = 规范化 URL，value = 是否死链（只缓存明确结论，超时异常不缓存）
      */
-    private final Cache<String, Boolean> deadCache;
+    private final TypedCache<Boolean> deadCache;
 
     public DeadLinkChecker(QualityProperties properties,
                            CrawlerProperties crawlerProperties,
-                           @Qualifier("crawlExecutor") Executor crawlExecutor) {
+                           @Qualifier("crawlExecutor") Executor crawlExecutor,
+                           AtsumeCacheManager cacheManager) {
         this.properties = properties;
         this.userAgent = crawlerProperties.getUserAgent();
         this.crawlExecutor = crawlExecutor;
@@ -81,10 +83,7 @@ public class DeadLinkChecker {
                 // 不跟随重定向：重定向目标可能是内网地址（SSRF 防护）
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        this.deadCache = Caffeine.newBuilder()
-                .expireAfterWrite(Duration.ofMinutes(Math.max(1, config.getCacheMinutes())))
-                .maximumSize(5000)
-                .build();
+        this.deadCache = cacheManager.get(CacheName.DEAD_LINK);
     }
 
     /**
@@ -111,7 +110,7 @@ public class DeadLinkChecker {
             if (key.isEmpty()) {
                 continue;
             }
-            Boolean cached = deadCache.getIfPresent(key);
+            Boolean cached = deadCache.get(key);
             if (cached != null) {
                 if (cached) {
                     dead.add(key);

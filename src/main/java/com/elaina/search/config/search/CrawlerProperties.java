@@ -33,11 +33,6 @@ public class CrawlerProperties {
             + "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
     /**
-     * 结果缓存 TTL（分钟）
-     */
-    private int cacheTtlMinutes = 5;
-
-    /**
      * 最大重定向次数，配合 SSRF 白名单，每次跳转都要重新校验。
      */
     private int maxRedirects = 1;

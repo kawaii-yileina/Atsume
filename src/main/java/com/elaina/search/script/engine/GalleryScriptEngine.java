@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
@@ -255,33 +256,45 @@ public class GalleryScriptEngine {
         this(properties, null, null, null);
     }
 
-    @Autowired
     public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                                ScriptCookieStore cookieStore,
                                EgressAllowlistService egressAllowlist) {
-        this(properties, browserPageFetcher, cookieStore, egressAllowlist, null);
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist, null, null, null);
     }
 
+    @Autowired
     public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                                ScriptCookieStore cookieStore,
                                EgressAllowlistService egressAllowlist,
-                               ScriptCredentialService credentialService) {
-        this(properties, browserPageFetcher, cookieStore, egressAllowlist, credentialService, null);
+                               AtsumeCacheManager cacheManager) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist,
+                null, null, cacheManager);
     }
 
-    /**
-     * 包内可见的测试构造器：允许注入出网层，避免测试真的出网。
-     * 生产环境走上面的构造器，由这里统一构建带代理和 TLS 配置的传输层。
-     */
     GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                         ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
                         ScriptCredentialService credentialService, EgressTransport transport) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist,
+                credentialService, transport, null);
+    }
+
+    /**
+     * 全参构造器：生产环境由 Spring 注入共享缓存管理器，测试可以注入出网层避免真实请求。
+     * 未注入管理器时创建独立实例，只用于测试。
+     */
+    GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                        ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
+                        ScriptCredentialService credentialService, EgressTransport transport,
+                        AtsumeCacheManager cacheManager) {
         this.properties = properties;
         this.browserPageFetcher = browserPageFetcher;
         this.cookieStore = cookieStore;
         this.egressAllowlist = egressAllowlist;
         this.credentialService = credentialService;
-        this.egressGuard = new ScriptEgressGuard(properties);
+        // 测试构造器不注入管理器时使用独立实例；生产环境由 Spring 注入共享单例。
+        AtsumeCacheManager effectiveCacheManager =
+                cacheManager == null ? new AtsumeCacheManager() : cacheManager;
+        this.egressGuard = new ScriptEgressGuard(properties, effectiveCacheManager);
         // 真正构建传输层会加载 TLS/代理相关类；启动阶段不搜索就先不建，
         // 交给后台预热或第一次脚本执行。
         this.injectedTransport = transport;

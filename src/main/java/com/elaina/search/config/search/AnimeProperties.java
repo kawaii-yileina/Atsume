@@ -44,20 +44,6 @@ public class AnimeProperties {
     private int commentMaxLimit = 50;
 
     /**
-     * 吐槽缓存时间。评论会持续增加，但没必要每次滚动都回源。
-     */
-    private long commentCacheTtlSeconds = 600;
-
-    /**
-     * 角色缓存时间。角色表变动很少，按天缓存即可。
-     */
-    private long characterCacheTtlSeconds = 86_400;
-
-    private long cacheTtlSeconds = 86_400;
-
-    private long danmakuCacheTtlSeconds = 600;
-
-    /**
      * B 站公开弹幕。读取不需要登录，也不做发送。
      */
     private boolean bilibiliDanmakuEnabled = true;
@@ -73,12 +59,6 @@ public class AnimeProperties {
             "https://gcore.jsdelivr.net/gh/bangumi-data/bangumi-data@master/data/items",
             "https://cdn.jsdelivr.net/gh/bangumi-data/bangumi-data@master/data/items",
             "https://raw.githubusercontent.com/bangumi-data/bangumi-data/master/data/items");
-
-    /** B 站分集列表缓存时间，集数和 cid 基本不变 */
-    private long bilibiliSeasonCacheTtlSeconds = 86_400;
-
-    /** bangumi-data 年月分片缓存时间，数据每周更新一次就够 */
-    private long bangumiDataCacheTtlSeconds = 604_800;
 
     /** 单集弹幕条数上限，防止热门集把内存和渲染压垮 */
     private int bilibiliCommentLimit = 8_000;
