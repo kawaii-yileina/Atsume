@@ -86,10 +86,6 @@ public class WorkDetailService {
 
     private final ScriptHealthMonitor healthMonitor;
 
-    public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry) {
-        this(scriptProperties, scriptRegistry, null, null, null, null);
-    }
-
     public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry,
                              WorkGroupLookup workGroupLookup, WorkDetailCache detailCache,
                              AnimeMetadataService animeMetadataService) {
@@ -120,21 +116,58 @@ public class WorkDetailService {
             return getBangumiDetail(workUrl, context);
         }
         // 先读详情缓存：同一作品在短时间内重复打开时不必再次请求源站。
-        WorkDetailVO cached = detailCache == null ? null : detailCache.getDetail(workUrl, context);
+        WorkDetailVO cached = readCachedDetail(workUrl, context);
         if (cached != null) {
-            refreshMissingAnimeMeta(cached, context);
             return cached;
         }
         // 客户端可能只带标题、不带 URL：先用聚合结果补出主来源地址，再查一次缓存。
         WorkItem grouped = resolveGroupedWork(title, type, workUrl, context);
         if (grouped != null && StringUtils.isBlank(workUrl)) {
             workUrl = firstSourceUrl(grouped);
-            cached = detailCache == null ? null : detailCache.getDetail(workUrl, context);
+            cached = readCachedDetail(workUrl, context);
             if (cached != null) {
-                refreshMissingAnimeMeta(cached, context);
                 return cached;
             }
         }
+        String detailUrl = workUrl;
+        WorkItem groupedWork = grouped;
+        WorkDetailVO detail = detailCache.getOrLoadDetail(detailUrl, context,
+                () -> loadScriptDetail(detailUrl, groupedWork, context));
+        if (detail != null) {
+            refreshMissingAnimeMeta(detail, context);
+            return detail;
+        }
+        // 番剧详情抓不到时，用 Bangumi 元数据兜底返回作品信息，避免用户只看到“暂不支持”。
+        if (SearchTypeEnum.ANIME.getValue().equals(type) && animeMetadataService != null
+                && StringUtils.isNotBlank(title)) {
+            AnimeMetaVO meta = animeMetadataService.getByTitle(title);
+            if (meta != null && meta.getBangumiId() != null) {
+                List<WorkSource> sources = groupedWork == null || groupedWork.getSources() == null
+                        ? List.of() : groupedWork.getSources();
+                return bangumiDetail(meta, bangumiUrl(meta.getBangumiId()), sources);
+            }
+        }
+        throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "暂不支持该作品站点或详情为空");
+    }
+
+    /**
+     * 读取详情缓存；命中时补齐缺失的番剧元数据后返回。
+     */
+    private WorkDetailVO readCachedDetail(String workUrl, SearchContext context) {
+        WorkDetailVO cached = detailCache.getDetail(workUrl, context);
+        if (cached != null) {
+            refreshMissingAnimeMeta(cached, context);
+        }
+        return cached;
+    }
+
+    /**
+     * 回源加载详情。
+     *
+     * 没有匹配的脚本或脚本未返回详情时返回 null，交由调用方决定是否用 Bangumi 元数据兜底；
+     * 需要人机验证时直接抛业务异常，不把验证页当成“找不到作品”。
+     */
+    private WorkDetailVO loadScriptDetail(String workUrl, WorkItem grouped, SearchContext context) {
         URI uri = checkUrl(workUrl);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         // 按脚本声明的 allowedHosts 匹配：不能把详情 URL 交给没有声明该域名的脚本，
@@ -157,9 +190,6 @@ public class WorkDetailService {
                         detail.getSummary().setSources(grouped.getSources());
                     }
                     enrichAnimeMeta(detail);
-                    if (detailCache != null) {
-                        detailCache.putDetail(uri.toString(), context, detail);
-                    }
                     return detail;
                 }
             } catch (ScriptNoDetailException e) {
@@ -177,17 +207,7 @@ public class WorkDetailService {
                         definition.meta().getName(), NetUtils.maskUrl(uri.toString()), e.getMessage());
             }
         }
-        // 番剧详情抓不到时，用 Bangumi 元数据兜底返回作品信息，避免用户只看到“暂不支持”。
-        if (SearchTypeEnum.ANIME.getValue().equals(type) && animeMetadataService != null
-                && StringUtils.isNotBlank(title)) {
-            AnimeMetaVO meta = animeMetadataService.getByTitle(title);
-            if (meta != null && meta.getBangumiId() != null) {
-                List<WorkSource> sources = grouped == null || grouped.getSources() == null
-                        ? List.of() : grouped.getSources();
-                return bangumiDetail(meta, bangumiUrl(meta.getBangumiId()), sources);
-            }
-        }
-        throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "暂不支持该作品站点或详情为空");
+        return null;
     }
 
     private String bangumiUrl(long subjectId) {
@@ -195,11 +215,19 @@ public class WorkDetailService {
     }
 
     private WorkDetailVO getBangumiDetail(String workUrl, SearchContext context) {
-        WorkDetailVO cached = detailCache == null ? null : detailCache.getDetail(workUrl, context);
-        if (cached != null && cached.getSummary() != null
-                && workUrl.equals(cached.getSummary().getDetailUrl())) {
-            return cached;
+        WorkDetailVO cached = detailCache.getDetail(workUrl, context);
+        if (cached != null) {
+            if (cached.getSummary() != null
+                    && workUrl.equals(cached.getSummary().getDetailUrl())) {
+                return cached;
+            }
+            // 缓存内容与请求地址不一致时丢弃，避免把错误详情反复返回给前端
+            detailCache.evictDetail(workUrl, context);
         }
+        return detailCache.getOrLoadDetail(workUrl, context, () -> loadBangumiDetail(workUrl));
+    }
+
+    private WorkDetailVO loadBangumiDetail(String workUrl) {
         long subjectId = bangumiSubjectId(workUrl);
         AnimeMetaVO meta = animeMetadataService == null ? null
                 : animeMetadataService.getBySubjectId(subjectId);
@@ -209,11 +237,7 @@ public class WorkDetailService {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR,
                     "没有获取到 Bangumi 番剧信息。请检查网络、代理或镜像设置后重试。");
         }
-        WorkDetailVO detail = bangumiDetail(meta, workUrl, List.of());
-        if (detailCache != null) {
-            detailCache.putDetail(workUrl, context, detail);
-        }
-        return detail;
+        return bangumiDetail(meta, workUrl, List.of());
     }
 
     private WorkDetailVO bangumiDetail(AnimeMetaVO meta, String workUrl, List<WorkSource> sources) {
@@ -284,7 +308,7 @@ public class WorkDetailService {
             return;
         }
         enrichAnimeMeta(detail);
-        if (detail.getAnimeMeta() != null && detailCache != null) {
+        if (detail.getAnimeMeta() != null) {
             detailCache.putDetail(detail.getSummary().getDetailUrl(), context, detail);
         }
     }
@@ -412,8 +436,7 @@ public class WorkDetailService {
             List<WorkUnit> units = List.of();
             List<WorkResource> resources = List.of();
             String probeUrl = null;
-            WorkDetailVO cached = detailCache == null ? null
-                    : detailCache.getDetail(source.getDetailUrl(), context);
+            WorkDetailVO cached = detailCache.getDetail(source.getDetailUrl(), context);
             if (cached != null) {
                 units = cached.getUnits() == null ? List.of() : cached.getUnits();
                 resources = cached.getResources() == null ? List.of() : cached.getResources();
@@ -606,9 +629,7 @@ public class WorkDetailService {
     }
 
     private void evictIfInvalid(WorkSource source, SearchContext context) {
-        if (detailCache != null) {
-            detailCache.evictDetail(source.getDetailUrl(), context);
-        }
+        detailCache.evictDetail(source.getDetailUrl(), context);
     }
 
     private String firstPlayableUrl(WorkDetailVO detail) {

@@ -31,7 +31,7 @@ class AtsumeCacheManagerTest {
     void should_clear_only_target_cache() {
         AtsumeCacheManager manager = new AtsumeCacheManager();
         TypedCache<String> detail = manager.get(CacheName.WORK_DETAIL);
-        TypedCache<String> group = manager.get(CacheName.WORK_GROUP);
+        TypedCache<String> group = manager.get(CacheName.WORK_SOURCE_GROUP);
         detail.put("k", "detail");
         group.put("k", "group");
 
@@ -61,7 +61,7 @@ class AtsumeCacheManagerTest {
     @DisplayName("命中缓存后不再回源")
     void should_load_only_once_after_hit() {
         AtsumeCacheManager manager = new AtsumeCacheManager();
-        TypedCache<String> cache = manager.get(CacheName.WORK_GROUP);
+        TypedCache<String> cache = manager.get(CacheName.WORK_DETAIL);
         AtomicInteger loads = new AtomicInteger();
 
         assertEquals("value", cache.getOrLoad("k", key -> "value"));
@@ -77,7 +77,7 @@ class AtsumeCacheManagerTest {
     @DisplayName("回源返回 null 时不写入缓存")
     void should_not_cache_null_value() {
         AtsumeCacheManager manager = new AtsumeCacheManager();
-        TypedCache<String> cache = manager.get(CacheName.WORK_GROUP);
+        TypedCache<String> cache = manager.get(CacheName.WORK_DETAIL);
         AtomicInteger loads = new AtomicInteger();
 
         assertNull(cache.getOrLoad("k", key -> {

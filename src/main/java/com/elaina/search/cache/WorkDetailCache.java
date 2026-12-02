@@ -5,19 +5,22 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.work.WorkDetailVO;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 /**
  * 作品详情与来源聚合的本地缓存。
  *
- * 缓存实例和容量策略由 {@link AtsumeCacheManager} 统一管理，这里只负责
- * 作品域的缓存键和序列化，不再直接创建 Caffeine。
+ * 缓存实例和容量策略由 {@link AtsumeCacheManager} 统一管理，这里负责
+ * 作品域的缓存键、序列化以及“未命中才回源”的编排。
  *
  * @author elaina
  */
@@ -27,13 +30,9 @@ public class WorkDetailCache {
 
     private static final String DETAIL_PREFIX = "atsume:search:work:detail:";
 
-    private static final String GROUP_PREFIX = "atsume:search:work:group:";
-
     private static final String SOURCE_GROUP_PREFIX = "atsume:search:work:source:";
 
     private final TypedCache<String> detailCache;
-
-    private final TypedCache<String> groupCache;
 
     private final TypedCache<String> sourceGroupCache;
 
@@ -45,55 +44,99 @@ public class WorkDetailCache {
 
     public WorkDetailCache(AtsumeCacheManager cacheManager) {
         this.detailCache = cacheManager.get(CacheName.WORK_DETAIL);
-        this.groupCache = cacheManager.get(CacheName.WORK_GROUP);
         this.sourceGroupCache = cacheManager.get(CacheName.WORK_SOURCE_GROUP);
     }
 
     public WorkDetailVO getDetail(String url, SearchContext context) {
-        if (url == null || url.isBlank()) {
+        if (StringUtils.isBlank(url)) {
             return null;
         }
         return read(detailCache, DETAIL_PREFIX + key(url, scope(context)), detailSerializer);
     }
 
     public void putDetail(String url, SearchContext context, WorkDetailVO detail) {
-        if (url == null || url.isBlank() || detail == null) {
+        if (StringUtils.isBlank(url) || detail == null) {
             return;
         }
         write(detailCache, DETAIL_PREFIX + key(url, scope(context)), detail, detailSerializer);
     }
 
     public void evictDetail(String url, SearchContext context) {
-        if (url == null || url.isBlank()) {
+        if (StringUtils.isBlank(url)) {
             return;
         }
         detailCache.remove(DETAIL_PREFIX + key(url, scope(context)));
     }
 
-    public WorkItem getGroup(String type, String title, SearchContext context) {
-        return read(groupCache, GROUP_PREFIX + groupKey(type, title, context), groupSerializer);
-    }
-
-    public void putGroup(String type, String title, SearchContext context, WorkItem item) {
-        if (item != null) {
-            write(groupCache, GROUP_PREFIX + groupKey(type, title, context), item, groupSerializer);
+    /**
+     * 未命中时回源加载详情并写入缓存。
+     *
+     * 读和写使用同一个 URL 作为缓存键，避免“读原始地址、写规范化地址”导致永远不命中；
+     * 回源返回 null 时不写入缓存，避免把“这次没查到”固化成永久空结果。
+     */
+    public WorkDetailVO getOrLoadDetail(String url, SearchContext context,
+                                        Supplier<WorkDetailVO> loader) {
+        if (StringUtils.isBlank(url)) {
+            return loader.get();
         }
+        return getOrLoad(detailCache, DETAIL_PREFIX + key(url, scope(context)),
+                detailSerializer, loader);
     }
 
-    public WorkItem getSourceGroup(String type, String title, SearchContext context) {
-        return read(sourceGroupCache, SOURCE_GROUP_PREFIX + groupKey(type, title, context),
-                groupSerializer);
+    /**
+     * 未命中时回源加载来源聚合结果；回源返回 null 时不写入缓存。
+     */
+    public WorkItem getOrLoadSourceGroup(String type, String title, SearchContext context,
+                                         Supplier<WorkItem> loader) {
+        return getOrLoad(sourceGroupCache, SOURCE_GROUP_PREFIX + groupKey(type, title, context),
+                groupSerializer, loader);
     }
 
-    public void putSourceGroup(String type, String title, SearchContext context, WorkItem item) {
-        if (item != null) {
-            write(sourceGroupCache, SOURCE_GROUP_PREFIX + groupKey(type, title, context),
-                    item, groupSerializer);
+    /**
+     * 基于 Caffeine 的 get-or-load 实现单飞：同一缓存键并发未命中时只有一个线程回源。
+     *
+     * 缓存值以 JSON 文本保存，序列化失败时用 fallback 保留本次回源结果；
+     * 缓存文本损坏（反序列化失败）时删除后重试一次。
+     */
+    private <T> T getOrLoad(TypedCache<String> cache, String key,
+                            CacheValueSerializer<T> serializer, Supplier<T> loader) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            AtomicReference<T> uncached = new AtomicReference<>();
+            String json = cache.getOrLoad(key, ignored -> serialize(loader, serializer, uncached));
+            if (json == null) {
+                return uncached.get();
+            }
+            T decoded = decode(cache, key, json, serializer);
+            if (decoded != null) {
+                return decoded;
+            }
+            // decode 发现内容损坏并已删除该键，重试一次回源
+        }
+        return null;
+    }
+
+    private <T> String serialize(Supplier<T> loader, CacheValueSerializer<T> serializer,
+                                 AtomicReference<T> uncached) {
+        T value = loader.get();
+        if (value == null) {
+            return null;
+        }
+        try {
+            return serializer.serialize(value);
+        } catch (RuntimeException e) {
+            // 序列化失败时不写缓存，但本次请求仍返回回源结果
+            uncached.set(value);
+            log.warn("write work cache failed, reason={}", e.getClass().getSimpleName());
+            return null;
         }
     }
 
     private <T> T read(TypedCache<String> cache, String key, CacheValueSerializer<T> serializer) {
-        String json = cache.get(key);
+        return decode(cache, key, cache.get(key), serializer);
+    }
+
+    private <T> T decode(TypedCache<String> cache, String key, String json,
+                         CacheValueSerializer<T> serializer) {
         if (json == null) {
             return null;
         }

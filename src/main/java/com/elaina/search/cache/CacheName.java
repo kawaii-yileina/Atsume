@@ -19,12 +19,6 @@ public enum CacheName {
             CachePolicy.WeightMode.TEXT)),
 
     /**
-     * 作品聚合来源，体积较大但变化不频繁。
-     */
-    WORK_GROUP(CachePolicy.weighted(Duration.ofDays(1), 4L * 1024 * 1024,
-            CachePolicy.WeightMode.TEXT)),
-
-    /**
      * 作品聚合来源的短期缓存，避免频繁请求源站。
      */
     WORK_SOURCE_GROUP(CachePolicy.weighted(Duration.ofSeconds(120), 4L * 1024 * 1024,

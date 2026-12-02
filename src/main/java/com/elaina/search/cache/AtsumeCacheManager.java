@@ -17,10 +17,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 业务缓存的统一入口：按 {@link CacheName} 构建、取用和清理缓存。
- *
- * 业务代码不再直接创建 Caffeine 实例，缓存策略集中在 {@link CacheName} 维护。
- * 熔断、限速、DNS、Cookie、会话等基础设施状态缓存不属于业务缓存，仍在各自模块内维护。
- * 命名避开 Spring 的 {@code CacheManager}，防止导入混淆。
+ * 缓存策略集中在 {@link CacheName} 维护。
  *
  * @author elaina
  */
