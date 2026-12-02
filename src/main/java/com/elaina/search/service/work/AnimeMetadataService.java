@@ -20,7 +20,6 @@ import com.elaina.search.cache.JsonCacheValueSerializer;
 import com.elaina.search.cache.TypedCache;
 import com.elaina.search.config.search.AnimeProperties;
 import com.elaina.search.config.search.limits.AnimeLimits;
-import com.elaina.search.config.search.AnimeProperties;
 import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.animeVO.AnimeCharacterVO;

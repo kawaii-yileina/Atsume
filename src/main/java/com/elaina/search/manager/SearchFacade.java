@@ -26,6 +26,7 @@ import com.elaina.search.model.vo.search.SourceHealthVO;
 import com.elaina.search.quality.health.SourceHealthService;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -207,7 +208,7 @@ public class SearchFacade {
      * 搜索词统一清洗：去空白 + 敏感词脱敏（入口唯一，防止绕过词库）
      */
     private String sanitize(String searchText) {
-        ThrowUtils.throwIf(searchText == null || searchText.isBlank(),
+        ThrowUtils.throwIf(StringUtils.isBlank(searchText),
                 ErrorCode.PARAMS_ERROR, "搜索词不能为空");
         return sensitiveWordManager.desensitize(searchText.trim());
     }
@@ -219,7 +220,7 @@ public class SearchFacade {
      * 这时允许搜索词为空；只要传了关键字仍然走同一套去空与脱敏规则。
      */
     private String sanitizeForTypeSearch(String searchText, SearchFilters filters) {
-        boolean blankKeyword = searchText == null || searchText.isBlank();
+        boolean blankKeyword = StringUtils.isBlank(searchText);
         if (blankKeyword && hasTagFilter(filters)) {
             return "";
         }

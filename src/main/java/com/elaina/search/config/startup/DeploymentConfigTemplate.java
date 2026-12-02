@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * 首次启动时生成可选的外部部署配置模板。
  *
  * 模板全部是注释，应用不会读取到任何生效值；用户取消注释后，
- * 启动器通过 {@code --spring.config.additional-location} 把该目录纳入配置。
+ * 启动器通过 {@code --spring.config.additional-location} 把该文件纳入配置。
  * 文件存在时不覆盖，避免冲掉用户修改。
  *
  * @author elaina
