@@ -13,7 +13,7 @@ import 'theater_volume.dart';
 
 /// 剧场底栏：第一行进度条，第二行播放、当前集和工具组。
 ///
-/// 布局参考 B 站 / Kazumi：进度条独占一行，第二行左边是播放与时间，
+/// 进度条独占一行，第二行左边是播放与时间，
 /// 中间是当前集信息，右边按使用频率排弹幕、画质、倍速、音量、设置和全屏。
 class TheaterBottomBar extends StatelessWidget {
   const TheaterBottomBar({

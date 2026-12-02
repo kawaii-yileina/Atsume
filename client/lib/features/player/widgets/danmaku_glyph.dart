@@ -5,10 +5,8 @@ import '../theater_style.dart';
 
 /// 弹幕开关图标。
 ///
-/// 造型与 B 站播放器、Kazumi 一致：电视机轮廓里是「弹」字，
-/// 开启时右下角带勾，关闭时右下角带禁用标记。
-/// 图形来自 Kazumi 仓库的 `danmaku_on.svg` / `danmaku_off.svg`，
-/// 只把勾的颜色换成本项目的强调色，线条颜色换成暖白。
+/// 电视机轮廓里是「弹」字，开启时右下角带勾，关闭时右下角带禁用标记。
+/// 图形来源见 `THIRD_PARTY_NOTICES.md`。
 class DanmakuGlyph extends StatelessWidget {
   const DanmakuGlyph({
     super.key,
@@ -42,7 +40,7 @@ class DanmakuGlyph extends StatelessWidget {
 /// 弹幕设置图标。
 ///
 /// 与开关图标同一套图形语言：电视机轮廓里是「弹」字，右下角换成齿轮。
-/// 图形同样来自 Kazumi 仓库的 `danmaku_setting.svg`，只按状态换线条颜色。
+/// 图形来源见 `THIRD_PARTY_NOTICES.md`。
 class DanmakuSettingsGlyph extends StatelessWidget {
   const DanmakuSettingsGlyph({
     super.key,

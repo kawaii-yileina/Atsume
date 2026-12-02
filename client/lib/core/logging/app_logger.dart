@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'log_redaction.dart';
 
-/// 日志级别。和 Kazumi 一样按等级输出，但文件里只保留排查真正需要的内容。
+/// 日志级别。按等级输出，文件里只保留排查真正需要的内容。
 enum AppLogLevel {
   debug('DEBUG'),
   info('INFO '),

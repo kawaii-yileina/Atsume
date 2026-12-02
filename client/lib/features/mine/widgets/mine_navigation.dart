@@ -58,7 +58,7 @@ class MineSectionRail extends StatelessWidget {
           Container(height: 1, color: colors.hairline),
           const SizedBox(height: 16),
           Text(
-            '收藏按 Kazumi 的方式分为想看、在看、看过；\n状态右侧的下拉可按内容类型筛选。',
+            '收藏分为想看、在看、看过；\n状态右侧的下拉可按内容类型筛选。',
             style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
           ),
         ],

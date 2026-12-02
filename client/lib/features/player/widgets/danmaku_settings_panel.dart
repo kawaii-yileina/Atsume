@@ -13,8 +13,7 @@ import 'theater_controls.dart';
 
 /// 弹幕设置入口：底栏「弹幕开关」旁边的小图标，点击展开悬浮面板。
 ///
-/// 交互沿用 B 站播放器和 Kazumi 的成熟方案：开关和设置是两个相邻按钮，
-/// 设置项就近展开，不跳页、不收起控件。
+/// 开关和设置是两个相邻按钮，设置项就近展开，不跳页、不收起控件。
 class TheaterDanmakuControl extends StatefulWidget {
   const TheaterDanmakuControl({
     super.key,
