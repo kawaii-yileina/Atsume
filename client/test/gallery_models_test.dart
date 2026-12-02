@@ -66,4 +66,36 @@ void main() {
     );
     expect(detail.items[2].imageUrl, 'https://img.test/2.jpg');
   });
+
+  test('视频地址按扩展名区分文件、HLS 和播放页', () {
+    const mp4 = GalleryMedia(
+      type: 'video',
+      url: 'https://cdn.test/a.MP4?token=1',
+    );
+    const hls = GalleryMedia(
+      type: 'video',
+      url: 'https://cdn.test/a/index.m3u8',
+    );
+    const embed = GalleryMedia(
+      type: 'video',
+      url: 'https://example.test/player/1',
+    );
+
+    expect(mp4.videoKind, GalleryVideoKind.file);
+    expect(mp4.isDirectVideo, isTrue);
+    expect(mp4.isDownloadableVideo, isTrue);
+    expect(hls.videoKind, GalleryVideoKind.hls);
+    expect(hls.isDirectVideo, isTrue);
+    expect(hls.isDownloadableVideo, isFalse);
+    expect(embed.videoKind, GalleryVideoKind.embed);
+    expect(embed.isDirectVideo, isFalse);
+    expect(embed.isDownloadableVideo, isFalse);
+  });
+
+  test('图片条目不会被误判成可播放视频', () {
+    const image = GalleryMedia(type: 'image', url: 'https://img.test/1.mp4');
+
+    expect(image.videoKind, GalleryVideoKind.embed);
+    expect(image.isDirectVideo, isFalse);
+  });
 }

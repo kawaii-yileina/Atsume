@@ -3,12 +3,16 @@ package com.elaina.search.service.work.danmaku;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.cache.CacheName;
+import com.elaina.search.cache.TypedCache;
 import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.search.limits.AnimeLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.danmaku.DanmakuAnimeVO;
 import com.elaina.search.model.vo.danmaku.DanmakuEpisodeVO;
@@ -20,8 +24,6 @@ import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.utils.text.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -61,44 +63,30 @@ public class BilibiliDanmakuService {
 
     private final OkHttpClient httpClient;
 
-    private final Cache<String, String> monthCache;
+    private final TypedCache<String> monthCache;
 
-    private final Cache<String, BiliSeason> seasonCache;
+    private final TypedCache<BiliSeason> seasonCache;
 
-    private final Cache<String, List<DanmakuCommentVO>> commentCache;
+    private final TypedCache<List<DanmakuCommentVO>> commentCache;
 
-    private final Cache<String, String> seasonIdCache;
+    private final TypedCache<String> seasonIdCache;
 
     public BilibiliDanmakuService(AnimeProperties properties,
                                   AnimeMetadataService metadataService,
-                                  ScriptProperties scriptProperties) {
+                                  ScriptProperties scriptProperties,
+                                  AtsumeCacheManager cacheManager) {
         this.properties = properties;
         this.metadataService = metadataService;
         this.httpClient = SafeHttpClientFactory.create(
-                properties.getMetadataTimeoutMillis(),
+                AnimeLimits.METADATA_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
-        this.monthCache = Caffeine.newBuilder()
-                .maximumSize(48)
-                .expireAfterWrite(Duration.ofSeconds(
-                        properties.getBangumiDataCacheTtlSeconds()))
-                .build();
-        this.seasonCache = Caffeine.newBuilder()
-                .maximumSize(400)
-                .expireAfterWrite(Duration.ofSeconds(
-                        properties.getBilibiliSeasonCacheTtlSeconds()))
-                .build();
-        this.commentCache = Caffeine.newBuilder()
-                .maximumSize(300)
-                .expireAfterWrite(Duration.ofSeconds(
-                        properties.getDanmakuCacheTtlSeconds()))
-                .build();
-        this.seasonIdCache = Caffeine.newBuilder()
-                .maximumSize(1000)
-                .expireAfterWrite(Duration.ofDays(7))
-                .build();
+                ScriptLimits.PROXY_BYPASS_HOSTS);
+        this.monthCache = cacheManager.get(CacheName.BILIBILI_MONTH_ARCHIVE);
+        this.seasonCache = cacheManager.get(CacheName.BILIBILI_SEASON);
+        this.commentCache = cacheManager.get(CacheName.BILIBILI_COMMENT);
+        this.seasonIdCache = cacheManager.get(CacheName.BILIBILI_SEASON_ID);
     }
 
     /**
@@ -235,7 +223,7 @@ public class BilibiliDanmakuService {
         if (cid == null || !cid.matches("\\d{1,20}")) {
             return List.of();
         }
-        List<DanmakuCommentVO> cached = commentCache.getIfPresent(cid);
+        List<DanmakuCommentVO> cached = commentCache.get(cid);
         if (cached != null) {
             return cached;
         }
@@ -243,7 +231,7 @@ public class BilibiliDanmakuService {
             byte[] body = getBytes(COMMENT_API + "/" + cid + ".xml");
             byte[] xml = BilibiliDanmakuParser.decompress(body);
             List<DanmakuCommentVO> comments = BilibiliDanmakuParser
-                    .parseComments(xml, properties.getBilibiliCommentLimit());
+                    .parseComments(xml, AnimeLimits.BILIBILI_COMMENT_LIMIT);
             comments.sort((left, right) ->
                     Double.compare(left.getTime(), right.getTime()));
             commentCache.put(cid, comments);
@@ -291,7 +279,7 @@ public class BilibiliDanmakuService {
             return null;
         }
         String cacheKey = bangumiId + "|" + airDate;
-        String cached = seasonIdCache.getIfPresent(cacheKey);
+        String cached = seasonIdCache.get(cacheKey);
         if (cached != null) {
             return cached;
         }
@@ -331,11 +319,11 @@ public class BilibiliDanmakuService {
 
     private String loadMonth(int year, int month) {
         String key = year + "-" + month;
-        String cached = monthCache.getIfPresent(key);
+        String cached = monthCache.get(key);
         if (cached != null) {
             return cached;
         }
-        for (String base : properties.getBangumiDataBaseUrls()) {
+        for (String base : AnimeLimits.BANGUMI_DATA_BASE_URLS) {
             if (base == null || base.isBlank()) {
                 continue;
             }
@@ -356,7 +344,7 @@ public class BilibiliDanmakuService {
     }
 
     private BiliSeason loadSeason(String seasonId) throws IOException {
-        BiliSeason cached = seasonCache.getIfPresent(seasonId);
+        BiliSeason cached = seasonCache.get(seasonId);
         if (cached != null) {
             return cached;
         }

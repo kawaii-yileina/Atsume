@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
 import com.elaina.search.datasource.web.WebSearchDataSource;
@@ -53,17 +52,16 @@ class SearchFacadeTest {
         webSearchDataSource = mock(WebSearchDataSource.class);
         pictureDataSource = mock(TypedDataSource.class);
 
-        SearchProperties searchProperties = new SearchProperties();
         SearchResultProcessor searchResultProcessor =
                 new SearchResultProcessor(new SearchResultSanitizerRegistry(List.of()));
         ScriptRegistry scriptRegistry = mock(ScriptRegistry.class);
         when(scriptRegistry.getDefinitions()).thenReturn(List.of());
         SourceHealthTracker sourceHealthTracker = mock(SourceHealthTracker.class);
         SourceHealthService sourceHealthService = new SourceHealthService(
-                scriptRegistry, sourceHealthTracker, searchProperties);
+                scriptRegistry, sourceHealthTracker);
         when(dataSourceRegistry.getDataSourceByType(anyString())).thenReturn(pictureDataSource);
 
-        searchFacade = new SearchFacade(dataSourceRegistry, webSearchDataSource, searchProperties,
+        searchFacade = new SearchFacade(dataSourceRegistry, webSearchDataSource,
                 new SensitiveWordManager(), Executors.newFixedThreadPool(4),
                 searchResultProcessor, sourceHealthService);
     }

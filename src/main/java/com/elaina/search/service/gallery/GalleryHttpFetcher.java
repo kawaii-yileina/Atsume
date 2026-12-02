@@ -5,6 +5,7 @@ import java.net.URI;
 import java.util.Map;
 
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.utils.http.NetUtils;
@@ -38,11 +39,11 @@ public class GalleryHttpFetcher {
     public GalleryHttpFetcher(ScriptProperties scriptProperties) {
         this.scriptProperties = scriptProperties;
         this.transport = OkHttpEgressTransport.forRequests(
-                scriptProperties.getHttpTimeoutMillis(),
+                ScriptLimits.HTTP_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**
@@ -57,7 +58,7 @@ public class GalleryHttpFetcher {
                         response.status(), NetUtils.maskUrl(url));
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "图集源暂时不可用");
             }
-            return ResponseLimits.readText(response.body(), scriptProperties.getMaxBodySize(),
+            return ResponseLimits.readText(response.body(), ScriptLimits.MAX_BODY_SIZE,
                     response.header("content-type"));
         } catch (ResponseLimits.ResponseTooLargeException e) {
             log.warn("gallery fetch exceeded limit, url={}, limit={}",

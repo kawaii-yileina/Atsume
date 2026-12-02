@@ -1,22 +1,25 @@
 package com.elaina.search.script.analyze;
 import com.elaina.search.script.model.ScriptMeta;
+import com.elaina.search.script.model.ScriptMetaParseResult;
 import com.elaina.search.script.model.ScriptMetaParser;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.enums.SearchTypeEnum;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.mozilla.javascript.CompilerEnvirons;
+import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Parser;
 import org.mozilla.javascript.RhinoException;
 import org.mozilla.javascript.ast.AstNode;
 import org.mozilla.javascript.ast.AstRoot;
+import org.mozilla.javascript.ast.FunctionCall;
 import org.mozilla.javascript.ast.FunctionNode;
 import org.mozilla.javascript.ast.Name;
 import org.mozilla.javascript.ast.PropertyGet;
@@ -51,12 +54,18 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
             "Class.", "Thread.", "Reflect.", "Unsafe.");
 
     /**
+     * Agent 的侦查工具名。脚本沙箱里没有这些函数，出现即说明模型把工具名当成了脚本 API。
+     */
+    private static final Set<String> AGENT_TOOL_NAMES = Set.of(
+            "fetchPage", "fetchJson", "postJson");
+
+    /**
      * 疑似硬编码凭据：字面量含凭据关键词 + 分隔符 + 足够长度
      */
     private static final Pattern CREDENTIAL_LITERAL = Pattern.compile(
             "(?i)(cookie|authorization|bearer|sessionid|phpsessid|api[_-]?key|access[_-]?token|secret)");
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     @Override
     public StaticAnalysisResult analyze(String content) {
@@ -64,15 +73,16 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
         if (content == null || content.isBlank()) {
             return StaticAnalysisResult.fail(List.of("脚本内容为空"));
         }
-        if (content.length() > properties.getDevMaxScriptLength()) {
-            return StaticAnalysisResult.fail(List.of("脚本长度超过上限 " + properties.getDevMaxScriptLength()));
+        if (content.length() > devLimits.maxScriptLength()) {
+            return StaticAnalysisResult.fail(List.of("脚本长度超过上限 " + devLimits.maxScriptLength()));
         }
 
         // 1. 元数据完整性（meta + searchType + allowedHosts）
-        ScriptMeta meta = ScriptMetaParser.parse(content);
-        if (meta == null || meta.getName() == null || meta.getName().isBlank()) {
-            violations.add("缺少 atsume-script 元数据或 name 为空");
+        ScriptMetaParseResult metaResult = ScriptMetaParser.parseDetailed(content);
+        if (!metaResult.valid()) {
+            violations.addAll(metaResult.errors());
         }
+        ScriptMeta meta = metaResult.meta();
         if (meta != null && SearchTypeEnum.getEnumByValue(meta.getSearchType()) == null) {
             violations.add("searchType 非法或缺失: " + meta.getSearchType());
         }
@@ -81,11 +91,14 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
         }
 
         // 2. AST 遍历：标识符 / 点号调用链 / 硬编码凭据 / search 函数
+        // 语言级别必须显式设成 ES6，否则 const/let、展开、可选链这些常规写法会被当成语法错误
         AstRoot root;
+        CompilerEnvirons environs = new CompilerEnvirons();
+        environs.setLanguageVersion(Context.VERSION_ES6);
         try {
-            root = new Parser().parse(content, "atsume-script", 1);
+            root = new Parser(environs).parse(content, "atsume-script", 1);
         } catch (RhinoException e) {
-            violations.add("脚本语法错误: " + e.getMessage());
+            violations.add(ScriptLanguageGuide.describe(e, content));
             return StaticAnalysisResult.fail(violations);
         }
         boolean[] hasSearch = {false};
@@ -113,6 +126,11 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
                         && (value.contains("=") || value.contains(":"))) {
                     violations.add("疑似硬编码凭据（请改用用户凭据机制，勿写入脚本）");
                 }
+            } else if (node instanceof FunctionCall call
+                    && call.getTarget() instanceof Name name
+                    && AGENT_TOOL_NAMES.contains(name.getIdentifier())) {
+                violations.add("脚本里没有 " + name.getIdentifier()
+                        + "，请用 http.get / http.post / http.postJson");
             } else if (node instanceof FunctionNode function
                     && "search".equals(function.getName())) {
                 hasSearch[0] = true;
@@ -123,11 +141,11 @@ public class AstStaticAnalyzer implements ScriptStaticAnalyzer {
             return true;
         });
         if (!hasSearch[0]) {
-            violations.add("ȱ�� search(keyword, page, opts) ����");
+            violations.add("缺少 search(keyword, page, opts) 函数");
         }
         if (meta != null && SearchTypeEnum.ANIME.getValue().equals(meta.getSearchType())
                 && !hasDetail[0]) {
-            violations.add("���ű����ʵ�� detail(url) ���������ɲ������Ƶ��ֱ��");
+            violations.add("脚本必须实现 detail(url) 才能解析视频直链");
         }
 
         if (violations.isEmpty()) {

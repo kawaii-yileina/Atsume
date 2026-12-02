@@ -14,7 +14,7 @@ import com.elaina.search.model.enums.personal.ContentCategoryEnum;
 import com.elaina.search.model.vo.work.WatchProgressVO;
 import com.elaina.search.service.personal.WatchProgressService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -45,11 +45,11 @@ public class WatchProgressServiceImpl implements WatchProgressService {
     @Transactional(rollbackFor = Exception.class)
     public void save(WatchProgressSaveRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        String type = StrUtil.trimToEmpty(request.getContentType());
-        String key = StrUtil.trimToEmpty(request.getContentKey());
+        String type = StringUtils.trimToEmpty(request.getContentType());
+        String key = StringUtils.trimToEmpty(request.getContentKey());
         ThrowUtils.throwIf(!ALLOWED_TYPES.contains(type), ErrorCode.PARAMS_ERROR, "不支持记录该类型进度");
         ThrowUtils.throwIf(key.isEmpty() || key.length() > MAX_URL, ErrorCode.PARAMS_ERROR, "作品标识不合法");
-        ThrowUtils.throwIf(StrUtil.isBlank(request.getTitle()), ErrorCode.PARAMS_ERROR, "作品标题不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(request.getTitle()), ErrorCode.PARAMS_ERROR, "作品标题不能为空");
 
         WatchProgress row = watchProgressMapper.selectOneByKey(type, key);
         boolean creating = row == null;
@@ -58,15 +58,15 @@ public class WatchProgressServiceImpl implements WatchProgressService {
             row.setContentType(type);
             row.setContentKey(key);
         }
-        row.setTitle(StrUtil.maxLength(request.getTitle().trim(), MAX_TITLE));
-        row.setCoverUrl(StrUtil.maxLength(StrUtil.trimToEmpty(request.getCoverUrl()), MAX_URL));
-        row.setDetailUrl(StrUtil.maxLength(StrUtil.trimToEmpty(request.getDetailUrl()), MAX_URL));
-        row.setSourceName(StrUtil.maxLength(StrUtil.trimToEmpty(request.getSourceName()), 64));
+        row.setTitle(StringUtils.abbreviate(request.getTitle().trim(), MAX_TITLE));
+        row.setCoverUrl(StringUtils.abbreviate(StringUtils.trimToEmpty(request.getCoverUrl()), MAX_URL));
+        row.setDetailUrl(StringUtils.abbreviate(StringUtils.trimToEmpty(request.getDetailUrl()), MAX_URL));
+        row.setSourceName(StringUtils.abbreviate(StringUtils.trimToEmpty(request.getSourceName()), 64));
         if (request.getUnitIndex() != null) {
             row.setUnitIndex(Math.max(request.getUnitIndex(), 0));
         }
-        row.setUnitTitle(StrUtil.maxLength(StrUtil.trimToEmpty(request.getUnitTitle()), MAX_TITLE));
-        row.setUnitUrl(StrUtil.maxLength(StrUtil.trimToEmpty(request.getUnitUrl()), MAX_URL));
+        row.setUnitTitle(StringUtils.abbreviate(StringUtils.trimToEmpty(request.getUnitTitle()), MAX_TITLE));
+        row.setUnitUrl(StringUtils.abbreviate(StringUtils.trimToEmpty(request.getUnitUrl()), MAX_URL));
         int position = Math.max(request.getPositionSeconds() == null ? 0 : request.getPositionSeconds(), 0);
         int duration = Math.max(request.getDurationSeconds() == null ? 0 : request.getDurationSeconds(), 0);
         row.setPositionSeconds(position);
@@ -80,7 +80,7 @@ public class WatchProgressServiceImpl implements WatchProgressService {
 
     @Override
     public WatchProgressVO get(String contentType, String contentKey) {
-        if (StrUtil.isBlank(contentType) || StrUtil.isBlank(contentKey)) {
+        if (StringUtils.isBlank(contentType) || StringUtils.isBlank(contentKey)) {
             return null;
         }
         return toVo(watchProgressMapper.selectOneByKey(contentType.trim(), contentKey.trim()));

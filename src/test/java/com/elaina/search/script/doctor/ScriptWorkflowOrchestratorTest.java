@@ -2,8 +2,10 @@ package com.elaina.search.script.doctor;
 
 import com.elaina.search.script.doctor.generate.GeneratedScript;
 import com.elaina.search.script.doctor.generate.ScriptGenerator;
-import com.elaina.search.script.doctor.pipeline.FixTargetResolver;
+import com.elaina.search.ai.runtime.usage.TaskTokenBudgetRegistry;
+import com.elaina.search.script.doctor.FixTargetResolver;
 import com.elaina.search.script.doctor.pipeline.PipelineResult;
+import com.elaina.search.script.doctor.pipeline.graph.ScriptPipelineNodeId;
 import com.elaina.search.script.doctor.pipeline.graph.WorkflowGraph;
 import com.elaina.search.script.doctor.pipeline.engine.PipelineRecorder;
 import com.elaina.search.script.doctor.pipeline.engine.ScriptPipelineConfiguration;
@@ -15,6 +17,7 @@ import com.elaina.search.script.doctor.pipeline.step.GenerateStep;
 import com.elaina.search.script.doctor.pipeline.step.PaginationStep;
 import com.elaina.search.script.doctor.pipeline.step.QualityGateStep;
 import com.elaina.search.script.doctor.pipeline.step.SandboxTestStep;
+import com.elaina.search.script.doctor.probe.SourceReachabilityProbe;
 import com.elaina.search.script.doctor.pipeline.step.StaticCheckStep;
 import com.elaina.search.script.doctor.review.ReviewVerdict;
 import com.elaina.search.script.doctor.review.ScriptReviewer;
@@ -22,7 +25,7 @@ import com.elaina.search.script.doctor.review.ScriptReviewer;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.model.entity.script.ScriptDevTask;
 import com.elaina.search.model.entity.script.ScriptRevision;
 import com.elaina.search.model.enums.ScriptDevTaskStatusEnum;
@@ -34,6 +37,7 @@ import com.elaina.search.script.test.ScriptTestValidator;
 import com.elaina.search.script.test.pagination.PaginationReport;
 import com.elaina.search.script.test.pagination.ScriptPaginationVerifier;
 import com.elaina.search.script.analyze.StaticAnalysisResult;
+import com.elaina.search.script.engine.ScriptHttpEvidence;
 import com.elaina.search.script.test.TestExecution;
 import com.elaina.search.script.test.TestReport;
 import com.elaina.search.script.quality.QualityEvaluator;
@@ -51,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -77,7 +82,7 @@ class ScriptWorkflowOrchestratorTest {
             }
             """;
 
-    private ScriptProperties properties;
+    private ScriptDevLimits devLimits;
 
     private ScriptGenerator generator;
 
@@ -101,7 +106,7 @@ class ScriptWorkflowOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        properties = new ScriptProperties();
+        devLimits = ScriptDevLimits.DEFAULT;
         generator = mock(ScriptGenerator.class);
         reviewer = mock(ScriptReviewer.class);
         staticAnalyzer = mock(ScriptStaticAnalyzer.class);
@@ -114,21 +119,25 @@ class ScriptWorkflowOrchestratorTest {
         ScriptRevisionStepService revisionStepService = mock(ScriptRevisionStepService.class);
         ScriptSourceService sourceService = mock(ScriptSourceService.class);
         ScriptRegistry registry = mock(ScriptRegistry.class);
+        SourceReachabilityProbe reachabilityProbe = mock(SourceReachabilityProbe.class);
 
         PipelineRecorder recorder = new PipelineRecorder(devTaskService, revisionService,
                 revisionStepService);
+        TaskTokenBudgetRegistry tokenBudgetRegistry =
+                new com.elaina.search.ai.runtime.usage.TaskTokenBudgetRegistry();
         FixTargetResolver fixTargetResolver = new FixTargetResolver(sourceService, registry);
         // 直接用生产配置装配工作流图，避免测试里再维护一份流程定义
         WorkflowGraph graph = new ScriptPipelineConfiguration().scriptDevelopmentWorkflow(
                 new GenerateStep(generator, recorder),
                 new StaticCheckStep(staticAnalyzer, recorder),
-                new AiReviewStep(reviewer, recorder),
-                new SandboxTestStep(properties, testRunner, testValidator, recorder),
-                new PaginationStep(properties, paginationVerifier, recorder),
+                new AiReviewStep(reviewer, recorder, tokenBudgetRegistry),
+                new SandboxTestStep(devLimits, testRunner, testValidator, recorder,
+                        reachabilityProbe),
+                new PaginationStep(paginationVerifier, recorder),
                 new QualityGateStep(qualityEvaluator, recorder));
         WorkflowExecutor executor = new WorkflowExecutor(new StepExecutor(recorder), graph);
-        orchestrator = new ScriptWorkflowOrchestrator(properties, generator, executor, recorder,
-                devTaskService, fixTargetResolver);
+        orchestrator = new ScriptWorkflowOrchestrator(devLimits, generator, executor, recorder,
+                devTaskService, fixTargetResolver, tokenBudgetRegistry);
 
         when(generator.available()).thenReturn(true);
         when(devTaskService.getById(1L)).thenReturn(task());
@@ -138,7 +147,8 @@ class ScriptWorkflowOrchestratorTest {
             return revision;
         });
         when(staticAnalyzer.analyze(anyString())).thenReturn(StaticAnalysisResult.pass());
-        when(reviewer.review(anyString())).thenReturn(new ReviewVerdict(true, List.of(), "m"));
+        when(reviewer.review(anyString(), anyBoolean(), any())).thenReturn(
+                new ReviewVerdict(true, List.of(), "m"));
         when(testRunner.execute(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
             String keyword = invocation.getArgument(2);
             return new TestExecution(true, Map.of("items",
@@ -201,7 +211,6 @@ class ScriptWorkflowOrchestratorTest {
     @Test
     @DisplayName("轮次耗尽后任务失败")
     void should_fail_after_max_rounds() {
-        properties.setDevMaxRounds(2);
         when(staticAnalyzer.analyze(anyString())).thenReturn(StaticAnalysisResult.fail(List.of("bad")));
         when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
 
@@ -209,6 +218,45 @@ class ScriptWorkflowOrchestratorTest {
 
         assertFalse(result.success());
         verify(devTaskService).markFailed(eq(1L), anyString());
+    }
+
+    @Test
+    @DisplayName("源站 503：终止任务、保留当前脚本并写入续跑点，不重新生成")
+    void should_stop_with_resume_point_on_source_unavailable() {
+        ScriptHttpEvidence evidence = new ScriptHttpEvidence();
+        evidence.record(503, "maintenance", "text/html");
+        when(testRunner.execute(anyString(), anyString(), anyString())).thenReturn(
+                new TestExecution(false, Map.of(), "HTTP 503", 5L, evidence));
+        when(generator.generate(any())).thenReturn(new GeneratedScript(VALID_SCRIPT, "m", 1L));
+
+        PipelineResult result = orchestrator.run(1L);
+
+        assertFalse(result.success());
+        verify(generator, times(1)).generate(any());
+        verify(devTaskService).markFailedWithResume(eq(1L), anyString(),
+                eq(ScriptPipelineNodeId.TEST.getName()), eq(100L));
+    }
+
+    @Test
+    @DisplayName("带续跑点重试：从 TEST 继续，复用原修订且不调用生成模型")
+    void should_resume_from_failed_node_without_regenerating() {
+        ScriptDevTask resumable = task();
+        resumable.setResumeNode(ScriptPipelineNodeId.TEST.getName());
+        resumable.setResumeRevisionId(100L);
+        when(devTaskService.getById(1L)).thenReturn(resumable);
+
+        ScriptRevision revision = new ScriptRevision();
+        revision.setId(100L);
+        revision.setScriptName("demo");
+        revision.setContent(VALID_SCRIPT);
+        when(revisionService.getById(100L)).thenReturn(revision);
+
+        PipelineResult result = orchestrator.run(1L);
+
+        assertTrue(result.success());
+        verify(generator, times(0)).generate(any());
+        verify(revisionService).updateStatus(100L, ScriptRevisionStatusEnum.READY_TO_APPLY);
+        verify(devTaskService).markSucceeded(1L);
     }
 
     @Test

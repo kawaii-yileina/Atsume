@@ -21,6 +21,11 @@ atsume:
     token: ${ATSUME_LOCAL_TOKEN:}
     # 实例信息文件，供启动器清理异常退出遗留的后端进程
     instance-file: ${ATSUME_DATA_DIR:./data}/backend.json
+  search:
+    anime:
+      # 弹弹play 密钥由启动环境注入，源码和数据文件都不保存密钥值
+      dandan-app-id: ${DANDANPLAY_APP_ID:}
+      dandan-app-key: ${DANDANPLAY_APP_SECRET:}
 
 mybatis-plus:
   configuration:

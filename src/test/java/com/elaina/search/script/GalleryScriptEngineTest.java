@@ -1,21 +1,27 @@
 package com.elaina.search.script;
+
+import java.lang.reflect.Constructor;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.config.script.ScriptExecutionLimits;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.script.engine.GalleryScriptEngine;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.error.ScriptNoDetailException;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptMeta;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.service.script.ScriptCredentialService;
 
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,9 +41,21 @@ class GalleryScriptEngineTest {
     @BeforeEach
     void setUp() {
         properties = new ScriptProperties();
-        properties.setTimeoutMillis(3000);
-        properties.setStatementLimit(2_000_000L);
         engine = new GalleryScriptEngine(properties);
+    }
+
+    @Test
+    @DisplayName("Spring 生产构造器必须注入凭据服务，避免脚本请求丢失已保存的登录态")
+    void should_inject_credential_service_in_spring_constructor() {
+        Constructor<?> constructor = Arrays.stream(GalleryScriptEngine.class.getConstructors())
+                .filter(candidate -> candidate.isAnnotationPresent(Autowired.class))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺少 @Autowired 构造器"));
+        List<Class<?>> parameterTypes = Arrays.asList(constructor.getParameterTypes());
+        assertTrue(parameterTypes.contains(ScriptCredentialService.class),
+                "生产构造器缺少 ScriptCredentialService");
+        assertTrue(parameterTypes.contains(AtsumeCacheManager.class),
+                "生产构造器缺少 AtsumeCacheManager");
     }
 
     @Test
@@ -147,7 +165,8 @@ class GalleryScriptEngineTest {
     @Test
     @DisplayName("安全约束：死循环被语句数限制拦截")
     void should_stop_infinite_loop_by_statement_limit() throws Exception {
-        properties.setStatementLimit(50_000L);
+        GalleryScriptEngine limited = new GalleryScriptEngine(properties, null, null, null,
+                ScriptExecutionLimits.DEFAULT.withStatementLimit(50_000L));
         String js = """
                 function search(keyword, page, opts) {
                   var i = 0;
@@ -156,7 +175,7 @@ class GalleryScriptEngineTest {
                 }
                 """;
         ScriptExecutionException e = assertThrows(ScriptExecutionException.class,
-                () -> engine.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
+                () -> limited.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
         System.out.println("STATEMENT_LIMIT_MSG=" + e.getMessage());
         assertTrue(e.getMessage().contains("超限") || e.getMessage().contains("运行错误"));
     }
@@ -164,8 +183,9 @@ class GalleryScriptEngineTest {
     @Test
     @DisplayName("安全约束：执行超时被 watchdog 强制中断")
     void should_interrupt_on_timeout() throws Exception {
-        properties.setTimeoutMillis(400);
-        properties.setStatementLimit(Long.MAX_VALUE / 2);
+        GalleryScriptEngine timed = new GalleryScriptEngine(properties, null, null, null,
+                ScriptExecutionLimits.DEFAULT.withTimeoutMillis(400)
+                        .withStatementLimit(Long.MAX_VALUE / 2));
         String js = """
                 function search(keyword, page, opts) {
                   var i = 0;
@@ -174,7 +194,7 @@ class GalleryScriptEngineTest {
                 }
                 """;
         assertThrows(ScriptExecutionException.class,
-                () -> engine.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
+                () -> timed.invokeSearch(definition(js), "x", 1, null, SearchContext.empty()));
     }
 
     @Test

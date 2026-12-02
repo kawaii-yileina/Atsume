@@ -1,11 +1,12 @@
 package com.elaina.search.script.doctor.pipeline.step;
 
-import com.elaina.search.model.enums.ScriptRevisionStatusEnum;
+import java.util.List;
+
+import com.elaina.search.model.enums.ScriptRevisionStatusEnum;import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
 import com.elaina.search.script.doctor.pipeline.engine.PipelineRecorder;
 import com.elaina.search.script.doctor.pipeline.graph.ScriptPipelineNodeId;
 import com.elaina.search.script.doctor.pipeline.PipelineStep;
-import com.elaina.search.script.doctor.pipeline.PipelineText;
 import com.elaina.search.script.doctor.pipeline.StepOutcome;
 import com.elaina.search.script.quality.QualityEvaluator;
 import com.elaina.search.script.quality.QualityReport;
@@ -46,6 +47,11 @@ public class QualityGateStep implements PipelineStep {
 
     @Override
     public StepOutcome execute(PipelineContext context) {
+        if (context.getEffectiveExecution() == null) {
+            // 前置步骤没留下实测结果时不能静默 NPE：按内部错误终止，时间线能看到明确原因
+            return StepOutcome.fail(FailureCause.INTERNAL_ERROR, "FAIL",
+                    "没有可评估的实测结果，内容质量无法检查", null, List.of());
+        }
         QualityReport report = qualityEvaluator.evaluate(
                 context.getMeta(), context.getEffectiveExecution().result());
         String detailJson = JsonUtils.toJson(report);
@@ -61,7 +67,8 @@ public class QualityGateStep implements PipelineStep {
                 : "内容质量未通过：" + PipelineText.firstLine(report.reasons());
         if (!report.passed()) {
             recorder.updateRevisionStatus(context.getRevisionId(), ScriptRevisionStatusEnum.QUALITY_FAILED);
-            return StepOutcome.fail("LOW", summary, detailJson, report.reasons());
+            return StepOutcome.fail(FailureCause.SCRIPT_DEFECT, "LOW", summary, detailJson,
+                    report.reasons());
         }
         return StepOutcome.pass("PASS", summary, detailJson);
     }

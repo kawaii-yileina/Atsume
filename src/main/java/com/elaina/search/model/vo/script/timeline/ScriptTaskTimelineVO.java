@@ -34,6 +34,26 @@ public class ScriptTaskTimelineVO implements Serializable {
     private Integer roundNo;
 
     /**
+     * 失败后保留的续跑节点标识；为空表示下次重试从生成脚本开始
+     */
+    private String resumeNode;
+
+    /**
+     * 续跑节点的中文名，前端直接展示
+     */
+    private String resumeNodeText;
+
+    /**
+     * 续跑时复用的修订 id
+     */
+    private Long resumeRevisionId;
+
+    /**
+     * 续跑时复用修订所属的轮次
+     */
+    private Integer resumeRoundNo;
+
+    /**
      * 结论代码：RUNNING / READY / READY_WITH_WARNING / FAILED / CANCELED
      */
     private String conclusionCode;

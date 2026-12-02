@@ -11,6 +11,7 @@ import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.context.SearchContext;
 
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -22,15 +23,28 @@ public class WorkGroupLookupImpl implements WorkGroupLookup {
     private final WorkDetailCache detailCache;
 
     @Override
-    @SuppressWarnings("unchecked")
     public WorkItem find(String title, String type, String workUrl, SearchContext context) {
-        if (title == null || title.isBlank() || type == null) {
+        if (StringUtils.isAnyBlank(title, type)) {
             return null;
         }
-        WorkItem cached = detailCache.getSourceGroup(type, title, context);
-        if (cached != null) {
-            return cached;
+        WorkItem grouped = detailCache.getOrLoadSourceGroup(type, title, context,
+                () -> lookup(title, type, workUrl, context));
+        // 空 sources 是“查过但没有匹配”的缓存标记，统一归一化为 null；
+        // 否则首次调用返回 null、后续调用返回空工作项，同一查询的语义会发生变化。
+        if (grouped == null || grouped.getSources() == null || grouped.getSources().isEmpty()) {
+            return null;
         }
+        return grouped;
+    }
+
+    /**
+     * 回源检索单个来源。
+     *
+     * 返回带空 sources 的工作项表示“查过但没有匹配”，用于缓存负结果；
+     * 数据源尚未注册时返回 null，不写缓存，等脚本加载后再重试。
+     */
+    @SuppressWarnings("unchecked")
+    private WorkItem lookup(String title, String type, String workUrl, SearchContext context) {
         TypedDataSource<?> dataSource = dataSourceRegistry.getDataSourceByType(type);
         if (dataSource == null) {
             return null;
@@ -41,6 +55,8 @@ public class WorkGroupLookupImpl implements WorkGroupLookup {
         } else {
             page = ((TypedDataSource<WorkItem>) dataSource).doSearch(title, 1, 10, context);
         }
+        // 结果集为空属于异常返回，不写负缓存，避免把一次抖动固定成“找不到”；
+        // 真正查询成功但没有匹配时，下方返回 notFound 标记用于缓存负结果。
         if (page.getRecords() == null) {
             return null;
         }
@@ -52,15 +68,14 @@ public class WorkGroupLookupImpl implements WorkGroupLookup {
                 continue;
             }
             if (containsSource(item, workUrl)) {
-                detailCache.putSourceGroup(type, title, context, item);
                 return item;
             }
             String itemTitle = normalizeTitle(item.getTitle());
             if (itemTitle.isEmpty()) {
                 continue;
             }
-            // 标题归一化后双向前缀匹配：源站常带季度/后缀（如"X 全国大会篇"），
-            // 精确匹配过于脆弱导致播放线路常年为空；短侧 ≥4 防止误匹配
+            // 标题归一化后双向前缀匹配：源站常带季度后缀（如“X 全国大会篇”），
+            // 精确匹配过于脆弱导致播放线路常年为空；标题过短时不做前缀匹配，防止误匹配。
             boolean matched = itemTitle.equals(normalized)
                     || (normalized.length() >= 4 && itemTitle.startsWith(normalized))
                     || (itemTitle.length() >= 4 && normalized.startsWith(itemTitle));
@@ -72,16 +87,15 @@ public class WorkGroupLookupImpl implements WorkGroupLookup {
                 }
             }
         }
-        if (best != null) {
-            detailCache.putSourceGroup(type, title, context, best);
-            return best;
-        }
-        detailCache.putSourceGroup(type, title, context, WorkItem.builder()
+        return best != null ? best : notFound(type, title);
+    }
+
+    private WorkItem notFound(String type, String title) {
+        return WorkItem.builder()
                 .contentType(type)
                 .title(title)
                 .sources(List.of())
-                .build());
-        return null;
+                .build();
     }
 
     private boolean containsSource(WorkItem item, String workUrl) {

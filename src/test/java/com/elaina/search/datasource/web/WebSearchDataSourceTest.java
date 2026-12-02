@@ -10,7 +10,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.datasource.web.engine.WebEngineRequest;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.script.engine.ScriptCookieStore;
@@ -28,11 +28,9 @@ class WebSearchDataSourceTest {
     private WebSearchDataSource dataSource(List<WebEngineStrategy> engines, ScriptCookieStore cookies) {
         WebEngineRegistry registry = new WebEngineRegistry(engines);
         registry.doInit();
-        CrawlerProperties properties = new CrawlerProperties();
-        properties.setCacheTtlMinutes(5);
         Executor direct = Runnable::run;
-        WebSearchDataSource dataSource = new WebSearchDataSource(registry, properties, direct, cookies);
-        dataSource.initCache();
+        WebSearchDataSource dataSource = new WebSearchDataSource(registry, direct, cookies,
+                new AtsumeCacheManager());
         return dataSource;
     }
 

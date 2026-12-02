@@ -7,7 +7,7 @@ import com.elaina.search.script.model.ScriptTargetMatcher;
 import com.elaina.search.service.script.ScriptDevAppService;
 import com.elaina.search.service.script.ScriptSourceService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.agent.tool.ToolMemoryId;
@@ -37,13 +37,13 @@ public class ScriptStudioTools {
     public String developOrFixSource(@ToolMemoryId String sessionId,
                                      @P("目标站点地址，如 https://example.com") String targetUrl,
                                      @P("需求：要抓取的内容与筛选维度，如“cosplay 图集，按角色标签筛选”") String requirement) {
-        if (StrUtil.isBlank(targetUrl)) {
+        if (StringUtils.isBlank(targetUrl)) {
             return "请提供目标站点地址";
         }
         try {
             ScriptDevTaskCreateRequest request = new ScriptDevTaskCreateRequest();
             request.setTargetUrl(targetUrl.trim());
-            request.setRequirement(StrUtil.trimToEmpty(requirement));
+            request.setRequirement(StringUtils.trimToEmpty(requirement));
             // 目标地址已有生效源 → 视为修复，否则新建；桌面版脚本完成后直接可启用。
             // 内置源不在 script_source 表里，还要查注册表，否则修复会被当成新建。
             String existingName = scriptSourceService.listActive().stream()
@@ -52,7 +52,7 @@ public class ScriptStudioTools {
                     .findFirst()
                     .orElseGet(() -> ScriptTargetMatcher.findScriptName(
                             scriptRegistry.getDefinitions(), targetUrl));
-            if (StrUtil.isNotBlank(existingName)) {
+            if (StringUtils.isNotBlank(existingName)) {
                 request.setKind("FIX");
                 request.setSourceScriptName(existingName);
             } else {

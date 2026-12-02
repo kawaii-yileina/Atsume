@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.config.script.ScriptDevLimits;
 import com.elaina.search.script.model.ScriptMeta;
 
 import lombok.RequiredArgsConstructor;
@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class RuleQualityEvaluator implements QualityEvaluator {
 
-    private final ScriptProperties properties;
+    private final ScriptDevLimits devLimits;
 
     @Override
     public QualityReport evaluate(ScriptMeta meta, Map<String, Object> result) {
@@ -77,7 +77,7 @@ public class RuleQualityEvaluator implements QualityEvaluator {
         }
 
         score = Math.max(score, 0);
-        boolean passed = score >= properties.getDevQualityMinScore();
+        boolean passed = score >= devLimits.qualityMinScore();
         if (passed && reasons.isEmpty()) {
             reasons.add("质量校验通过");
         }

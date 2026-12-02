@@ -6,7 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.discover.DiscoverProperties;
+import com.elaina.search.config.discover.DiscoverLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.utils.http.BangumiEndpointResolver;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
@@ -54,13 +55,13 @@ public class AnimeArchiveService {
 
     private final BangumiEndpointResolver endpointResolver;
 
-    public AnimeArchiveService(DiscoverProperties properties, ScriptProperties scriptProperties,
+    public AnimeArchiveService(ScriptProperties scriptProperties,
                                BangumiEndpointResolver endpointResolver) {
         this.endpointResolver = endpointResolver;
-        this.httpClient = SafeHttpClientFactory.create(properties.getRequestTimeoutMillis(),
+        this.httpClient = SafeHttpClientFactory.create(DiscoverLimits.REQUEST_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**

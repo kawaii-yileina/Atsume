@@ -7,14 +7,16 @@ import 'package:path/path.dart' as p;
 import 'package:webview_windows/webview_windows.dart';
 
 import '../../core/backend/backend_controller.dart';
+import '../../core/logging/app_logger.dart';
 import '../../design/tokens.dart';
-import '../shared/brand_header.dart';
 import 'model/gallery_models.dart';
+import 'widgets/gallery_detail/gallery_video_chrome.dart';
 
 /// 图集内嵌视频播放页。
 ///
-/// 源站给的是 iframe 播放器而不是统一格式的直链，所以这里用 WebView2
+/// 源站给的是播放器页面而不是统一格式的直链，所以这里用 WebView2
 /// 直接加载播放器，既保留源站控件，也能覆盖大多数第三方播放源。
+/// 直链媒体由 [GalleryFileVideoPage] 交给 libmpv 播放，不走这里。
 class GalleryVideoPage extends ConsumerStatefulWidget {
   const GalleryVideoPage({
     super.key,
@@ -49,9 +51,11 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
   }
 
   Future<void> _initialize() async {
+    AppLogger.instance.info('打开内嵌视频页：${widget.media.url}');
     try {
       final version = await WebviewController.getWebViewVersion();
       if (version == null || version.isEmpty) {
+        AppLogger.instance.warn('内嵌视频页无法启动：本机没有 WebView2 Runtime');
         if (mounted) {
           setState(() {
             _loading = false;
@@ -81,16 +85,21 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
             return;
           }
           setState(() => _loading = state == LoadingState.loading);
+          if (state == LoadingState.none) {
+            AppLogger.instance.info('内嵌视频页加载完成：${widget.media.url}');
+          }
         }),
       );
       _subscriptions.add(
         controller.onLoadError.listen((status) {
+          final message = _describeError(status);
+          AppLogger.instance.error('内嵌视频页加载失败：$status，地址：${widget.media.url}');
           if (!mounted) {
             return;
           }
           setState(() {
             _loading = false;
-            _error = '视频页加载失败：$status';
+            _error = '视频页加载失败：$message';
           });
         }),
       );
@@ -100,15 +109,25 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
       if (mounted) {
         setState(() => _initialized = true);
       }
-    } on PlatformException catch (error) {
+    } on PlatformException catch (error, stackTrace) {
+      AppLogger.instance.error(
+        '内嵌视频页启动失败（PlatformException）：${widget.media.url}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         setState(() {
           _loading = false;
           _error = '无法启动 WebView2：${error.message ?? error.code}';
         });
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
       // 插件内部错误不一定是 PlatformException；不能让页面停在加载态。
+      AppLogger.instance.error(
+        '内嵌视频页初始化失败：${widget.media.url}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         setState(() {
           _loading = false;
@@ -116,6 +135,32 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
         });
       }
     }
+  }
+
+  /// 把 WebView2 的错误枚举翻译成用户能理解的原因。
+  String _describeError(WebErrorStatus status) {
+    return switch (status) {
+      WebErrorStatus.WebErrorStatusHostNameNotResolved => '找不到播放器域名，请检查网络',
+      WebErrorStatus.WebErrorStatusCannotConnect => '无法连接播放器服务器',
+      WebErrorStatus.WebErrorStatusServerUnreachable => '播放器服务器不可达',
+      WebErrorStatus.WebErrorStatusTimeout => '播放器页面加载超时',
+      WebErrorStatus.WebErrorStatusConnectionAborted => '播放器页面连接被中断',
+      WebErrorStatus.WebErrorStatusConnectionReset => '播放器页面连接被重置',
+      WebErrorStatus.WebErrorStatusDisconnected => '网络已断开',
+      WebErrorStatus.WebErrorStatusOperationCanceled => '加载被取消',
+      WebErrorStatus.WebErrorStatusRedirectFailed => '播放器页面重定向失败',
+      WebErrorStatus.WebErrorStatusCertificateExpired => '播放器证书已过期',
+      WebErrorStatus.WebErrorStatusCertificateIsInvalid => '播放器证书无效',
+      WebErrorStatus.WebErrorStatusCertificateCommonNameIsIncorrect =>
+        '播放器证书与域名不匹配',
+      WebErrorStatus.WebErrorStatusValidAuthenticationCredentialsRequired =>
+        '播放器需要登录后才能访问',
+      WebErrorStatus.WebErrorStatusValidProxyAuthenticationRequired => '代理需要认证',
+      WebErrorStatus.WebErrorStatusErrorHTTPInvalidServerResponse =>
+        '播放器返回了无效响应',
+      WebErrorStatus.WebErrorStatusUnexpectedError => '播放器页面发生未知错误',
+      _ => '$status',
+    };
   }
 
   Future<void> _copyUrl() async {
@@ -131,6 +176,7 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
     if (!_initialized) {
       return;
     }
+    AppLogger.instance.info('重新加载内嵌视频页：${widget.media.url}');
     setState(() {
       _error = null;
       _loading = true;
@@ -144,6 +190,7 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
       await _reload();
       return;
     }
+    AppLogger.instance.info('重试打开内嵌视频页：${widget.media.url}');
     setState(() {
       _error = null;
       _loading = true;
@@ -173,7 +220,7 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
       backgroundColor: colors.ground,
       body: Column(
         children: <Widget>[
-          _VideoTopBar(
+          GalleryVideoTopBar(
             title: widget.title,
             sourceName: widget.sourceName,
             onBack: () => Navigator.of(context).pop(),
@@ -201,8 +248,8 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
                                 // 放行 unknown 等于对未知能力默认放行（fail-open）。
                                 permissionRequested: (url, kind, initiated) =>
                                     Future<WebviewPermissionDecision>.value(
-                                  WebviewPermissionDecision.deny,
-                                ),
+                                      WebviewPermissionDecision.deny,
+                                    ),
                               ),
                             if (_loading && _error == null)
                               const Center(
@@ -216,7 +263,7 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
                                 ),
                               ),
                             if (_error != null)
-                              _VideoError(
+                              GalleryVideoError(
                                 message: _error!,
                                 onCopy: _copyUrl,
                                 onRetry: _retry,
@@ -249,137 +296,6 @@ class _GalleryVideoPageState extends ConsumerState<GalleryVideoPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _VideoTopBar extends StatelessWidget {
-  const _VideoTopBar({
-    required this.title,
-    required this.sourceName,
-    required this.onBack,
-    required this.onCopy,
-    this.onReload,
-  });
-
-  final String title;
-  final String sourceName;
-  final VoidCallback onBack;
-  final VoidCallback onCopy;
-  final VoidCallback? onReload;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<AtsumeColors>()!;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      height: 66,
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      decoration: BoxDecoration(
-        color: colors.panel,
-        border: Border(bottom: BorderSide(color: colors.strong)),
-      ),
-      child: Row(
-        children: <Widget>[
-          IconButton(
-            onPressed: onBack,
-            tooltip: '返回图集',
-            icon: Icon(Icons.arrow_back, size: 20, color: colors.ink),
-            style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Text('视频', style: textTheme.labelLarge?.copyWith(fontSize: 12.5)),
-          const SizedBox(width: 10),
-          Text('/', style: textTheme.labelSmall),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              title.isEmpty ? '图集视频' : title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodyMedium?.copyWith(fontSize: 13),
-            ),
-          ),
-          if (sourceName.isNotEmpty)
-            Text(
-              sourceName,
-              style: textTheme.labelSmall?.copyWith(
-                fontSize: 9.5,
-                color: colors.muted,
-              ),
-            ),
-          const SizedBox(width: 12),
-          IconButton(
-            onPressed: onReload,
-            tooltip: '重新加载',
-            icon: Icon(Icons.refresh, size: 19, color: colors.muted),
-            style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
-            ),
-          ),
-          IconButton(
-            onPressed: onCopy,
-            tooltip: '复制视频地址',
-            icon: Icon(Icons.link, size: 19, color: colors.muted),
-            style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: AtsumeRadii.md),
-            ),
-          ),
-          const SizedBox(width: 10),
-          const SizedBox(width: 180, child: BrandHeader(compact: true)),
-        ],
-      ),
-    );
-  }
-}
-
-class _VideoError extends StatelessWidget {
-  const _VideoError({
-    required this.message,
-    required this.onCopy,
-    this.onRetry,
-  });
-
-  final String message;
-  final VoidCallback onCopy;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(color: Colors.white70),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                children: <Widget>[
-                  if (onRetry != null)
-                    OutlinedButton(onPressed: onRetry, child: const Text('重试')),
-                  OutlinedButton(
-                    onPressed: onCopy,
-                    child: const Text('复制视频地址'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

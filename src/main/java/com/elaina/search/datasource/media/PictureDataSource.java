@@ -12,7 +12,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.elaina.search.common.ErrorCode;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.entity.content.Picture;
-import com.elaina.search.config.search.CrawlerProperties;
+import com.elaina.search.config.search.limits.CrawlerLimits;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,12 +33,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Slf4j
-@RequiredArgsConstructor
 public class PictureDataSource implements TypedDataSource<Picture> {
 
     private static final String BING_IMAGE_URL = "https://cn.bing.com/images/search";
-
-    private final CrawlerProperties crawlerProperties;
 
     @Override
     public String getType() {
@@ -60,9 +57,9 @@ public class PictureDataSource implements TypedDataSource<Picture> {
                     .data("q", searchText)
                     .data("first", String.valueOf(first))
                     // SSRF/合规防护：固定域名 + 超时 + 响应体限长 + 禁自动重定向
-                    .timeout(crawlerProperties.getTimeoutMillis())
-                    .maxBodySize(crawlerProperties.getMaxBodySize())
-                    .userAgent(crawlerProperties.getUserAgent())
+                    .timeout(CrawlerLimits.TIMEOUT_MILLIS)
+                    .maxBodySize(CrawlerLimits.MAX_BODY_SIZE)
+                    .userAgent(CrawlerLimits.USER_AGENT)
                     .followRedirects(false)
                     .get();
         } catch (IOException e) {

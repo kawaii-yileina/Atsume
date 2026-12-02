@@ -14,7 +14,6 @@ import jakarta.annotation.PreDestroy;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.context.WebServerInitializedEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.stereotype.Component;
@@ -50,9 +49,8 @@ public class BackendInstanceFile implements ApplicationListener<WebServerInitial
      */
     private volatile Long ownedPid;
 
-    public BackendInstanceFile(
-            @Value("${atsume.local-api.instance-file:./data/backend.json}") String filePath) {
-        this.path = Paths.get(filePath).toAbsolutePath().normalize();
+    public BackendInstanceFile(LocalApiProperties properties) {
+        this.path = Paths.get(properties.getInstanceFile()).toAbsolutePath().normalize();
     }
 
     @Override

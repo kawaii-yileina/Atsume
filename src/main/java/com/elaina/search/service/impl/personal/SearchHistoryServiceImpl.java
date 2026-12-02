@@ -1,6 +1,5 @@
 package com.elaina.search.service.impl.personal;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -12,6 +11,10 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.cache.CacheName;
+import com.elaina.search.cache.TypedCache;
+import com.elaina.search.config.search.limits.SearchLimits;
 import com.elaina.search.config.search.SearchProperties;
 import com.elaina.search.manager.SensitiveWordManager;
 import com.elaina.search.mapper.personal.SearchHistoryMapper;
@@ -20,8 +23,6 @@ import com.elaina.search.model.vo.search.HotKeywordVO;
 import com.elaina.search.model.vo.search.SearchHistoryVO;
 import com.elaina.search.service.personal.SearchHistoryService;
 import com.elaina.search.service.personal.TasteProfileService;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,7 +31,7 @@ import org.springframework.stereotype.Service;
 /**
  * 搜索历史与热词实现。
  *
- * 热词走 Caffeine 本地缓存，避免每次打开搜索页都做一次分组统计（编码要求 §3 缓存策略）。
+ * 热词走统一本地缓存，避免每次打开搜索页都做一次分组统计。
  *
  * @author elaina
  */
@@ -61,20 +62,18 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
 
     private final TasteProfileService tasteProfileService;
 
-    private final Cache<String, List<HotKeywordVO>> insightCache;
+    private final TypedCache<List<HotKeywordVO>> insightCache;
 
     public SearchHistoryServiceImpl(SearchHistoryMapper searchHistoryMapper,
                                     SensitiveWordManager sensitiveWordManager,
                                     SearchProperties searchProperties,
-                                    TasteProfileService tasteProfileService) {
+                                    TasteProfileService tasteProfileService,
+                                    AtsumeCacheManager cacheManager) {
         this.searchHistoryMapper = searchHistoryMapper;
         this.sensitiveWordManager = sensitiveWordManager;
         this.searchProperties = searchProperties;
         this.tasteProfileService = tasteProfileService;
-        this.insightCache = Caffeine.newBuilder()
-                .expireAfterWrite(Duration.ofMinutes(Math.max(1, searchProperties.getHotCacheMinutes())))
-                .maximumSize(128)
-                .build();
+        this.insightCache = cacheManager.get(CacheName.HOT_KEYWORD);
     }
 
     @Override
@@ -103,7 +102,7 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
             // 搜索关键词也是口味画像的显式正反馈
             tasteProfileService.recordSearchKeyword(normalized);
             // 本机只保留最近 N 条，防止无限增长
-            searchHistoryMapper.trim(Math.max(1, searchProperties.getHistoryMaxPerUser()));
+            searchHistoryMapper.trim(Math.max(1, SearchLimits.HISTORY_MAX_PER_USER));
         } catch (RuntimeException e) {
             // 记录历史属于附加能力，失败不能影响搜索本身
             log.warn("记录搜索历史失败, reason={}", e.getClass().getSimpleName());
@@ -141,7 +140,7 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     public List<HotKeywordVO> listHot(int limit) {
         int safeLimit = clamp(limit, 1, HOT_LIMIT_MAX);
         String cacheKey = CACHE_PREFIX_HOT + safeLimit;
-        return insightCache.get(cacheKey, key -> queryAggregated(null, safeLimit));
+        return insightCache.getOrLoad(cacheKey, key -> queryAggregated(null, safeLimit));
     }
 
     @Override
@@ -160,7 +159,7 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
      * @param prefix 非空时只统计以该词开头的记录（前缀匹配走索引）
      */
     private List<HotKeywordVO> queryAggregated(String prefix, int limit) {
-        LocalDateTime since = LocalDateTime.now().minusDays(Math.max(1, searchProperties.getHotWindowDays()));
+        LocalDateTime since = LocalDateTime.now().minusDays(Math.max(1, SearchLimits.HOT_WINDOW_DAYS));
         QueryWrapper<SearchHistory> wrapper = Wrappers.<SearchHistory>query()
                 .select("keyword", "COUNT(*) AS cnt")
                 .ge("update_time", since)

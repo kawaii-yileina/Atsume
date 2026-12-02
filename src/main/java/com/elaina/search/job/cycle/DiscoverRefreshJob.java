@@ -1,5 +1,6 @@
 package com.elaina.search.job.cycle;
 
+import com.elaina.search.config.discover.DiscoverLimits;
 import com.elaina.search.service.discover.DiscoverService;
 
 import lombok.RequiredArgsConstructor;
@@ -22,8 +23,7 @@ public class DiscoverRefreshJob {
 
     private final DiscoverService discoverService;
 
-    @Scheduled(fixedDelayString = "${atsume.discover.refresh-interval-millis:3600000}",
-            initialDelay = 90_000L)
+    @Scheduled(fixedDelay = DiscoverLimits.REFRESH_INTERVAL_MILLIS, initialDelay = 90_000L)
     public void run() {
         try {
             discoverService.refreshIfExpired();

@@ -1,4 +1,5 @@
 package com.elaina.search.script.test;
+import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.model.ScriptMeta;
 import com.elaina.search.utils.http.NetUtils;
 
@@ -10,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -39,14 +41,19 @@ public class ScriptTestValidator {
 
     public TestReport validate(ScriptMeta meta, TestExecution executionA, TestExecution executionB) {
         List<String> problems = new ArrayList<>();
+        FailureCause failureCause = null;
+        // 两个关键词独立归因，再取更严重的一侧：一个脚本失败、一个源站失败时不能判成脚本缺陷。
         if (!executionA.success()) {
             problems.add("关键词 A 执行失败: " + executionA.error());
+            failureCause = ScriptRunFailureClassifier.classify(executionA);
         }
         if (!executionB.success()) {
             problems.add("关键词 B 执行失败: " + executionB.error());
+            failureCause = ScriptRunFailureClassifier.combine(failureCause,
+                    ScriptRunFailureClassifier.classify(executionB));
         }
         if (!problems.isEmpty()) {
-            return TestReport.fail(problems, 0, 0);
+            return TestReport.fail(failureCause, problems, 0, 0);
         }
 
         List<Map<String, Object>> itemsA = extractItems(executionA.result());
@@ -57,13 +64,17 @@ public class ScriptTestValidator {
         int countA = itemsA.size();
         int countB = itemsB.size();
         if (countA == 0 && countB == 0) {
-            return TestReport.fail(List.of("两个关键词均无结果，疑似脚本无效"), 0, 0);
+            // 执行成功但没有结果：先归为证据不足，由沙箱步骤结合关键词尝试次数决定是否重写
+            return TestReport.fail(FailureCause.INCONCLUSIVE,
+                    List.of("两个关键词均无结果"), 0, 0);
         }
 
         Set<String> allowedHosts = meta == null || meta.getAllowedHosts() == null
                 ? Set.of()
                 : meta.getAllowedHosts().stream().map(h -> h.toLowerCase(Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
 
+        // 每个条目至少要有一种 URL，且出现的所有 URL 都必须落在 allowedHosts；
+        // 只校验第一个 URL 会漏掉详情页或 CDN 域名未声明的问题。
         for (Map<String, Object> item : concat(itemsA, itemsB)) {
             if (problems.size() >= MAX_REPORTED_PROBLEMS) {
                 break;
@@ -185,7 +196,7 @@ public class ScriptTestValidator {
                 continue;
             }
             Map<String, Object> item = (Map<String, Object>) map;
-            String url = firstNonBlank(asString(item.get("url")), asString(item.get("detailUrl")));
+            String url = StringUtils.firstNonBlank(asString(item.get("url")), asString(item.get("detailUrl")));
             if (url != null) {
                 urls.add(url);
             }
@@ -213,7 +224,7 @@ public class ScriptTestValidator {
     private Set<String> keys(List<Map<String, Object>> items) {
         Set<String> keys = new LinkedHashSet<>();
         for (Map<String, Object> item : items) {
-            String url = firstNonBlank(asString(item.get("url")), asString(item.get("thumbUrl")));
+            String url = StringUtils.firstNonBlank(asString(item.get("url")), asString(item.get("thumbUrl")));
             if (url != null) {
                 keys.add(url);
             }
@@ -242,9 +253,5 @@ public class ScriptTestValidator {
         }
         String s = String.valueOf(value).trim();
         return s.isEmpty() || "null".equals(s) ? null : s;
-    }
-
-    private String firstNonBlank(String first, String second) {
-        return first != null ? first : second;
     }
 }

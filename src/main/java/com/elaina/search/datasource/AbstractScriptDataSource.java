@@ -15,6 +15,7 @@ import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptRegistry;
 
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -163,6 +164,8 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
         List<RankedItem<T>> ranked = new ArrayList<>();
         for (int sourceIndex = 0; sourceIndex < states.size(); sourceIndex++) {
             SourceState<T> state = states.get(sourceIndex);
+            // 用二分反解本来源在本页对应的局部下标区间，
+            // 避免页码很大时从 0 开始逐条累加。
             long firstIndex = lowerBound(states, sourceIndex, start);
             long pageEndExclusive = lowerBound(states, sourceIndex, endExclusive);
             if (pageEndExclusive <= firstIndex) {
@@ -211,6 +214,8 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
         List<RankedItem<T>> ranked = new ArrayList<>();
         for (int sourceIndex = 0; sourceIndex < sourceCount; sourceIndex++) {
             SourceState<T> state = states.get(sourceIndex);
+            // 每个来源在轮转序列里的起点不同（第 i 个来源从全局位置 i 开始），
+            // 用 ceilDiv 把“全局窗口起点”换算成各来源的局部起点。
             long firstIndex = ceilDiv(start - sourceIndex, sourceCount);
             long endExclusive = ceilDiv(start + pageSize - sourceIndex, sourceCount);
             if (endExclusive <= firstIndex) {
@@ -373,7 +378,7 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
      */
     protected final String displayNameOf(ScriptDefinition definition) {
         String displayName = definition.meta().getDisplayName();
-        return displayName == null || displayName.isBlank() ? definition.meta().getName() : displayName;
+        return StringUtils.isBlank(displayName) ? definition.meta().getName() : displayName;
     }
 
     /**
@@ -392,7 +397,7 @@ public abstract class AbstractScriptDataSource<T> implements TypedDataSource<T> 
         if (value instanceof Number number) {
             return number.longValue();
         }
-        if (value instanceof String text && !text.isBlank()) {
+        if (value instanceof String text && StringUtils.isNotBlank(text)) {
             try {
                 return Long.parseLong(text.trim());
             } catch (NumberFormatException ignored) {

@@ -65,6 +65,16 @@ public class ScriptDevTask implements Serializable {
 
     private String errorMessage;
 
+    /**
+     * 续跑起始节点（STATIC / AI_REVIEW / TEST / PAGINATION）；为空表示下次从头生成
+     */
+    private String resumeNode;
+
+    /**
+     * 续跑复用的修订 id；为空表示没有可续跑的脚本
+     */
+    private Long resumeRevisionId;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

@@ -1,5 +1,6 @@
 # 桌面版本地运行配置：单文件 SQLite，不依赖外部数据库和中间件。
 # 数据目录由 Flutter 启动器通过 ATSUME_DATA_DIR 注入，开发时回退到项目下的 data。
+# 部署参数覆盖写到 {ATSUME_DATA_DIR}/config/atsume.yml，密钥只通过环境变量注入。
 spring:
   datasource:
     driver-class-name: org.sqlite.JDBC
@@ -34,7 +35,6 @@ atsume:
   discover:
     # 放送表和本季热门每天刷新一次；应用启动后先读本地缓存，不阻塞首屏
     enabled: true
-    hot-size: 200
   fetch:
     # 脚本工坊需要观察用户新给的站点；只放开公网目标，SSRF 与内网拦截仍然生效
     allow-any-domain: true

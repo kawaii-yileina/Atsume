@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import cn.hutool.core.util.StrUtil;
 import com.elaina.search.model.GalleryItem;
 import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.dto.favorite.FavoriteExistsRequest;
@@ -95,12 +94,12 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         List<String> normalizedTags = sensitiveWordManager.desensitizeAll(
                         addRequest.getTags() == null ? List.of() : addRequest.getTags())
                 .stream()
-                .map(tag -> StrUtil.trimToEmpty(tag).toLowerCase())
-                .filter(StrUtil::isNotEmpty)
+                .map(tag -> StringUtils.trimToEmpty(tag).toLowerCase())
+                .filter(StringUtils::isNotEmpty)
                 .distinct()
                 .limit(10)
                 .toList();
-        String contentKey = StrUtil.trimToEmpty(addRequest.getContentKey());
+        String contentKey = StringUtils.trimToEmpty(addRequest.getContentKey());
         FavoriteItem existing = this.getBaseMapper().selectOneIncludeDelete(
                 addRequest.getContentType(), contentKey);
         if (existing != null) {
@@ -118,13 +117,13 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
             if (deleted || overwriteStatus) {
                 this.lambdaUpdate()
                         .eq(FavoriteItem::getId, existing.getId())
-                        .set(StrUtil.isNotBlank(addRequest.getSource()),
-                                FavoriteItem::getSource, StrUtil.trimToEmpty(addRequest.getSource()))
-                        .set(StrUtil.isNotBlank(addRequest.getTitle()),
-                                FavoriteItem::getTitle, StrUtil.trim(addRequest.getTitle()))
-                        .set(StrUtil.isNotBlank(addRequest.getCoverUrl()),
+                        .set(StringUtils.isNotBlank(addRequest.getSource()),
+                                FavoriteItem::getSource, StringUtils.trimToEmpty(addRequest.getSource()))
+                        .set(StringUtils.isNotBlank(addRequest.getTitle()),
+                                FavoriteItem::getTitle, StringUtils.trim(addRequest.getTitle()))
+                        .set(StringUtils.isNotBlank(addRequest.getCoverUrl()),
                                 FavoriteItem::getCoverUrl, addRequest.getCoverUrl())
-                        .set(StrUtil.isNotBlank(addRequest.getDetailUrl()),
+                        .set(StringUtils.isNotBlank(addRequest.getDetailUrl()),
                                 FavoriteItem::getDetailUrl, addRequest.getDetailUrl())
                         .set(!normalizedTags.isEmpty(),
                                 FavoriteItem::getTags, SearchTypeEnum.toJsonTags(normalizedTags))
@@ -136,9 +135,9 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
 
         FavoriteItem item = new FavoriteItem();
         item.setContentType(addRequest.getContentType());
-        item.setSource(StrUtil.trimToEmpty(addRequest.getSource()));
+        item.setSource(StringUtils.trimToEmpty(addRequest.getSource()));
         item.setContentKey(contentKey);
-        item.setTitle(StrUtil.trim(addRequest.getTitle()));
+        item.setTitle(StringUtils.trim(addRequest.getTitle()));
         item.setCoverUrl(addRequest.getCoverUrl());
         item.setDetailUrl(addRequest.getDetailUrl());
         item.setStatus(status);
@@ -251,10 +250,10 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         }
         // 历史数据可能存在空值或非法 JSON：解析失败按空标签处理，避免整页报错
         List<String> tags = List.of();
-        if (StrUtil.isNotBlank(item.getTags())) {
+        if (StringUtils.isNotBlank(item.getTags())) {
             try {
                 tags = JsonUtils.toList(item.getTags(), String.class).stream()
-                        .filter(StrUtil::isNotBlank)
+                        .filter(StringUtils::isNotBlank)
                         .map(String::trim)
                         .filter(tag -> tag.length() <= 32)
                         .toList();
@@ -292,7 +291,7 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
         // 参数兜底校验（类型白名单复用 add 的同一套约束）
         ThrowUtils.throwIf(!ALLOWED_TYPES.contains(addRequest.getContentType()),
                 ErrorCode.PARAMS_ERROR, "不支持收藏该类型内容");
-        String contentKey = StrUtil.trimToEmpty(addRequest.getContentKey());
+        String contentKey = StringUtils.trimToEmpty(addRequest.getContentKey());
         ThrowUtils.throwIf(contentKey.isEmpty(), ErrorCode.PARAMS_ERROR, "内容标识不能为空");
         FavoriteItem existing = this.getBaseMapper().selectOneIncludeDelete(addRequest.getContentType(), addRequest.getContentKey());
         if (existing != null) {
@@ -348,7 +347,7 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteItemMapper, Favorit
             return List.of();
         }
         List<String[]> pairs = items.stream()
-                .filter(item -> StrUtil.isNotBlank(item.getContentType()) && StrUtil.isNotBlank(item.getContentKey()))
+                .filter(item -> StringUtils.isNotBlank(item.getContentType()) && StringUtils.isNotBlank(item.getContentKey()))
                 .map(item -> new String[]{item.getContentType().trim(), item.getContentKey().trim()})
                 .toList();
         if (pairs.isEmpty()) {

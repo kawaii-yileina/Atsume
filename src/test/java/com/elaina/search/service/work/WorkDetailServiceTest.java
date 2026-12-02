@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,6 +16,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.cache.AtsumeCacheManager;
 import com.elaina.search.cache.WorkDetailCache;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.manager.WorkGroupLookup;
@@ -22,6 +24,7 @@ import com.elaina.search.model.WorkItem;
 import com.elaina.search.model.WorkSource;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.model.vo.captcha.CaptchaChallengeVO;
+import com.elaina.search.model.vo.work.WorkDetailVO;
 import com.elaina.search.model.vo.work.WorkSourceStreamVO;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.health.ScriptFailureKind;
@@ -38,6 +41,42 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class WorkDetailServiceTest {
+
+    @Test
+    @DisplayName("详情缓存命中后再次打开不再调用脚本")
+    void should_reuse_cached_detail() {
+        ScriptProperties properties = new ScriptProperties();
+        ScriptRegistry registry = mock(ScriptRegistry.class);
+        WorkGroupLookup lookup = mock(WorkGroupLookup.class);
+        WorkDetailCache cache = new WorkDetailCache(new AtsumeCacheManager());
+
+        ScriptMeta meta = new ScriptMeta();
+        meta.setName("age");
+        meta.setDisplayName("AGE动漫");
+        meta.setSearchType("anime");
+        meta.setAllowedHosts(List.of("example.com"));
+        ScriptDefinition definition = new ScriptDefinition(meta, null, "memory:age.js",
+                "function detail(url) { return {}; }");
+
+        when(registry.getDefinitions()).thenReturn(List.of(definition));
+        when(registry.invokeDetail(anyString(), anyString(), any())).thenReturn(Map.of(
+                "summary", Map.of("title", "示例作品", "contentType", "anime",
+                        "detailUrl", "https://example.com/detail/1"),
+                "units", List.of(),
+                "resources", List.of()));
+        when(lookup.find(anyString(), anyString(), any(), any())).thenReturn(null);
+
+        WorkDetailService service = new WorkDetailService(properties, registry, lookup, cache, null);
+
+        WorkDetailVO first = service.getWorkDetail("https://example.com/detail/1",
+                "示例作品", "anime", SearchContext.empty());
+        WorkDetailVO second = service.getWorkDetail("https://example.com/detail/1",
+                "示例作品", "anime", SearchContext.empty());
+
+        assertEquals("示例作品", first.getSummary().getTitle());
+        assertEquals("示例作品", second.getSummary().getTitle());
+        verify(registry, times(1)).invokeDetail(anyString(), anyString(), any());
+    }
 
     @Test
     @DisplayName("播放源探测遇到人机验证时标记来源，而不是普通失败")

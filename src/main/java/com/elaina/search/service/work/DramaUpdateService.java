@@ -7,7 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.elaina.search.config.discover.DiscoverProperties;
+import com.elaina.search.config.discover.DiscoverLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.utils.text.JsonUtils;
@@ -52,14 +53,11 @@ public class DramaUpdateService {
 
     private final OkHttpClient httpClient;
 
-    private final DiscoverProperties properties;
-
-    public DramaUpdateService(DiscoverProperties properties, ScriptProperties scriptProperties) {
-        this.properties = properties;
-        this.httpClient = SafeHttpClientFactory.create(properties.getRequestTimeoutMillis(),
+    public DramaUpdateService(ScriptProperties scriptProperties) {
+        this.httpClient = SafeHttpClientFactory.create(DiscoverLimits.REQUEST_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**
@@ -69,8 +67,8 @@ public class DramaUpdateService {
      * 因为“少几条”比“整块空白”更有用。
      */
     public List<DramaItem> fetch() {
-        String baseUrl = normalizeBaseUrl(properties.getDramaApiUrl());
-        int pages = Math.max(1, properties.getDramaFetchPages());
+        String baseUrl = normalizeBaseUrl(DiscoverLimits.DRAMA_API_URL);
+        int pages = Math.max(1, DiscoverLimits.DRAMA_FETCH_PAGES);
         Map<Long, DramaItem> items = new LinkedHashMap<>();
         for (int page = 1; page <= pages; page++) {
             List<DramaItem> pageItems;

@@ -1,13 +1,7 @@
 package com.elaina.search.service.work;
 
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Consumer;
 
 import com.elaina.search.model.enums.SearchTypeEnum;
@@ -26,6 +20,7 @@ import com.elaina.search.utils.http.policy.UrlPolicy;
 import com.elaina.search.utils.http.policy.UrlRejectedException;
 import com.elaina.search.utils.http.policy.UrlSafety;
 import com.elaina.search.cache.WorkDetailCache;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.manager.WorkGroupLookup;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
@@ -46,9 +41,9 @@ import com.elaina.search.script.health.ScriptHealthMonitor;
 import com.elaina.search.script.model.ScriptRegistry;
 import com.elaina.search.script.health.ScriptStage;
 import com.elaina.search.utils.text.UrlNormalizer;
-import com.elaina.search.utils.http.NetUtils;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -91,10 +86,6 @@ public class WorkDetailService {
 
     private final ScriptHealthMonitor healthMonitor;
 
-    public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry) {
-        this(scriptProperties, scriptRegistry, null, null, null, null);
-    }
-
     public WorkDetailService(ScriptProperties scriptProperties, ScriptRegistry scriptRegistry,
                              WorkGroupLookup workGroupLookup, WorkDetailCache detailCache,
                              AnimeMetadataService animeMetadataService) {
@@ -124,22 +115,63 @@ public class WorkDetailService {
         if (isBangumiSubject(workUrl)) {
             return getBangumiDetail(workUrl, context);
         }
-        WorkDetailVO cached = detailCache == null ? null : detailCache.getDetail(workUrl, context);
+        // 先读详情缓存：同一作品在短时间内重复打开时不必再次请求源站。
+        WorkDetailVO cached = readCachedDetail(workUrl, context);
         if (cached != null) {
-            refreshMissingAnimeMeta(cached, context);
             return cached;
         }
+        // 客户端可能只带标题、不带 URL：先用聚合结果补出主来源地址，再查一次缓存。
         WorkItem grouped = resolveGroupedWork(title, type, workUrl, context);
-        if (grouped != null && (workUrl == null || workUrl.isBlank())) {
+        if (grouped != null && StringUtils.isBlank(workUrl)) {
             workUrl = firstSourceUrl(grouped);
-            cached = detailCache == null ? null : detailCache.getDetail(workUrl, context);
+            cached = readCachedDetail(workUrl, context);
             if (cached != null) {
-                refreshMissingAnimeMeta(cached, context);
                 return cached;
             }
         }
+        String detailUrl = workUrl;
+        WorkItem groupedWork = grouped;
+        WorkDetailVO detail = detailCache.getOrLoadDetail(detailUrl, context,
+                () -> loadScriptDetail(detailUrl, groupedWork, context));
+        if (detail != null) {
+            refreshMissingAnimeMeta(detail, context);
+            return detail;
+        }
+        // 番剧详情抓不到时，用 Bangumi 元数据兜底返回作品信息，避免用户只看到“暂不支持”。
+        if (SearchTypeEnum.ANIME.getValue().equals(type) && animeMetadataService != null
+                && StringUtils.isNotBlank(title)) {
+            AnimeMetaVO meta = animeMetadataService.getByTitle(title);
+            if (meta != null && meta.getBangumiId() != null) {
+                List<WorkSource> sources = groupedWork == null || groupedWork.getSources() == null
+                        ? List.of() : groupedWork.getSources();
+                return bangumiDetail(meta, bangumiUrl(meta.getBangumiId()), sources);
+            }
+        }
+        throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "暂不支持该作品站点或详情为空");
+    }
+
+    /**
+     * 读取详情缓存；命中时补齐缺失的番剧元数据后返回。
+     */
+    private WorkDetailVO readCachedDetail(String workUrl, SearchContext context) {
+        WorkDetailVO cached = detailCache.getDetail(workUrl, context);
+        if (cached != null) {
+            refreshMissingAnimeMeta(cached, context);
+        }
+        return cached;
+    }
+
+    /**
+     * 回源加载详情。
+     *
+     * 没有匹配的脚本或脚本未返回详情时返回 null，交由调用方决定是否用 Bangumi 元数据兜底；
+     * 需要人机验证时直接抛业务异常，不把验证页当成“找不到作品”。
+     */
+    private WorkDetailVO loadScriptDetail(String workUrl, WorkItem grouped, SearchContext context) {
         URI uri = checkUrl(workUrl);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        // 按脚本声明的 allowedHosts 匹配：不能把详情 URL 交给没有声明该域名的脚本，
+        // 否则既绕不过出网白名单，也容易拿到错误站点的结构。
         for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
             if (!WORK_TYPES.contains(definition.meta().getSearchType()) || !definition.declaresDetail()) {
                 continue;
@@ -158,9 +190,6 @@ public class WorkDetailService {
                         detail.getSummary().setSources(grouped.getSources());
                     }
                     enrichAnimeMeta(detail);
-                    if (detailCache != null) {
-                        detailCache.putDetail(uri.toString(), context, detail);
-                    }
                     return detail;
                 }
             } catch (ScriptNoDetailException e) {
@@ -178,16 +207,7 @@ public class WorkDetailService {
                         definition.meta().getName(), NetUtils.maskUrl(uri.toString()), e.getMessage());
             }
         }
-        if (SearchTypeEnum.ANIME.getValue().equals(type) && animeMetadataService != null
-                && title != null && !title.isBlank()) {
-            AnimeMetaVO meta = animeMetadataService.getByTitle(title);
-            if (meta != null && meta.getBangumiId() != null) {
-                List<WorkSource> sources = grouped == null || grouped.getSources() == null
-                        ? List.of() : grouped.getSources();
-                return bangumiDetail(meta, bangumiUrl(meta.getBangumiId()), sources);
-            }
-        }
-        throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "暂不支持该作品站点或详情为空");
+        return null;
     }
 
     private String bangumiUrl(long subjectId) {
@@ -195,11 +215,19 @@ public class WorkDetailService {
     }
 
     private WorkDetailVO getBangumiDetail(String workUrl, SearchContext context) {
-        WorkDetailVO cached = detailCache == null ? null : detailCache.getDetail(workUrl, context);
-        if (cached != null && cached.getSummary() != null
-                && workUrl.equals(cached.getSummary().getDetailUrl())) {
-            return cached;
+        WorkDetailVO cached = detailCache.getDetail(workUrl, context);
+        if (cached != null) {
+            if (cached.getSummary() != null
+                    && workUrl.equals(cached.getSummary().getDetailUrl())) {
+                return cached;
+            }
+            // 缓存内容与请求地址不一致时丢弃，避免把错误详情反复返回给前端
+            detailCache.evictDetail(workUrl, context);
         }
+        return detailCache.getOrLoadDetail(workUrl, context, () -> loadBangumiDetail(workUrl));
+    }
+
+    private WorkDetailVO loadBangumiDetail(String workUrl) {
         long subjectId = bangumiSubjectId(workUrl);
         AnimeMetaVO meta = animeMetadataService == null ? null
                 : animeMetadataService.getBySubjectId(subjectId);
@@ -209,11 +237,7 @@ public class WorkDetailService {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR,
                     "没有获取到 Bangumi 番剧信息。请检查网络、代理或镜像设置后重试。");
         }
-        WorkDetailVO detail = bangumiDetail(meta, workUrl, List.of());
-        if (detailCache != null) {
-            detailCache.putDetail(workUrl, context, detail);
-        }
-        return detail;
+        return bangumiDetail(meta, workUrl, List.of());
     }
 
     private WorkDetailVO bangumiDetail(AnimeMetaVO meta, String workUrl, List<WorkSource> sources) {
@@ -254,7 +278,7 @@ public class WorkDetailService {
     }
 
     private boolean isBangumiSubject(String workUrl) {
-        if (workUrl == null || workUrl.isBlank()) {
+        if (StringUtils.isBlank(workUrl)) {
             return false;
         }
         try {
@@ -284,7 +308,7 @@ public class WorkDetailService {
             return;
         }
         enrichAnimeMeta(detail);
-        if (detail.getAnimeMeta() != null && detailCache != null) {
+        if (detail.getAnimeMeta() != null) {
             detailCache.putDetail(detail.getSummary().getDetailUrl(), context, detail);
         }
     }
@@ -299,17 +323,17 @@ public class WorkDetailService {
         if (meta == null) {
             return;
         }
-        if (meta.getCoverUrl() != null && !meta.getCoverUrl().isBlank()) {
+        if (StringUtils.isNotBlank(meta.getCoverUrl())) {
             detail.getSummary().setCoverUrl(meta.getCoverUrl());
         }
-        if (meta.getSummary() != null && !meta.getSummary().isBlank()) {
+        if (StringUtils.isNotBlank(meta.getSummary())) {
             detail.getSummary().setDescription(meta.getSummary());
         }
         String title = firstNonBlank(meta.getNameCn(), meta.getName());
-        if (title != null && !title.isBlank()) {
+        if (StringUtils.isNotBlank(title)) {
             detail.getSummary().setTitle(title);
         }
-        if (meta.getName() != null && !meta.getName().isBlank()) {
+        if (StringUtils.isNotBlank(meta.getName())) {
             detail.getSummary().setOriginalTitle(meta.getName());
         }
     }
@@ -363,7 +387,7 @@ public class WorkDetailService {
      * Bangumi 等非脚本页面返回 null，退回按标题搜索。
      */
     private WorkSource buildDetailSource(String detailUrl, String title, String type) {
-        if (detailUrl == null || detailUrl.isBlank() || type == null) {
+        if (StringUtils.isAnyBlank(detailUrl, type)) {
             return null;
         }
         String host = hostOf(detailUrl);
@@ -371,14 +395,10 @@ public class WorkDetailService {
             return null;
         }
         for (ScriptDefinition definition : scriptRegistry.getDefinitions()) {
-            if (!type.equals(definition.meta().getSearchType())) {
+            if (!type.equals(definition.meta().getSearchType()) || !NetUtils.hostAllowed(host, definition.meta().getAllowedHosts())) {
                 continue;
             }
-            if (!NetUtils.hostAllowed(host, definition.meta().getAllowedHosts())) {
-                continue;
-            }
-            String sourceName = definition.meta().getDisplayName() == null
-                    || definition.meta().getDisplayName().isBlank()
+            String sourceName = StringUtils.isBlank(definition.meta().getDisplayName())
                     ? definition.meta().getName() : definition.meta().getDisplayName();
             return WorkSource.builder()
                     .sourceName(sourceName)
@@ -403,6 +423,8 @@ public class WorkDetailService {
     }
 
     private WorkSourceStreamVO probeSource(WorkSource source, String type, SearchContext context) {
+        // 探测单个来源是否可播放：优先复用详情缓存，没有可播放地址时再调 detail，
+        // 最后对播放地址发一次轻量 HTTP 探测，200/206 才认为真的可用。
         long started = System.currentTimeMillis();
         ScriptDefinition definition = findDefinition(source, type, context);
         if (definition == null) {
@@ -414,14 +436,14 @@ public class WorkDetailService {
             List<WorkUnit> units = List.of();
             List<WorkResource> resources = List.of();
             String probeUrl = null;
-            WorkDetailVO cached = detailCache == null ? null
-                    : detailCache.getDetail(source.getDetailUrl(), context);
+            WorkDetailVO cached = detailCache.getDetail(source.getDetailUrl(), context);
             if (cached != null) {
                 units = cached.getUnits() == null ? List.of() : cached.getUnits();
                 resources = cached.getResources() == null ? List.of() : cached.getResources();
                 probeUrl = firstPlayableUrl(cached);
             }
             if (probeUrl == null) {
+                // 缓存可能只有条目、没有可播放地址（旧缓存或部分解析），这时重新调 detail。
                 Map<String, Object> detail = scriptRegistry.invokeDetail(
                         definition.meta().getName(), source.getDetailUrl(), scriptContext);
                 units = toUnits(detail.get("units"));
@@ -439,6 +461,7 @@ public class WorkDetailService {
                 return sourceEvent("FAILED", source, false,
                         System.currentTimeMillis() - started, "未解析到剧集地址", units, resources);
             }
+            // 只发探测请求，不下载媒体内容；200/206 说明地址当前可用。
             int status = probeHttp(probeUrl, definition, probeReferer(source, probeUrl));
             boolean available = status == 200 || status == 206;
             if (available) {
@@ -489,7 +512,7 @@ public class WorkDetailService {
     }
 
     private void notifyPlaybackSuccess(String scriptName) {
-        if (healthMonitor == null || scriptName == null || scriptName.isBlank()) {
+        if (healthMonitor == null || StringUtils.isBlank(scriptName)) {
             return;
         }
         try {
@@ -500,7 +523,7 @@ public class WorkDetailService {
     }
 
     private void notifyPlaybackFailure(String scriptName, ScriptFailureKind kind, String reason) {
-        if (healthMonitor == null || scriptName == null || scriptName.isBlank()) {
+        if (healthMonitor == null || StringUtils.isBlank(scriptName)) {
             return;
         }
         try {
@@ -511,7 +534,7 @@ public class WorkDetailService {
     }
 
     private void notifyVerification(String scriptName) {
-        if (healthMonitor == null || scriptName == null || scriptName.isBlank()) {
+        if (healthMonitor == null || StringUtils.isBlank(scriptName)) {
             return;
         }
         try {
@@ -547,7 +570,7 @@ public class WorkDetailService {
                                                  CaptchaChallengeCollector challenges) {
         List<CaptchaChallengeVO> found = challenges == null ? List.of() : challenges.snapshot();
         String url = source.getDetailUrl();
-        if (!found.isEmpty() && found.get(0).url() != null && !found.get(0).url().isBlank()) {
+        if (!found.isEmpty() && StringUtils.isNotBlank(found.get(0).url())) {
             url = found.get(0).url();
         }
         return WorkSourceStreamVO.builder()
@@ -606,9 +629,7 @@ public class WorkDetailService {
     }
 
     private void evictIfInvalid(WorkSource source, SearchContext context) {
-        if (detailCache != null) {
-            detailCache.evictDetail(source.getDetailUrl(), context);
-        }
+        detailCache.evictDetail(source.getDetailUrl(), context);
     }
 
     private String firstPlayableUrl(WorkDetailVO detail) {
@@ -694,7 +715,7 @@ public class WorkDetailService {
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(),
                 scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
         probeTransportCache = current;
         return current;
     }
@@ -704,7 +725,7 @@ public class WorkDetailService {
         headers.put("Range", "bytes=0-0");
         // 与视频代理使用同一套浏览器 UA，避免站点对探测 UA 返回 403。
         headers.put("User-Agent", SafeHttpClientFactory.BROWSER_USER_AGENT);
-        if (referer != null && !referer.isBlank()) {
+        if (StringUtils.isNotBlank(referer)) {
             headers.put("Referer", referer);
         }
         return new EgressRequest("GET", uri, headers, null);
@@ -756,8 +777,7 @@ public class WorkDetailService {
 
     private WorkItem resolveGroupedWork(String title, String type, String workUrl,
                                         SearchContext context) {
-        if (workGroupLookup == null || title == null || title.isBlank()
-                || type == null || !WORK_TYPES.contains(type)) {
+        if (workGroupLookup == null || !WORK_TYPES.contains(type)) {
             return null;
         }
         return workGroupLookup.find(title, type, workUrl, context);
@@ -766,7 +786,7 @@ public class WorkDetailService {
     private String firstSourceUrl(WorkItem item) {
         if (item.getSources() != null) {
             for (WorkSource source : item.getSources()) {
-                if (source.getDetailUrl() != null && !source.getDetailUrl().isBlank()) {
+                if (StringUtils.isNotBlank(source.getDetailUrl())) {
                     return source.getDetailUrl();
                 }
             }
@@ -805,7 +825,7 @@ public class WorkDetailService {
                 continue;
             }
             for (String item : definition.meta().getAllowedHosts()) {
-                if (item != null && !item.isBlank()) {
+                if (StringUtils.isNotBlank(item)) {
                     allowed.add(item.toLowerCase(Locale.ROOT));
                 }
             }
@@ -838,14 +858,14 @@ public class WorkDetailService {
             return null;
         }
         String title = asString(item.get("title"));
-        if (title == null || title.isBlank()) {
+        if (StringUtils.isBlank(title)) {
             return null;
         }
         String sourceName = definition.meta().getDisplayName() == null
                 || definition.meta().getDisplayName().isBlank()
                 ? definition.meta().getName() : definition.meta().getDisplayName();
         String contentType = asString(item.get("contentType"));
-        if (contentType == null || contentType.isBlank()) {
+        if (StringUtils.isBlank(contentType)) {
             contentType = definition.meta().getSearchType();
         }
         Object rawAttributes = item.get("attributes");
@@ -888,7 +908,7 @@ public class WorkDetailService {
             }
             Map<String, Object> unit = (Map<String, Object>) raw;
             String title = asString(unit.get("title"));
-            if (title == null || title.isBlank()) {
+            if (StringUtils.isBlank(title)) {
                 continue;
             }
             units.add(WorkUnit.builder()
@@ -931,7 +951,7 @@ public class WorkDetailService {
 
     private String firstNonBlank(String... values) {
         for (String value : values) {
-            if (value != null && !value.isBlank()) {
+            if (StringUtils.isNotBlank(value)) {
                 return value;
             }
         }
@@ -947,7 +967,7 @@ public class WorkDetailService {
     }
 
     private String safeUrl(String value) {
-        if (value == null || value.isBlank()) {
+        if (StringUtils.isBlank(value)) {
             return null;
         }
         return UrlNormalizer.isHttpUrl(value) ? value : null;
@@ -979,7 +999,7 @@ public class WorkDetailService {
         List<String> tags = new ArrayList<>();
         for (Object raw : list) {
             String tag = asString(raw);
-            if (tag != null && !tag.isBlank()) {
+            if (StringUtils.isNotBlank(tag)) {
                 tags.add(tag);
             }
             if (tags.size() >= 10) {

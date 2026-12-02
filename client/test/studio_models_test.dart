@@ -34,4 +34,61 @@ void main() {
     expect(source.health.lastFailureTime, isNotNull);
     expect(source.failureCount, 3);
   });
+
+  test('失败任务带续跑点：状态与提示都说清从哪个节点继续', () {
+    final task = StudioTask.fromJson(<String, dynamic>{
+      'id': 1,
+      'taskNo': 'SD1',
+      'status': 'FAILED',
+      'roundNo': 4,
+      'stage': 'FAILED',
+      'resumeNode': 'AI_REVIEW',
+      'resumeNodeText': '安全审核',
+      'resumeRevisionId': 6,
+    });
+
+    expect(task.canResume, isTrue);
+    expect(task.statusLabel, '失败·可续跑');
+    expect(task.resumeHint, contains('安全审核'));
+    expect(task.resumeHint, contains('不会重新生成'));
+  });
+
+  test('续跑中的任务：状态显示续跑中', () {
+    final task = StudioTask.fromJson(<String, dynamic>{
+      'id': 1,
+      'taskNo': 'SD1',
+      'status': 'RUNNING',
+      'roundNo': 4,
+      'stage': 'AI_REVIEW',
+      'resumeNode': 'AI_REVIEW',
+      'resumeNodeText': '安全审核',
+      'resumeRevisionId': 6,
+    });
+
+    expect(task.resuming, isTrue);
+    expect(task.statusLabel, '续跑中');
+    expect(task.stageLabel, '正在安全审核');
+  });
+
+  test('时间线带续跑点：结论与续跑轮次按契约映射', () {
+    final timeline = StudioTimeline.fromJson(<String, dynamic>{
+      'taskId': 1,
+      'taskNo': 'SD1',
+      'status': 'FAILED',
+      'stage': 'FAILED',
+      'roundNo': 4,
+      'conclusionCode': 'FAILED',
+      'conclusionText': '失败，可从「安全审核」续跑',
+      'nextAction': '点「续跑」会从「安全审核」继续，不会重新生成。',
+      'rounds': <dynamic>[],
+      'resumeNode': 'AI_REVIEW',
+      'resumeNodeText': '安全审核',
+      'resumeRevisionId': 6,
+      'resumeRoundNo': 4,
+    });
+
+    expect(timeline.canResume, isTrue);
+    expect(timeline.failed, isTrue);
+    expect(timeline.resumeRoundNo, 4);
+  });
 }

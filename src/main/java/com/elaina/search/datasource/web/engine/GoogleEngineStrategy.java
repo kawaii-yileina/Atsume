@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.elaina.search.config.search.CrawlerProperties;
 import com.elaina.search.datasource.web.AbstractWebEngineStrategy;
 import com.elaina.search.datasource.web.WebResult;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
@@ -26,14 +25,13 @@ public class GoogleEngineStrategy extends AbstractWebEngineStrategy {
 
     private static final String SEARCH_URL = "https://www.google.com/search?q=";
 
-    public GoogleEngineStrategy(CrawlerProperties crawlerProperties) {
-        this(crawlerProperties, null);
+    public GoogleEngineStrategy() {
+        this(null);
     }
 
     @Autowired
-    public GoogleEngineStrategy(CrawlerProperties crawlerProperties,
-                                BrowserPageFetcher browserPageFetcher) {
-        super(crawlerProperties, browserPageFetcher);
+    public GoogleEngineStrategy(BrowserPageFetcher browserPageFetcher) {
+        super(browserPageFetcher);
     }
 
     @Override

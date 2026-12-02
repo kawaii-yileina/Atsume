@@ -45,6 +45,17 @@ public interface ScriptDevTaskService {
     void markFailed(long id, String errorMessage);
 
     /**
+     * 结束任务并写入续跑点：下次重试从 resumeNode 继续，复用 resumeRevisionId 的脚本
+     */
+    void markFailedWithResume(long id, String errorMessage, String resumeNode,
+                              Long resumeRevisionId);
+
+    /**
+     * 清空续跑点（任务成功、重新生成或取消时调用）
+     */
+    void clearResumePoint(long id);
+
+    /**
      * 进行中（QUEUED/RUNNING）的任务数（并发校验）
      */
     int countActive();

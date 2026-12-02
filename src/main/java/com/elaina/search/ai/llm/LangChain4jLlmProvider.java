@@ -2,6 +2,8 @@ package com.elaina.search.ai.llm;
 
 import java.util.List;
 
+import com.elaina.search.ai.runtime.usage.ModelUsage;
+
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.ChatModel;
@@ -35,8 +37,14 @@ public class LangChain4jLlmProvider implements LlmProvider {
 
     @Override
     public String complete(String systemPrompt, String userPrompt) {
+        return completeWithUsage(systemPrompt, userPrompt).text();
+    }
+
+    @Override
+    public Completion completeWithUsage(String systemPrompt, String userPrompt) {
         ChatResponse response = chatModel.chat(List.of(
                 SystemMessage.from(systemPrompt), UserMessage.from(userPrompt)));
-        return response.aiMessage().text();
+        return new Completion(response.aiMessage().text(),
+                ModelUsage.from(response.tokenUsage()));
     }
 }

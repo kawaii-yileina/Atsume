@@ -3,18 +3,19 @@ package com.elaina.search.service.work;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
-
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.cache.CacheName;
+import com.elaina.search.cache.TypedCache;
 import com.elaina.search.utils.text.JsonUtils;
 import com.elaina.search.utils.http.SafeHttpClientFactory;
 import com.elaina.search.config.search.AnimeProperties;
+import com.elaina.search.config.search.limits.AnimeLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.vo.danmaku.DanmakuAnimeVO;
 import com.elaina.search.model.vo.danmaku.DanmakuEpisodeVO;
@@ -46,24 +47,19 @@ public class DanmakuService {
 
     private final OkHttpClient httpClient;
 
-    private final Cache<String, CacheEntry> cache;
+    private final TypedCache<DanmakuResultVO> cache;
 
-    private final Cache<String, DandanBangumi> bangumiCache;
+    private final TypedCache<DandanBangumi> bangumiCache;
 
-    public DanmakuService(AnimeProperties properties, ScriptProperties scriptProperties) {
+    public DanmakuService(AnimeProperties properties, ScriptProperties scriptProperties,
+                          AtsumeCacheManager cacheManager) {
         this.properties = properties;
-        this.httpClient = SafeHttpClientFactory.create(properties.getDanmakuTimeoutMillis(),
+        this.httpClient = SafeHttpClientFactory.create(AnimeLimits.DANMAKU_TIMEOUT_MILLIS,
                 scriptProperties.getProxyMode(),
                 scriptProperties.getProxyHost(), scriptProperties.getProxyPort(),
-                scriptProperties.getProxyBypassHosts());
-        this.cache = Caffeine.newBuilder()
-                .maximumSize(500)
-                .expireAfterWrite(Duration.ofSeconds(properties.getDanmakuCacheTtlSeconds()))
-                .build();
-        this.bangumiCache = Caffeine.newBuilder()
-                .maximumSize(300)
-                .expireAfterWrite(Duration.ofDays(1))
-                .build();
+                ScriptLimits.PROXY_BYPASS_HOSTS);
+        this.cache = cacheManager.get(CacheName.DANMAKU_QUERY);
+        this.bangumiCache = cacheManager.get(CacheName.DANMAKU_BANGUMI);
     }
 
     /** 弹弹play 需要开放平台凭据；未配置时源不可用。 */
@@ -167,9 +163,9 @@ public class DanmakuService {
             return List.of();
         }
         String key = "ep|" + id;
-        CacheEntry cached = cache.getIfPresent(key);
+        DanmakuResultVO cached = cache.get(key);
         if (cached != null) {
-            return cached.result.getComments();
+            return cached.getComments();
         }
         try {
             JsonNode root = getJson(API + "/api/v2/comment/" + id
@@ -178,8 +174,7 @@ public class DanmakuService {
                 return List.of();
             }
             List<DanmakuCommentVO> comments = parseComments(root);
-            cache.put(key, new CacheEntry(
-                    new DanmakuResultVO(true, "", comments), 0L));
+            cache.put(key, new DanmakuResultVO(true, "", comments));
             return comments;
         } catch (Exception e) {
             log.warn("dandan danmaku failed, episodeId={}, reason={}", id,
@@ -189,7 +184,7 @@ public class DanmakuService {
     }
 
     private DandanBangumi loadBangumi(long animeId) throws Exception {
-        DandanBangumi cached = bangumiCache.getIfPresent(String.valueOf(animeId));
+        DandanBangumi cached = bangumiCache.get(String.valueOf(animeId));
         if (cached != null) {
             return cached;
         }
@@ -264,13 +259,13 @@ public class DanmakuService {
             return new DanmakuResultVO(false, "未配置 DandanPlay 凭据", List.of());
         }
         String key = title + "|" + episode + "|" + (bangumiId == null ? "" : bangumiId);
-        CacheEntry cached = cache.getIfPresent(key);
+        DanmakuResultVO cached = cache.get(key);
         if (cached != null) {
-            return cached.result;
+            return cached;
         }
         DanmakuResultVO result = load(title, episode, bangumiId);
         if (result.getMessage() == null || result.getMessage().isBlank()) {
-            cache.put(key, new CacheEntry(result, 0L));
+            cache.put(key, result);
         }
         return result;
     }
@@ -386,8 +381,5 @@ public class DanmakuService {
 
     private record DandanBangumi(String title,
                                  List<DanmakuEpisodeVO> episodes) {
-    }
-
-    private record CacheEntry(DanmakuResultVO result, long expiresAt) {
     }
 }

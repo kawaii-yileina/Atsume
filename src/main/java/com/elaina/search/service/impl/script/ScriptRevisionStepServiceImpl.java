@@ -9,7 +9,7 @@ import com.elaina.search.model.entity.script.ScriptRevisionStep;
 import com.elaina.search.model.enums.ScriptRevisionStepStatusEnum;
 import com.elaina.search.service.script.ScriptRevisionStepService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,7 +68,7 @@ public class ScriptRevisionStepServiceImpl implements ScriptRevisionStepService 
             step.setStepId(stepId);
             step.setStepName(stepName);
             step.setStatus(status);
-            step.setSummary(StrUtil.maxLength(StrUtil.nullToEmpty(summary), 500));
+            step.setSummary(StringUtils.abbreviate(StringUtils.defaultString(summary), 500));
             step.setDetailJson(detailJson);
             step.setDurationMs(durationMs);
             step.setAttemptNo(1);
@@ -80,7 +80,7 @@ public class ScriptRevisionStepServiceImpl implements ScriptRevisionStepService 
                 .eq("id", existing.getId())
                 .set("step_name", stepName)
                 .set("status", status)
-                .set("summary", StrUtil.maxLength(StrUtil.nullToEmpty(summary), 500))
+                .set("summary", StringUtils.abbreviate(StringUtils.defaultString(summary), 500))
                 .set("detail_json", detailJson)
                 .set("duration_ms", durationMs)
                 .set("round_no", roundNo)

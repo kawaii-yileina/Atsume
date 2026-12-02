@@ -8,6 +8,7 @@ import java.util.Set;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.elaina.search.config.app.SubscriptionLimits;
 import com.elaina.search.config.app.SubscriptionProperties;
 import com.elaina.search.datasource.DataSourceRegistry;
 import com.elaina.search.datasource.TypedDataSource;
@@ -18,7 +19,6 @@ import com.elaina.search.model.entity.content.Picture;
 import com.elaina.search.model.entity.personal.Subscription;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -62,7 +62,7 @@ public class SubscriptionUpdateManager {
         if (!properties.isEnabled()) {
             return;
         }
-        LocalDateTime dueBefore = LocalDateTime.now().minusMinutes(properties.getPollIntervalMinutes());
+        LocalDateTime dueBefore = LocalDateTime.now().minusMinutes(SubscriptionLimits.POLL_INTERVAL_MINUTES);
         List<Subscription> dueList = subscriptionMapper.selectList(new LambdaQueryWrapper<Subscription>()
                 .and(wrapper -> wrapper
                         .isNull(Subscription::getLastSyncTime)
@@ -101,7 +101,7 @@ public class SubscriptionUpdateManager {
         update.setLastSyncTime(LocalDateTime.now());
         // 快照滚动为最新一页；首检仅建立基线（seen 为空），避免刚订阅就满屏红点
         update.setLastSeenKeys(JsonUtils.toJson(
-                currentKeys.stream().limit(properties.getSnapshotSize()).toList()));
+                currentKeys.stream().limit(SubscriptionLimits.SNAPSHOT_SIZE).toList()));
         if (!seen.isEmpty() && fresh > 0) {
             int newCount = Math.min(MAX_NEW_COUNT,
                     (subscription.getNewCount() == null ? 0 : subscription.getNewCount()) + (int) fresh);
@@ -126,14 +126,14 @@ public class SubscriptionUpdateManager {
             return webResult.url();
         }
         String json = JsonUtils.toJson(item);
-        // 超长 JSON 用 MD5 摘要压缩键长度；Spring 自带实现，避免为这一个方法引入 hutool-crypto
+        // 超长 JSON 用 MD5 摘要压缩键长度；Spring 自带实现，避免为这一个方法引入额外加密依赖
         return json.length() > 300
                 ? DigestUtils.md5DigestAsHex(json.getBytes(StandardCharsets.UTF_8))
                 : json;
     }
 
     private Set<String> parseSeenKeys(String json) {
-        if (StrUtil.isBlank(json)) {
+        if (StringUtils.isBlank(json)) {
             return Set.of();
         }
         try {

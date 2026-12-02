@@ -22,6 +22,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.config.script.ScriptExecutionLimits;
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.datasource.web.browser.BrowserPageFetcher;
 import com.elaina.search.model.captcha.CaptchaChallengeCollector;
@@ -230,6 +233,8 @@ public class GalleryScriptEngine {
 
     private final ScriptProperties properties;
 
+    private final ScriptExecutionLimits limits;
+
     /**
      * 出网护栏（限速 + 缓存）：引擎级共享，对同一主机的所有脚本执行统一限速
      */
@@ -252,36 +257,58 @@ public class GalleryScriptEngine {
     private final ScriptCredentialService credentialService;
 
     public GalleryScriptEngine(ScriptProperties properties) {
-        this(properties, null, null, null);
+        this(properties, null, null, null, ScriptExecutionLimits.DEFAULT);
+    }
+
+    public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                               ScriptCookieStore cookieStore,
+                               EgressAllowlistService egressAllowlist) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist,
+                ScriptExecutionLimits.DEFAULT);
+    }
+
+    public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                               ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
+                               ScriptExecutionLimits limits) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist, limits,
+                null, null, null);
     }
 
     @Autowired
     public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                                ScriptCookieStore cookieStore,
-                               EgressAllowlistService egressAllowlist) {
-        this(properties, browserPageFetcher, cookieStore, egressAllowlist, null);
-    }
-
-    public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
-                               ScriptCookieStore cookieStore,
                                EgressAllowlistService egressAllowlist,
-                               ScriptCredentialService credentialService) {
-        this(properties, browserPageFetcher, cookieStore, egressAllowlist, credentialService, null);
+                               ScriptCredentialService credentialService,
+                               AtsumeCacheManager cacheManager) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist,
+                ScriptExecutionLimits.DEFAULT, credentialService, null, cacheManager);
     }
 
-    /**
-     * 包内可见的测试构造器：允许注入出网层，避免测试真的出网。
-     * 生产环境走上面的构造器，由这里统一构建带代理和 TLS 配置的传输层。
-     */
     GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                         ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
                         ScriptCredentialService credentialService, EgressTransport transport) {
+        this(properties, browserPageFetcher, cookieStore, egressAllowlist,
+                ScriptExecutionLimits.DEFAULT, credentialService, transport, null);
+    }
+
+    /**
+     * 全参构造器：生产环境由 Spring 注入共享缓存管理器，测试可以注入出网层和自定义限制。
+     * 未注入管理器时创建独立实例，只用于测试。
+     */
+    GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
+                        ScriptCookieStore cookieStore, EgressAllowlistService egressAllowlist,
+                        ScriptExecutionLimits limits, ScriptCredentialService credentialService,
+                        EgressTransport transport, AtsumeCacheManager cacheManager) {
         this.properties = properties;
+        this.limits = limits;
         this.browserPageFetcher = browserPageFetcher;
         this.cookieStore = cookieStore;
         this.egressAllowlist = egressAllowlist;
         this.credentialService = credentialService;
-        this.egressGuard = new ScriptEgressGuard(properties);
+        // 测试构造器不注入管理器时使用独立实例；生产环境由 Spring 注入共享单例。
+        AtsumeCacheManager effectiveCacheManager =
+                cacheManager == null ? new AtsumeCacheManager() : cacheManager;
+        this.egressGuard = new ScriptEgressGuard(effectiveCacheManager, limits);
         // 真正构建传输层会加载 TLS/代理相关类；启动阶段不搜索就先不建，
         // 交给后台预热或第一次脚本执行。
         this.injectedTransport = transport;
@@ -354,18 +381,18 @@ public class GalleryScriptEngine {
         }
     }
 
-    private static EgressTransport buildTransport(ScriptProperties properties) {
+    private EgressTransport buildTransport(ScriptProperties properties) {
         // 出站代理：跟随系统 / 直连 / 手动，三种模式统一由 SafeHttpClientFactory 决定；
         // DNS 固定也在同一层，保证校验和连接使用同一次解析结果。
         log.info("script http outbound proxy mode={}, host={}:{}, bypass={}",
                 properties.getProxyMode(), properties.getProxyHost(),
-                properties.getProxyPort(), properties.getProxyBypassHosts());
+                properties.getProxyPort(), ScriptLimits.PROXY_BYPASS_HOSTS);
         return OkHttpEgressTransport.forRequests(
-                properties.getHttpTimeoutMillis(),
+                limits.httpTimeoutMillis(),
                 properties.getProxyMode(),
                 properties.getProxyHost(),
                 properties.getProxyPort(),
-                properties.getProxyBypassHosts());
+                ScriptLimits.PROXY_BYPASS_HOSTS);
     }
 
     /**
@@ -379,7 +406,16 @@ public class GalleryScriptEngine {
      */
     public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
                                             Map<String, Object> opts, SearchContext searchContext) {
-        Object result = runInSandbox(definition, searchContext, context -> {
+        return invokeSearch(definition, keyword, page, opts, searchContext, null);
+    }
+
+    /**
+     * 执行 search，并把本次请求的 HTTP 证据写入 evidence
+     */
+    public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
+                                            Map<String, Object> opts, SearchContext searchContext,
+                                            ScriptHttpEvidence evidence) {
+        Object result = runInSandbox(definition, searchContext, evidence, context -> {
             // 以 JSON 为桥接：Map → JSON → 原生 JS 对象，
             // 避免 Map 宿主对象属性访问语义差异（opts.tag 在 Map 上取不到）
             Value optsValue = toJsValue(context, opts);
@@ -444,7 +480,16 @@ public class GalleryScriptEngine {
     @SuppressWarnings("unchecked")
     public Map<String, Object> invokeDetail(ScriptDefinition definition, String url,
                                             SearchContext searchContext) {
-        Object result = runInSandbox(definition, searchContext, context -> {
+        return invokeDetail(definition, url, searchContext, null);
+    }
+
+    /**
+     * 执行 detail，并把本次请求的 HTTP 证据写入 evidence
+     */
+    public Map<String, Object> invokeDetail(ScriptDefinition definition, String url,
+                                            SearchContext searchContext,
+                                            ScriptHttpEvidence evidence) {
+        Object result = runInSandbox(definition, searchContext, evidence, context -> {
             Value fn = context.getBindings("js").getMember("detail");
             if (fn == null || !fn.canExecute()) {
                 throw new ScriptNoDetailException(definition.meta().getName());
@@ -469,11 +514,16 @@ public class GalleryScriptEngine {
      * 统一超时中断 / 资源超限 / 异常分类包装
      */
     private Object runInSandbox(ScriptDefinition definition, SandboxTask task) {
-        return runInSandbox(definition, SearchContext.empty(), task);
+        return runInSandbox(definition, SearchContext.empty(), null, task);
     }
 
     private Object runInSandbox(ScriptDefinition definition, SearchContext searchContext,
                                 SandboxTask task) {
+        return runInSandbox(definition, searchContext, null, task);
+    }
+
+    private Object runInSandbox(ScriptDefinition definition, SearchContext searchContext,
+                                ScriptHttpEvidence evidence, SandboxTask task) {
         if (!properties.isEnabled()) {
             throw new ScriptExecutionException("脚本功能已禁用");
         }
@@ -481,7 +531,7 @@ public class GalleryScriptEngine {
         Future<Object> future;
         try {
             future = sandboxExecutor.submit(() -> {
-                try (Context context = newSandboxContext(definition, searchContext)) {
+                try (Context context = newSandboxContext(definition, searchContext, evidence)) {
                     contextRef.set(context);
                     // 编译缓存 Source 在独立 Context 中求值（无跨请求状态）
                     context.eval(definition.source());
@@ -492,8 +542,9 @@ public class GalleryScriptEngine {
             // 队列满时快速失败，交给上层提示“稍后再试”，不能无限堆积任务。
             throw new ScriptExecutionException("脚本执行队列已满，请稍后再试", e);
         }
+        // 放到专用沙箱线程池执行，主线程只等结果；脚本死循环或阻塞不会占住任务线程。
         try {
-            return future.get(properties.getTimeoutMillis(), TimeUnit.MILLISECONDS);
+            return future.get(limits.timeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             // 超时兜底：中断沙箱线程上的脚本执行
             Context running = contextRef.get();
@@ -506,7 +557,7 @@ public class GalleryScriptEngine {
                 }
             }
             throw new ScriptExecutionException("脚本执行超时（"
-                    + properties.getTimeoutMillis() + "ms）: " + definition.meta().getName(), e);
+                    + limits.timeoutMillis() + "ms）: " + definition.meta().getName(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ScriptExecutionException("脚本执行被中断", e);
@@ -551,15 +602,33 @@ public class GalleryScriptEngine {
      */
     public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
                                             long page, Map<String, Object> opts) {
+        return invokeSearch(scriptName, content, keyword, page, opts, null);
+    }
+
+    /**
+     * 直接执行脚本原文的 search，并收集 HTTP 证据
+     */
+    public Map<String, Object> invokeSearch(String scriptName, String content, String keyword,
+                                            long page, Map<String, Object> opts,
+                                            ScriptHttpEvidence evidence) {
         return invokeSearch(buildDefinition(scriptName, content), keyword, page, opts,
-                SearchContext.empty());
+                SearchContext.empty(), evidence);
     }
 
     /**
      * 直接执行脚本原文的 detail(url)，用于脚本工坊试跑详情/播放解析。
      */
     public Map<String, Object> invokeDetail(String scriptName, String content, String url) {
-        return invokeDetail(buildDefinition(scriptName, content), url, SearchContext.empty());
+        return invokeDetail(scriptName, content, url, null);
+    }
+
+    /**
+     * 直接执行脚本原文的 detail(url)，并收集 HTTP 证据
+     */
+    public Map<String, Object> invokeDetail(String scriptName, String content, String url,
+                                            ScriptHttpEvidence evidence) {
+        return invokeDetail(buildDefinition(scriptName, content), url, SearchContext.empty(),
+                evidence);
     }
 
     private ScriptDefinition buildDefinition(String scriptName, String content) {
@@ -585,6 +654,11 @@ public class GalleryScriptEngine {
      * 注入受限主机对象 http/console，并施加语句数资源限制
      */
     private Context newSandboxContext(ScriptDefinition definition, SearchContext searchContext) {
+        return newSandboxContext(definition, searchContext, null);
+    }
+
+    private Context newSandboxContext(ScriptDefinition definition, SearchContext searchContext,
+                                      ScriptHttpEvidence evidence) {
         Context.Builder builder = Context.newBuilder("js")
                 .engine(engine())
                 // 仅允许访问显式 @HostAccess.Export 的主机方法
@@ -598,7 +672,7 @@ public class GalleryScriptEngine {
                 .allowPolyglotAccess(PolyglotAccess.NONE)
                 // 语句数限制：死循环/资源耗尽在引擎层被拦截
                 .resourceLimits(ResourceLimits.newBuilder()
-                        .statementLimit(properties.getStatementLimit(), null)
+                        .statementLimit(limits.statementLimit(), null)
                         .build());
         Context context = builder.build();
         Value bindings = context.getBindings("js");
@@ -630,7 +704,8 @@ public class GalleryScriptEngine {
                 definition == null || definition.meta() == null ? List.of()
                         : definition.meta().getChallengeIgnoreSelectors(),
                 definition == null || definition.meta() == null ? List.of()
-                        : definition.meta().getChallengeIgnoreText()));
+                        : definition.meta().getChallengeIgnoreText(),
+                evidence, limits));
         // 浏览器渲染按需使用，地址同样受 allowedHosts 与 SSRF 校验约束；
         // 只在静态 HTML 拿不到视频地址时调用，避免每次搜索都启动 Chrome。
         // 草稿脚本传 null：ScriptBrowser 会返回空串，不会使用带登录态的持久 profile。

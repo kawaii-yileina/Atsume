@@ -14,7 +14,7 @@ import com.elaina.search.service.script.ScriptRevisionService;
 import com.elaina.search.service.script.ScriptSourceService;
 import com.elaina.search.utils.text.PromptSafety;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.agent.tool.ToolMemoryId;
@@ -46,7 +46,7 @@ public class SubAgentTools {
 
     @Tool("审查一段数据源脚本的安全性与规范性，返回结论与问题清单；用户贴出脚本或怀疑脚本不安全时使用")
     public String reviewScript(@ToolMemoryId String sessionId, @P("脚本全文") String scriptContent) {
-        if (StrUtil.isBlank(scriptContent)) {
+        if (StringUtils.isBlank(scriptContent)) {
             return "请提供要审查的脚本内容";
         }
         if (!subAgentRunner.available(LlmRole.REVIEWER)) {
@@ -55,7 +55,7 @@ public class SubAgentTools {
         try {
             String raw = subAgentRunner.get(ScriptReviewSubAgent.class, LlmRole.REVIEWER)
                     .review(PromptSafety.wrapUntrusted("script",
-                            StrUtil.maxLength(scriptContent, SCRIPT_MAX_CHARS)))
+                            StringUtils.abbreviate(scriptContent, SCRIPT_MAX_CHARS)))
                     .content();
             ReviewVerdict verdict = ReviewVerdictParser.parse(raw, "reviewer");
             StringBuilder report = new StringBuilder(verdict.safe() ? "审查结论：安全" : "审查结论：不安全");
@@ -73,7 +73,7 @@ public class SubAgentTools {
     @Tool("诊断脚本数据源为什么失败，返回原因与处置建议；listScriptSources 显示某源异常时调用")
     public String diagnoseScriptSource(@ToolMemoryId String sessionId,
                                        @P("脚本名，来自 listScriptSources") String scriptName) {
-        String name = StrUtil.trimToEmpty(scriptName);
+        String name = StringUtils.trimToEmpty(scriptName);
         ScriptDefinition definition = scriptRegistry.getDefinition(name);
         if (definition == null) {
             return "脚本不存在: " + scriptName + "（可用脚本见 listScriptSources）";
@@ -88,8 +88,8 @@ public class SubAgentTools {
                 + "，连续失败次数=" + failures
                 + "，源状态=" + (source == null ? "未知" : source.getStatus())
                 + "，需要登录凭据=" + definition.meta().isRequiresAuth()
-                + "，最近测试=" + (latest == null ? "无" : StrUtil.blankToDefault(latest.getTestStatus(), "无"))
-                + "，最近质量=" + (latest == null ? "无" : StrUtil.blankToDefault(latest.getQualityStatus(), "无"));
+                + "，最近测试=" + (latest == null ? "无" : StringUtils.defaultIfBlank(latest.getTestStatus(), "无"))
+                + "，最近质量=" + (latest == null ? "无" : StringUtils.defaultIfBlank(latest.getQualityStatus(), "无"));
 
         if (!subAgentRunner.available(LlmRole.DOCTOR)) {
             return "脚本 " + name + " 健康数据：" + health + "（诊断模型不可用，以上为原始数据）";
@@ -97,7 +97,7 @@ public class SubAgentTools {
         try {
             String advice = subAgentRunner.get(SourceDiagnoseSubAgent.class, LlmRole.DOCTOR)
                     .diagnose(health).content();
-            return "脚本源诊断（" + name + "）：\n" + StrUtil.blankToDefault(advice, "暂无诊断结果").strip();
+            return "脚本源诊断（" + name + "）：\n" + StringUtils.defaultIfBlank(advice, "暂无诊断结果").strip();
         } catch (RuntimeException e) {
             log.warn("diagnoseScriptSource failed, sessionId={}, reason={}", sessionId, e.getMessage());
             return "脚本 " + name + " 健康数据：" + health + "（诊断失败：" + e.getMessage() + "）";

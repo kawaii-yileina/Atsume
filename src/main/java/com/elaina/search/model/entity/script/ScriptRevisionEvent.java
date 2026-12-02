@@ -46,7 +46,18 @@ public class ScriptRevisionEvent implements Serializable {
 
     private String model;
 
+    /**
+     * 输入 + 输出 token 合计，兼容旧数据；新数据同时写入下面的分项字段。
+     */
     private Integer tokens;
+
+    private Integer tokensInput;
+
+    private Integer tokensOutput;
+
+    private Integer tokensCacheRead;
+
+    private Integer tokensCacheWrite;
 
     private Long durationMs;
 

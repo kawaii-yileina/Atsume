@@ -1,5 +1,6 @@
 package com.elaina.search.script.doctor.pipeline.engine;
 
+import com.elaina.search.script.doctor.pipeline.FailureCause;
 import com.elaina.search.script.doctor.pipeline.OutcomeKind;
 import com.elaina.search.script.doctor.pipeline.graph.EdgeEffect;
 import com.elaina.search.script.doctor.pipeline.graph.ScriptPipelineNodeId;
@@ -65,10 +66,20 @@ public class ScriptPipelineConfiguration {
         graph.edge(ScriptPipelineNodeId.PAGINATION.getName(), OutcomeKind.SKIP).to(ScriptPipelineNodeId.QUALITY.getName()).withEffect(EdgeEffect.warnOnce());
 
         // ---------- 所有节点共用的兜底规则 ----------
-        // 检查没通过：结束本轮，把失败原因交给下一轮重新生成。
-        // 把“失败后重试”放在默认边上，是因为 6 个检查步骤的处理方式完全一样，
-        // 单独写 6 条同样的边只会让配置变长，读起来更累。
-        graph.defaultOn(OutcomeKind.FAIL).retryRound();
+        // 脚本自身的问题：结束本轮，带着反馈交给下一轮重新生成
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.SCRIPT_DEFECT).retryRound();
+        // 源站问题、模型服务不可用：结束任务，保留当前脚本和续跑点
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.SOURCE_UNAVAILABLE).failTask();
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.SOURCE_DENIED).failTask();
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.MODEL_UNAVAILABLE).failTask();
+        // 模型输出不合法：在当前节点重试一次，仍失败才结束任务
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.MODEL_OUTPUT_INVALID).retryStep(2);
+        // 预算耗尽：保留当前脚本和续跑点，调整预算或稍后可继续验证
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.BUDGET_EXCEEDED).failTask();
+        // 内部错误：在当前节点重试一次，仍失败才结束任务
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.INTERNAL_ERROR).retryStep(2);
+        // 执行成功但零结果且证据不足：结束任务，下一轮用更多关键词从沙箱实测续跑
+        graph.defaultOn(OutcomeKind.FAIL, FailureCause.INCONCLUSIVE).failTask();
         // 生成模型不可用这类问题重试也没用，直接结束任务，避免白跑几轮
         graph.defaultOn(OutcomeKind.TERMINAL_FAIL).abortTask();
         // 用户取消或这次运行被更新的运行取代：立刻停，任务保持取消态

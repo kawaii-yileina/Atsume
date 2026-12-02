@@ -28,14 +28,6 @@ class GalleryDownloadResult {
 class GalleryDownloadService {
   const GalleryDownloadService();
 
-  static const Set<String> _videoExtensions = <String>{
-    '.mp4',
-    '.webm',
-    '.mov',
-    '.mkv',
-    '.m4v',
-  };
-
   /// 只允许这些扩展名落盘。
   ///
   /// 扩展名来自远端 URL，不能直接信任：恶意图集可以返回 01.exe / 01.bat，
@@ -52,7 +44,7 @@ class GalleryDownloadService {
 
   static final Set<String> _safeExtensions = <String>{
     ..._imageExtensions,
-    ..._videoExtensions,
+    ...GalleryMedia.videoFileExtensions,
   };
 
   Future<GalleryDownloadResult> downloadImages({
@@ -125,9 +117,11 @@ class GalleryDownloadService {
     String sourceUrl = '',
   }) async {
     final extension = _extensionFor(media.url, fallback: '');
-    if (!_videoExtensions.contains(extension)) {
+    if (!media.isDownloadableVideo ||
+        !GalleryMedia.videoFileExtensions.contains(extension)) {
       throw const GalleryDownloadException(
-        '这个视频是源站内嵌播放器，没有可直接保存的文件地址。可以先收藏，再回到源站观看。',
+        '这个视频没有可直接保存的文件地址（流式播放或内嵌播放器）。'
+        '可以先用应用内播放，或回到源站观看。',
       );
     }
     final folder = await _prepareFolder(directory, title,
@@ -137,9 +131,7 @@ class GalleryDownloadService {
     return folder.path;
   }
 
-  bool isDirectVideo(GalleryMedia media) {
-    return _videoExtensions.contains(_extensionFor(media.url, fallback: ''));
-  }
+  bool isDownloadableVideo(GalleryMedia media) => media.isDownloadableVideo;
 
   Future<Directory> _prepareFolder(
     String directory,

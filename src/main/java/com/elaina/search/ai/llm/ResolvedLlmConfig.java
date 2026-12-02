@@ -1,6 +1,6 @@
 package com.elaina.search.ai.llm;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * 解析后的 LLM 角色配置（合并 DB 覆盖 / 配置文件 / atsume.ai 回退）
@@ -25,8 +25,8 @@ public record ResolvedLlmConfig(LlmRole role, String baseUrl, String apiKey, Str
      */
     public boolean usable() {
         return enabled
-                && StrUtil.isNotBlank(baseUrl)
-                && StrUtil.isNotBlank(apiKey)
-                && StrUtil.isNotBlank(model);
+                && StringUtils.isNotBlank(baseUrl)
+                && StringUtils.isNotBlank(apiKey)
+                && StringUtils.isNotBlank(model);
     }
 }

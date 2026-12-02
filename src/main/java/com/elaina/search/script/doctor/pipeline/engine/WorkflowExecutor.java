@@ -1,5 +1,7 @@
 package com.elaina.search.script.doctor.pipeline.engine;
 
+import com.elaina.search.ai.trace.LlmCallContext;
+import com.elaina.search.ai.trace.LlmCallScope;
 import com.elaina.search.script.doctor.pipeline.PipelineContext;
 import com.elaina.search.script.doctor.pipeline.RoundResult;
 import com.elaina.search.script.doctor.pipeline.StepOutcome;
@@ -42,7 +44,9 @@ public class WorkflowExecutor {
         int maxTransitions = Math.max(MIN_MAX_TRANSITIONS, graph.size() * 4);
         int transitions = 0;
         boolean firstExecutedStep = true;
-        String nodeId = graph.startNodeId();
+        // 续跑时从失败节点开始；普通运行使用图的默认起点
+        String nodeId = context.getStartNodeId() == null
+                ? graph.startNodeId() : context.getStartNodeId();
 
         while (true) {
             // 每个节点边界都检查取消：用户点了取消之后不再启动下一个会联网或调模型的步骤
@@ -52,12 +56,20 @@ public class WorkflowExecutor {
 
             WorkflowNode node = graph.node(nodeId);
             boolean applicable = node.isApplicable(context);
-            StepOutcome outcome = applicable
-                    ? stepExecutor.execute(context, node.step(), firstExecutedStep)
-                    : StepOutcome.notApplicable(node.id());
+            StepOutcome outcome;
             if (applicable) {
+                // 步骤执行期间把任务、修订、轮次和步骤写进模型调用作用域，审计记录才能定位到具体环节
+                LlmCallContext callContext = LlmCallContext
+                        .scriptTask(taskId(context), context.getRoundNo())
+                        .withRevision(context.getRevisionId() > 0 ? context.getRevisionId() : null)
+                        .withStep(context.getRoundNo(), node.id());
+                try (LlmCallScope.Handle ignored = LlmCallScope.open(callContext)) {
+                    outcome = stepExecutor.execute(context, node.step(), firstExecutedStep);
+                }
                 // 第一个真正执行的步骤负责把任务从排队推进到执行中
                 firstExecutedStep = false;
+            } else {
+                outcome = StepOutcome.notApplicable(node.id());
             }
 
             GraphRoute route = graph.route(node.id(), outcome, context);
@@ -71,5 +83,12 @@ public class WorkflowExecutor {
             }
             return ((GraphRoute.Finish) route).result();
         }
+    }
+
+    /**
+     * 任务 ID 可能为空（理论上不应发生），审计记录允许缺失，不让作用域构造打断流程。
+     */
+    private Long taskId(PipelineContext context) {
+        return context.getTask() == null ? null : context.getTask().getId();
     }
 }

@@ -21,7 +21,7 @@ import com.elaina.search.model.vo.script.LlmConfigVO;
 import com.elaina.search.script.crypto.CredentialCipher;
 import com.elaina.search.service.llm.LlmConfigService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -54,7 +54,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
         LlmConfigEntity row = selectByRole(role);
         if (row != null) {
             String apiKey = null;
-            if (StrUtil.isNotBlank(row.getApiKeyCipher())) {
+            if (StringUtils.isNotBlank(row.getApiKeyCipher())) {
                 try {
                     apiKey = credentialCipher.decrypt(row.getApiKeyCipher());
                 } catch (RuntimeException e) {
@@ -68,7 +68,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
                     row.getEnabled() == null || row.getEnabled(), "DB");
         }
         LlmRoleConfig file = roleConfig(role);
-        if (file != null && StrUtil.isNotBlank(file.getBaseUrl()) && StrUtil.isNotBlank(file.getModel())) {
+        if (file != null && StringUtils.isNotBlank(file.getBaseUrl()) && StringUtils.isNotBlank(file.getModel())) {
             return new ResolvedLlmConfig(role, file.getBaseUrl(), file.getApiKey(), file.getModel(),
                     file.getTemperature(), file.getMaxTokens(), file.getTimeoutSeconds(), true, "CONFIG");
         }
@@ -111,17 +111,17 @@ public class LlmConfigServiceImpl implements LlmConfigService {
         LlmConfigEntity existing = selectByRole(role);
         LlmConfigEntity entity = existing == null ? new LlmConfigEntity() : existing;
         entity.setRole(role.getValue());
-        entity.setBaseUrl(StrUtil.trim(request.getBaseUrl()));
-        entity.setModel(StrUtil.trim(request.getModel()));
+        entity.setBaseUrl(StringUtils.trim(request.getBaseUrl()));
+        entity.setModel(StringUtils.trim(request.getModel()));
         entity.setTemperature(BigDecimal.valueOf(request.getTemperature()));
         entity.setMaxTokens(request.getMaxTokens());
         entity.setTimeoutSeconds(request.getTimeoutSeconds());
         entity.setEnabled(request.getEnabled() == null || request.getEnabled());
-        if (StrUtil.isNotBlank(request.getApiKey())) {
+        if (StringUtils.isNotBlank(request.getApiKey())) {
             ThrowUtils.throwIf(!credentialCipher.isEnabled(), ErrorCode.OPERATION_ERROR,
                     "服务端未配置加密密钥（atsume.script.credential-key），无法保存 API Key");
             entity.setApiKeyCipher(credentialCipher.encrypt(request.getApiKey().trim()));
-        } else if (existing == null || StrUtil.isBlank(existing.getApiKeyCipher())) {
+        } else if (existing == null || StringUtils.isBlank(existing.getApiKeyCipher())) {
             throw new com.elaina.search.exception.BusinessException(
                     ErrorCode.PARAMS_ERROR, "首次配置必须提供 API Key");
         }
@@ -155,7 +155,7 @@ public class LlmConfigServiceImpl implements LlmConfigService {
     }
 
     private String mask(String apiKey) {
-        if (StrUtil.isBlank(apiKey)) {
+        if (StringUtils.isBlank(apiKey)) {
             return "未配置";
         }
         if (apiKey.length() <= 4) {

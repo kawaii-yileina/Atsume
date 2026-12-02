@@ -87,6 +87,51 @@ public sealed interface EdgeTarget {
     }
 
     /**
+     * 结束本轮并结束整个任务，同时记录失败节点和归因。
+     * 归因可续跑时，编排器会据此写入续跑点，下次重试复用当前修订。
+     */
+    record FailTask() implements EdgeTarget {
+
+        @Override
+        public GraphRoute resolve(Context context) {
+            recordFailure(context);
+            return new GraphRoute.Finish(new RoundResult.TerminalFailed(context.outcome().summary()));
+        }
+    }
+
+    /**
+     * 在当前节点原地重试，最多执行 maxAttempts 次（含第一次）。
+     * 超过上限后按终止处理，并记录续跑点。
+     */
+    record RetryStep(int maxAttempts) implements EdgeTarget {
+
+        public RetryStep {
+            if (maxAttempts < 1) {
+                throw new IllegalStateException("节点重试次数至少为 1");
+            }
+        }
+
+        @Override
+        public GraphRoute resolve(Context context) {
+            if (context.pipeline().currentAttempt() < maxAttempts) {
+                return new GraphRoute.Next(context.fromId());
+            }
+            recordFailure(context);
+            return new GraphRoute.Finish(new RoundResult.TerminalFailed(context.outcome().summary()));
+        }
+    }
+
+    /**
+     * 记录失败节点和归因，供编排器生成续跑点与用户可读原因
+     */
+    private static void recordFailure(Context context) {
+        context.pipeline().setFailedStepId(context.fromId());
+        if (context.outcome() instanceof StepOutcome.Fail fail) {
+            context.pipeline().setFailureCause(fail.cause());
+        }
+    }
+
+    /**
      * 用户取消或运行代次失效，任务保持取消态
      */
     record AbortRound() implements EdgeTarget {

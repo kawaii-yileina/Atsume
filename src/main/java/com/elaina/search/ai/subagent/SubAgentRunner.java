@@ -8,6 +8,7 @@ import com.elaina.search.ai.tools.ToolGuards;
 import com.elaina.search.ai.llm.LlmProviderRegistry;
 import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.ai.AiLimits;
 import com.elaina.search.config.ai.AiProperties;
 import com.elaina.search.exception.ThrowUtils;
 
@@ -67,7 +68,7 @@ public class SubAgentRunner {
                 "子 Agent 模型不可用: " + role.getValue());
         AiServices<T> builder = AiServices.builder(iface)
                 .chatModel(model)
-                .maxToolCallingRoundTrips(Math.max(aiProperties.getMaxToolCalls(), 1))
+                .maxToolCallingRoundTrips(Math.max(AiLimits.MAX_TOOL_CALLS, 1))
                 .hallucinatedToolNameStrategy(request -> ToolExecutionResultMessage.from(request,
                         "工具 '" + request.name() + "' 不存在。请使用已提供的工具，或直接给出结论。"))
                 .toolArgumentsErrorHandler((error, context) -> ToolErrorHandlerResult.text(

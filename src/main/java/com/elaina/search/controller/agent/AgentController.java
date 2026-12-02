@@ -7,6 +7,8 @@ import java.util.concurrent.TimeUnit;
 import com.elaina.search.ai.agent.AgentChatResponse;
 import com.elaina.search.ai.agent.AgentChatService;
 import com.elaina.search.ai.agent.AgentSessionService;
+import com.elaina.search.ai.trace.LlmCallContext;
+import com.elaina.search.ai.trace.LlmCallScope;
 import com.elaina.search.common.BaseResponse;
 import com.elaina.search.common.ResultUtils;
 import com.elaina.search.exception.BusinessException;
@@ -63,12 +65,14 @@ public class AgentController {
         String sessionKey = body.sessionId();
         try {
             TokenStream stream = agentChatService.prepareAndStream(sessionKey, body.message());
-            stream.onPartialResponse(text -> send(emitter, "delta", text))
-                    .onToolExecuted(execution -> send(emitter, "tool",
-                            execution.request() == null ? "" : execution.request().name()))
-                    .onCompleteResponse(response -> completeStream(emitter, sessionKey, response, body.message()))
-                    .onError(error -> failStream(emitter, sessionKey, error))
-                    .start();
+            try (LlmCallScope.Handle ignored = LlmCallScope.open(LlmCallContext.chat(sessionKey))) {
+                stream.onPartialResponse(text -> send(emitter, "delta", text))
+                        .onToolExecuted(execution -> send(emitter, "tool",
+                                execution.request() == null ? "" : execution.request().name()))
+                        .onCompleteResponse(response -> completeStream(emitter, sessionKey, response, body.message()))
+                        .onError(error -> failStream(emitter, sessionKey, error))
+                        .start();
+            }
         } catch (BusinessException e) {
             // 模型未配置等业务异常通过 SSE error 事件返回，避免前端拿到无响应的连接。
             send(emitter, "error", e.getMessage());

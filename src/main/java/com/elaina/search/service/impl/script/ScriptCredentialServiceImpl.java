@@ -10,7 +10,7 @@ import com.elaina.search.model.entity.script.SourceCredential;
 import com.elaina.search.script.crypto.CredentialCipher;
 import com.elaina.search.service.script.ScriptCredentialService;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,8 +35,8 @@ public class ScriptCredentialServiceImpl implements ScriptCredentialService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveCredential(String host, String scriptName, String plainCredential) {
-        ThrowUtils.throwIf(StrUtil.isBlank(host), ErrorCode.PARAMS_ERROR, "host 不能为空");
-        ThrowUtils.throwIf(StrUtil.isBlank(plainCredential), ErrorCode.PARAMS_ERROR, "凭据不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(host), ErrorCode.PARAMS_ERROR, "host 不能为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(plainCredential), ErrorCode.PARAMS_ERROR, "凭据不能为空");
         ThrowUtils.throwIf(!credentialCipher.isEnabled(), ErrorCode.OPERATION_ERROR,
                 "凭据功能未启用，请检查是否配置了加密密钥");
         String cipherText = credentialCipher.encrypt(plainCredential);
@@ -58,7 +58,7 @@ public class ScriptCredentialServiceImpl implements ScriptCredentialService {
     @Override
     @Transactional(readOnly = true)
     public String getCredential(String host) {
-        if (!credentialCipher.isEnabled() || StrUtil.isBlank(host)) {
+        if (!credentialCipher.isEnabled() || StringUtils.isBlank(host)) {
             return null;
         }
         SourceCredential entity = selectByHost(host);

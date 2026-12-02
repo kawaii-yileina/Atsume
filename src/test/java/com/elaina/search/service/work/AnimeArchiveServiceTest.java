@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.elaina.search.config.bangumi.BangumiProperties;
-import com.elaina.search.config.discover.DiscoverProperties;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.utils.http.BangumiEndpointResolver;
 import com.elaina.search.utils.text.JsonUtils;
@@ -27,7 +26,7 @@ class AnimeArchiveServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AnimeArchiveService(new DiscoverProperties(), new ScriptProperties(),
+        service = new AnimeArchiveService(new ScriptProperties(),
                 new BangumiEndpointResolver(new BangumiProperties()));
     }
 

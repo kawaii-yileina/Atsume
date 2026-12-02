@@ -13,6 +13,7 @@ import java.util.Objects;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.discover.DiscoverLimits;
 import com.elaina.search.config.discover.DiscoverProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.mapper.discover.DiscoverCacheMapper;
@@ -185,7 +186,7 @@ public class DiscoverServiceImpl implements DiscoverService {
     private DiscoverArchiveFeedVO loadArchive(List<Integer> years, int pages, boolean force) {
         List<Integer> selected = resolveYears(years);
         int pageCount = resolvePages(pages);
-        int maxPages = Math.max(pageCount, properties.getArchiveMaxPagesPerYear());
+        int maxPages = Math.max(pageCount, DiscoverLimits.ARCHIVE_MAX_PAGES_PER_YEAR);
         LocalDateTime now = LocalDateTime.now();
         Map<Long, DiscoverAnimeVO> merged = new LinkedHashMap<>();
         List<Integer> failed = new ArrayList<>();
@@ -253,7 +254,7 @@ public class DiscoverServiceImpl implements DiscoverService {
         List<ArchiveItem> fetched = animeArchiveService.fetchPage(year, page);
         List<DiscoverAnimeVO> items = fetched.stream().map(this::toVo).toList();
         saveCache(archiveCacheKey(year, page), JsonUtils.toJson(items),
-                properties.getArchiveCacheTtlSeconds());
+                DiscoverLimits.ARCHIVE_CACHE_TTL_SECONDS);
         return items;
     }
 
@@ -261,9 +262,9 @@ public class DiscoverServiceImpl implements DiscoverService {
      * 页数限制在「1 到每年上限」之间；非法值退回首次加载的页数。
      */
     private int resolvePages(int pages) {
-        int max = Math.max(1, properties.getArchiveMaxPagesPerYear());
+        int max = Math.max(1, DiscoverLimits.ARCHIVE_MAX_PAGES_PER_YEAR);
         if (pages <= 0) {
-            return Math.min(max, Math.max(1, properties.getArchiveInitialPages()));
+            return Math.min(max, Math.max(1, DiscoverLimits.ARCHIVE_INITIAL_PAGES));
         }
         return Math.min(max, pages);
     }
@@ -276,7 +277,7 @@ public class DiscoverServiceImpl implements DiscoverService {
      */
     private List<Integer> resolveYears(List<Integer> years) {
         int maxYear = LocalDate.now().getYear() - 1;
-        int minYear = Math.min(properties.getArchiveMinYear(), maxYear);
+        int minYear = Math.min(DiscoverLimits.ARCHIVE_MIN_YEAR, maxYear);
         LinkedHashSet<Integer> selected = new LinkedHashSet<>();
         if (years != null) {
             for (Integer year : years) {
@@ -295,7 +296,7 @@ public class DiscoverServiceImpl implements DiscoverService {
 
     private List<Integer> availableYears() {
         int maxYear = LocalDate.now().getYear() - 1;
-        int minYear = Math.min(properties.getArchiveMinYear(), maxYear);
+        int minYear = Math.min(DiscoverLimits.ARCHIVE_MIN_YEAR, maxYear);
         List<Integer> years = new ArrayList<>(maxYear - minYear + 1);
         for (int year = maxYear; year >= minYear; year--) {
             years.add(year);
@@ -321,8 +322,8 @@ public class DiscoverServiceImpl implements DiscoverService {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
-        double priorVotes = Math.max(1, properties.getArchivePriorVotes());
-        double priorScore = properties.getArchivePriorScore();
+        double priorVotes = Math.max(1, DiscoverLimits.ARCHIVE_PRIOR_VOTES);
+        double priorScore = DiscoverLimits.ARCHIVE_PRIOR_SCORE;
         return items.stream()
                 .sorted((left, right) -> {
                     int byWeight = Double.compare(
@@ -463,7 +464,7 @@ public class DiscoverServiceImpl implements DiscoverService {
         List<CalendarDay> days = animeCalendarService.fetch();
         DiscoverAnimeFeedVO feed = buildFeed(days);
         // 缓存存官方封面地址，返回给前端前再按当前镜像配置替换
-        saveCache(ANIME_CACHE_KEY, JsonUtils.toJson(feed), properties.getCacheTtlSeconds());
+        saveCache(ANIME_CACHE_KEY, JsonUtils.toJson(feed), DiscoverLimits.CACHE_TTL_SECONDS);
         return applyCoverMirror(feed);
     }
 
@@ -477,7 +478,7 @@ public class DiscoverServiceImpl implements DiscoverService {
                 .stale(false)
                 .items(items.stream().map(this::toDramaVo).toList())
                 .build();
-        saveCache(DRAMA_CACHE_KEY, JsonUtils.toJson(feed), properties.getDramaCacheTtlSeconds());
+        saveCache(DRAMA_CACHE_KEY, JsonUtils.toJson(feed), DiscoverLimits.DRAMA_CACHE_TTL_SECONDS);
         return feed;
     }
 
@@ -548,7 +549,7 @@ public class DiscoverServiceImpl implements DiscoverService {
                 .updatedAt(LocalDateTime.now().toString())
                 .stale(false)
                 .week(week)
-                .hot(rankHot(new ArrayList<>(all.values()), properties.getHotSize()))
+                .hot(rankHot(new ArrayList<>(all.values()), DiscoverLimits.HOT_SIZE))
                 .build();
     }
 

@@ -21,7 +21,7 @@ import com.elaina.search.service.script.ScriptRevisionService;
 import com.elaina.search.service.script.ScriptSourceService;
 import com.elaina.search.utils.text.JsonUtils;
 
-import cn.hutool.core.util.StrUtil;
+import org.apache.commons.lang3.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -75,7 +75,7 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
     public ReviewVerdict aiReview(long revisionId) {
         ScriptRevision revision = revisionService.getById(revisionId);
         ThrowUtils.throwIf(revision == null, ErrorCode.NOT_FOUND_ERROR, "修订不存在");
-        ThrowUtils.throwIf(StrUtil.isBlank(revision.getContent()), ErrorCode.PARAMS_ERROR, "修订内容为空");
+        ThrowUtils.throwIf(StringUtils.isBlank(revision.getContent()), ErrorCode.PARAMS_ERROR, "修订内容为空");
         ThrowUtils.throwIf(!scriptReviewer.available(), ErrorCode.OPERATION_ERROR, "审核模型不可用");
         // 模型调用可能长达 120 秒，绝不能包在写事务里：桌面端连接池只有 4 个连接，
         // 事务期间会一直占着连接，并且 SQLite 在 WAL 下容易升级成 BUSY_SNAPSHOT。
@@ -154,6 +154,11 @@ public class ScriptAdminServiceImpl implements ScriptAdminService {
                 .status(event.getStatus())
                 .summary(event.getSummary())
                 .model(event.getModel())
+                .tokens(event.getTokens())
+                .tokensInput(event.getTokensInput())
+                .tokensOutput(event.getTokensOutput())
+                .tokensCacheRead(event.getTokensCacheRead())
+                .tokensCacheWrite(event.getTokensCacheWrite())
                 .durationMs(event.getDurationMs())
                 .createTime(event.getCreateTime())
                 .build();

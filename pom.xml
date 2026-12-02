@@ -22,7 +22,6 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
-        <hutool.version>5.8.27</hutool.version>
         <jsoup.version>1.17.2</jsoup.version>
         <guava.version>33.1.0-jre</guava.version>
         <okhttp.version>4.12.0</okhttp.version>
@@ -77,13 +76,6 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Utils：只引入实际用到的 hutool 子模块（StrUtil），
-             不引入 hutool-all，避免把 HTTP、加密、JSON、邮件等整套打包进桌面版 -->
-        <dependency>
-            <groupId>cn.hutool</groupId>
-            <artifactId>hutool-core</artifactId>
-            <version>${hutool.version}</version>
-        </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-lang3</artifactId>
@@ -124,11 +116,12 @@
             <type>pom</type>
         </dependency>
 
-        <!-- Rhino：仅用于脚本静态扫描的 AST 解析（A4.1 §9.3 L1，规范要求 AST 而非正则） -->
+        <!-- Rhino：仅用于脚本静态扫描的 AST 解析（A4.1 §9.3 L1，规范要求 AST 而非正则）。
+             1.9.0 补齐展开、可选链、空值合并等 ES6+ 语法；async/await 仍不支持，由 ScriptLanguageGuide 明确拒绝。 -->
         <dependency>
             <groupId>org.mozilla</groupId>
             <artifactId>rhino</artifactId>
-            <version>1.7.15</version>
+            <version>1.9.0</version>
         </dependency>
 
         <dependency>

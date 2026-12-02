@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.config.script.ScriptExecutionLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.utils.http.egress.EgressRequest;
@@ -105,10 +106,10 @@ class ScriptHttpClientTest {
     @DisplayName("响应超过上限时明确报错，不返回半截内容")
     void should_reject_oversized_response() {
         ScriptProperties properties = properties();
-        properties.setMaxBodySize(8);
+        ScriptExecutionLimits limits = ScriptExecutionLimits.DEFAULT.withMaxBodySize(8);
         StubTransport transport = new StubTransport();
         transport.enqueue(200, "{\"ok\":true}", Map.of("content-type", "application/json"));
-        ScriptHttpClient client = client(properties, egressGuard(), transport, List.of(HOST));
+        ScriptHttpClient client = client(properties, limits, egressGuard(), transport, List.of(HOST));
 
         ScriptExecutionException error = assertThrows(ScriptExecutionException.class,
                 () -> client.get("https://" + HOST + "/api"));
@@ -119,10 +120,10 @@ class ScriptHttpClientTest {
     @DisplayName("正好读满上限时正常返回")
     void should_accept_response_exactly_at_limit() {
         ScriptProperties properties = properties();
-        properties.setMaxBodySize(11);
+        ScriptExecutionLimits limits = ScriptExecutionLimits.DEFAULT.withMaxBodySize(11);
         StubTransport transport = new StubTransport();
         transport.enqueue(200, "{\"ok\":true}", Map.of("content-type", "application/json"));
-        ScriptHttpClient client = client(properties, egressGuard(), transport, List.of(HOST));
+        ScriptHttpClient client = client(properties, limits, egressGuard(), transport, List.of(HOST));
 
         String json = client.get("https://" + HOST + "/api");
         assertEquals("{\"ok\":true}", JsonUtils.readTree(json).path("body").asText());
@@ -132,9 +133,9 @@ class ScriptHttpClientTest {
     @DisplayName("请求体超过上限时不发请求")
     void should_reject_oversized_post_body() {
         ScriptProperties properties = properties();
-        properties.setMaxBodySize(3);
+        ScriptExecutionLimits limits = ScriptExecutionLimits.DEFAULT.withMaxBodySize(3);
         StubTransport transport = new StubTransport();
-        ScriptHttpClient client = client(properties, egressGuard(), transport, List.of(HOST));
+        ScriptHttpClient client = client(properties, limits, egressGuard(), transport, List.of(HOST));
 
         ScriptExecutionException error = assertThrows(ScriptExecutionException.class,
                 () -> client.post("https://" + HOST + "/x", "abcd"));
@@ -178,7 +179,7 @@ class ScriptHttpClientTest {
         properties.setAllowedHosts(List.of(HOST, otherHost));
         ScriptHttpClient client = new ScriptHttpClient(properties, egressGuard(), transport,
                 List.of(HOST, otherHost), null, null, null, null, null,
-                Map.of(HOST, "sid=secret"), null, null);
+                Map.of(HOST, "sid=secret"), null, null, ScriptExecutionLimits.DEFAULT);
 
         client.get("https://" + HOST + "/api");
         client.get("https://" + otherHost + "/api");
@@ -202,8 +203,14 @@ class ScriptHttpClientTest {
 
     private ScriptHttpClient client(ScriptProperties properties, ScriptEgressGuard egressGuard,
                                     EgressTransport transport, List<String> allowedHosts) {
+        return client(properties, ScriptExecutionLimits.DEFAULT, egressGuard, transport, allowedHosts);
+    }
+
+    private ScriptHttpClient client(ScriptProperties properties, ScriptExecutionLimits limits,
+                                    ScriptEgressGuard egressGuard, EgressTransport transport,
+                                    List<String> allowedHosts) {
         return new ScriptHttpClient(properties, egressGuard, transport, allowedHosts,
-                null, null, null, null, null, Map.of(), null, null);
+                null, null, null, null, null, Map.of(), null, null, limits);
     }
 
     /**

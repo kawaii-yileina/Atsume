@@ -3,6 +3,7 @@ package com.elaina.search.service.egress;
 import java.util.List;
 import java.util.Locale;
 
+import com.elaina.search.config.script.ScriptLimits;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptMeta;
@@ -94,7 +95,7 @@ public class EgressHostPolicy {
         if (egressAllowlist != null && egressAllowlist.isAllowed(host)) {
             return true;
         }
-        return properties.getCredentialImageHosts().containsKey(host);
+        return ScriptLimits.CREDENTIAL_IMAGE_HOSTS.containsKey(host);
     }
 
     private boolean scriptAllows(ScriptMeta meta, String host) {

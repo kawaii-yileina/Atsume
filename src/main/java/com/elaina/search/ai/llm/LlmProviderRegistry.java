@@ -1,13 +1,17 @@
 package com.elaina.search.ai.llm;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.ai.trace.LlmCallRecorder;
+import com.elaina.search.config.ai.LlmProperties;
 import com.elaina.search.service.llm.LlmConfigService;
 
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -30,6 +34,11 @@ public class LlmProviderRegistry {
 
     private final LlmProperties llmProperties;
 
+    /**
+     * 模型调用审计；只负责给新建的模型挂监听器，记录异常不会影响模型调用。
+     */
+    private final LlmCallRecorder callRecorder;
+
     private volatile Map<LlmRole, LlmProvider> providers = Map.of();
 
     private volatile Map<LlmRole, ChatModel> chatModels = Map.of();
@@ -41,9 +50,11 @@ public class LlmProviderRegistry {
 
     private volatile boolean initialized = false;
 
-    public LlmProviderRegistry(LlmConfigService llmConfigService, LlmProperties llmProperties) {
+    public LlmProviderRegistry(LlmConfigService llmConfigService, LlmProperties llmProperties,
+                               LlmCallRecorder callRecorder) {
         this.llmConfigService = llmConfigService;
         this.llmProperties = llmProperties;
+        this.callRecorder = callRecorder;
     }
 
     /**
@@ -76,8 +87,6 @@ public class LlmProviderRegistry {
         Map<LlmRole, LlmProvider> providerMap = new EnumMap<>(LlmRole.class);
         Map<LlmRole, ChatModel> modelMap = new EnumMap<>(LlmRole.class);
         Map<LlmRole, StreamingChatModel> streamingMap = new EnumMap<>(LlmRole.class);
-        Map<String, ChatModel> cache = new HashMap<>();
-        Map<String, StreamingChatModel> streamingCache = new HashMap<>();
         for (LlmRole role : LlmRole.values()) {
             ResolvedLlmConfig config;
             try {
@@ -89,12 +98,11 @@ public class LlmProviderRegistry {
             if (config == null || !config.usable()) {
                 continue;
             }
-            String cacheKey = config.baseUrl() + "|" + config.apiKey() + "|" + config.model()
-                    + "|" + config.temperature() + "|" + config.maxTokens() + "|" + config.timeoutSeconds();
+            // 每个角色必须各自持有模型实例：监听器按角色绑定，同一配置被多个角色复用时
+            // 共享实例会把调用记到先建角色的名下。
             try {
-                ChatModel model = cache.computeIfAbsent(cacheKey, key -> buildModel(config));
-                StreamingChatModel streamingModel = streamingCache.computeIfAbsent(cacheKey,
-                        key -> buildStreamingModel(config));
+                ChatModel model = buildModel(config, listenersFor(role));
+                StreamingChatModel streamingModel = buildStreamingModel(config, listenersFor(role));
                 providerMap.put(role, new LangChain4jLlmProvider(model, config.model()));
                 modelMap.put(role, model);
                 streamingMap.put(role, streamingModel);
@@ -144,15 +152,32 @@ public class LlmProviderRegistry {
         return provider != null && provider.available();
     }
 
-    private ChatModel buildModel(ResolvedLlmConfig config) {
+    private ChatModel buildModel(ResolvedLlmConfig config, List<ChatModelListener> listeners) {
         return ChatModelFactory.buildChatModel(config.baseUrl(), config.apiKey(), config.model(),
                 config.temperature(), config.maxTokens(), config.timeoutSeconds(),
-                llmProperties.isReturnThinking(), llmProperties.isSendThinking());
+                llmProperties.isReturnThinking(), llmProperties.isSendThinking(), listeners);
     }
 
-    private StreamingChatModel buildStreamingModel(ResolvedLlmConfig config) {
+    private StreamingChatModel buildStreamingModel(ResolvedLlmConfig config,
+                                                   List<ChatModelListener> listeners) {
         return ChatModelFactory.buildStreamingChatModel(config.baseUrl(), config.apiKey(), config.model(),
                 config.temperature(), config.maxTokens(), config.timeoutSeconds(),
-                llmProperties.isReturnThinking(), llmProperties.isSendThinking());
+                llmProperties.isReturnThinking(), llmProperties.isSendThinking(), listeners);
+    }
+
+    /**
+     * 每个角色一个审计监听器；关闭审计或监听器创建失败时返回空列表，模型仍可正常创建。
+     */
+    private List<ChatModelListener> listenersFor(LlmRole role) {
+        if (callRecorder == null || !callRecorder.enabled()) {
+            return List.of();
+        }
+        ChatModelListener listener = callRecorder.listener(role);
+        if (listener == null) {
+            return List.of();
+        }
+        List<ChatModelListener> listeners = new ArrayList<>(1);
+        listeners.add(listener);
+        return listeners;
     }
 }

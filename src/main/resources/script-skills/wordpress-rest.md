@@ -42,4 +42,6 @@ while ((m = re.exec(html)) !== null) { imgs.push(m[1]); }
 
 ## 注意
 - 部分站关闭了 REST 或改名；先用 ≥2 个关键词抓 `wp-json/wp/v2/posts?search=` 验证结构再写脚本。
+- `/wp-json` 返回 403/429/503 时，不代表整站不可用：改用 `/?s=关键词`（很多主题会 301 到 `/tag/关键词/`）、搜索表单或列表页继续。
+- 可选接口失败不要设置全局 `blocked`；只有主站根页面也失败时才停止整次搜索。
 - 图片 CDN 域名要一并加入 `allowedHosts`。

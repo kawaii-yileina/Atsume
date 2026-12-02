@@ -1,6 +1,7 @@
 package com.elaina.search.script.fetch;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.elaina.search.config.search.limits.FetchLimits;
 import com.elaina.search.config.search.FetchProperties;
 import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.exception.BusinessException;
@@ -110,18 +112,55 @@ class HttpFetchStrategyTest {
     @DisplayName("响应超过上限时报错，不返回被截断的内容")
     void should_reject_oversized_response() {
         StubTransport transport = new StubTransport();
-        transport.enqueue(200, "0123456789", Map.of("content-type", "text/plain"));
+        transport.enqueue(200, "0".repeat(FetchLimits.MAX_BODY_SIZE + 1),
+                Map.of("content-type", "text/plain"));
 
         ScriptProperties scriptProperties = new ScriptProperties();
         scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
         FetchProperties fetchProperties = new FetchProperties();
-        fetchProperties.setMaxBodySize(5);
         HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
                 fetchProperties, null, transport);
 
         BusinessException error = assertThrows(BusinessException.class,
                 () -> strategy.fetch("https://93.184.216.34/api", null));
         assertTrue(error.getMessage().contains("响应超过上限"));
+    }
+
+    @Test
+    @DisplayName("GET 连接被重置时换新连接重试一次")
+    void should_retry_get_after_connection_reset() {
+        StubTransport transport = new StubTransport();
+        transport.enqueueFailure(new java.net.SocketException("Connection reset"));
+        transport.enqueue(200, "<html>ok</html>", Map.of("content-type", "text/html"));
+
+        ScriptProperties scriptProperties = new ScriptProperties();
+        scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
+        HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
+                new FetchProperties(), null, transport);
+
+        FetchResult result = strategy.fetch("https://93.184.216.34/page", null);
+
+        assertEquals(200, result.status());
+        assertEquals(2, transport.requests.size());
+        assertTrue(transport.requests.stream().allMatch(request -> "GET".equals(request.method())));
+    }
+
+    @Test
+    @DisplayName("POST 连接被重置时不重试，避免重复提交")
+    void should_not_retry_post_after_connection_reset() {
+        StubTransport transport = new StubTransport();
+        transport.enqueueFailure(new java.net.SocketException("Connection reset"));
+
+        ScriptProperties scriptProperties = new ScriptProperties();
+        scriptProperties.setAllowedHosts(List.of("93.184.216.34"));
+        HttpFetchStrategy strategy = new HttpFetchStrategy(scriptProperties,
+                new FetchProperties(), null, transport);
+
+        FetchNetworkException error = assertThrows(FetchNetworkException.class,
+                () -> strategy.post("https://93.184.216.34/api", "{\"q\":1}", null));
+
+        assertTrue(error.getMessage().contains("Connection reset"), error.getMessage());
+        assertEquals(1, transport.requests.size());
     }
 
     @Test
@@ -143,6 +182,8 @@ class HttpFetchStrategyTest {
 
         private final Deque<EgressResponse> responses = new ArrayDeque<>();
 
+        private final Deque<IOException> failures = new ArrayDeque<>();
+
         void enqueue(int status, String body, Map<String, String> headers) {
             Map<String, String> normalized = new LinkedHashMap<>();
             headers.forEach((name, value) -> normalized.put(name.toLowerCase(), value));
@@ -150,9 +191,17 @@ class HttpFetchStrategyTest {
                     new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))));
         }
 
+        void enqueueFailure(IOException failure) {
+            failures.addLast(failure);
+        }
+
         @Override
-        public EgressResponse send(EgressRequest request) {
+        public EgressResponse send(EgressRequest request) throws IOException {
             requests.add(request);
+            IOException failure = failures.pollFirst();
+            if (failure != null) {
+                throw failure;
+            }
             EgressResponse response = responses.pollFirst();
             if (response == null) {
                 throw new IllegalStateException("没有预置响应");

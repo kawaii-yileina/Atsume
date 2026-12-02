@@ -14,7 +14,13 @@ import com.elaina.search.ai.llm.LlmProviderRegistry;
 import com.elaina.search.ai.llm.LlmRole;
 import com.elaina.search.ai.memory.DbChatMemoryStore;
 import com.elaina.search.ai.memory.RoundWindowChatMemory;
+import com.elaina.search.ai.runtime.context.CharRatioTokenEstimator;
+import com.elaina.search.ai.runtime.context.compaction.LlmContextSummarizer;
+import com.elaina.search.ai.runtime.context.compaction.SummarizingContextCompactor;
+import com.elaina.search.ai.trace.LlmCallContext;
+import com.elaina.search.ai.trace.LlmCallScope;
 import com.elaina.search.common.ErrorCode;
+import com.elaina.search.config.ai.AiLimits;
 import com.elaina.search.config.ai.AiProperties;
 import com.elaina.search.exception.BusinessException;
 import com.elaina.search.model.entity.ai.ChatSession;
@@ -127,7 +133,10 @@ public class AgentChatService {
         memoryStore.fillTitleIfAbsent(session, message);
         // 用户展示消息先落库，AI 消息在流结束时写入。
         memoryStore.appendDisplayMessage(sessionKey, UserMessage.from(message));
-        return agent.chatStream(sessionKey, message);
+        // 同步触发流式请求时带上会话作用域；后续回调线程由模型客户端调度，只记录调用本身
+        try (LlmCallScope.Handle ignored = LlmCallScope.open(LlmCallContext.chat(sessionKey))) {
+            return agent.chatStream(sessionKey, message);
+        }
     }
 
     /**
@@ -145,10 +154,12 @@ public class AgentChatService {
         memoryStore.fillTitleIfAbsent(session, message);
         memoryStore.appendDisplayMessage(sessionKey, UserMessage.from(message));
         try {
-            String reply = agent.chat(sessionKey, message);
-            List<AgentChatResponse.ResultBlock> blocks = drainBlocks(sessionKey);
-            persistAiDisplay(sessionKey, reply, JsonUtils.toJson(blocks));
-            return new AgentChatResponse("ai", reply == null ? "" : reply, blocks);
+            try (LlmCallScope.Handle ignored = LlmCallScope.open(LlmCallContext.chat(sessionKey))) {
+                String reply = agent.chat(sessionKey, message);
+                List<AgentChatResponse.ResultBlock> blocks = drainBlocks(sessionKey);
+                persistAiDisplay(sessionKey, reply, JsonUtils.toJson(blocks));
+                return new AgentChatResponse("ai", reply == null ? "" : reply, blocks);
+            }
         } catch (RuntimeException e) {
             cleanupOnError(sessionKey);
             log.warn("agent sync chat failed, sessionKey={}, reason={}", sessionKey, e.getMessage());
@@ -189,9 +200,8 @@ public class AgentChatService {
                     || streamingModel != agentStreamingModel) {
                 AiServices<SearchAgent> builder = AiServices.builder(SearchAgent.class)
                         .chatModel(chatModel)
-                        .chatMemoryProvider(memoryId -> new RoundWindowChatMemory(memoryId, memoryStore,
-                                aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens()))
-                        .maxToolCallingRoundTrips(Math.max(aiProperties.getMaxToolCalls(), 1))
+                        .chatMemoryProvider(memoryId -> newChatMemory(memoryId))
+                        .maxToolCallingRoundTrips(Math.max(AiLimits.MAX_TOOL_CALLS, 1))
                         .hallucinatedToolNameStrategy(toolExecutionRequest -> dev.langchain4j.data.message.ToolExecutionResultMessage.from(
                                 toolExecutionRequest,
                                 "工具 '" + toolExecutionRequest.name() + "' 不存在。可用工具：" + availableToolNames
@@ -232,8 +242,10 @@ public class AgentChatService {
     public String generateFallbackReply(String sessionKey, String userMessage) {
         try {
             SearchAgentFallback fallback = obtainFallbackAgent();
-            String text = fallback.reply(sessionKey, "请根据这次对话直接回答用户：" + userMessage);
-            return text == null ? "" : text.strip();
+            try (LlmCallScope.Handle ignored = LlmCallScope.open(LlmCallContext.chat(sessionKey))) {
+                String text = fallback.reply(sessionKey, "请根据这次对话直接回答用户：" + userMessage);
+                return text == null ? "" : text.strip();
+            }
         } catch (RuntimeException e) {
             log.warn("agent fallback reply failed, sessionKey={}, reason={}", sessionKey, e.getMessage());
             return "";
@@ -253,13 +265,24 @@ public class AgentChatService {
             if (fallbackAgent == null || chatModel != fallbackChatModel) {
                 fallbackAgent = AiServices.builder(SearchAgentFallback.class)
                         .chatModel(chatModel)
-                        .chatMemoryProvider(memoryId -> new RoundWindowChatMemory(memoryId, memoryStore,
-                                aiProperties.getContextMaxTurns(), aiProperties.getContextMaxTokens()))
+                        .chatMemoryProvider(memoryId -> newChatMemory(memoryId))
                         .build();
                 fallbackChatModel = chatModel;
             }
             return fallbackAgent;
         }
+    }
+
+    /**
+     * 会话记忆：超过轮次或 token 预算时把较早对话压成摘要，而不是直接丢弃。
+     * 摘要模型复用 AGENT 角色，配置热更新后自动生效。
+     */
+    private RoundWindowChatMemory newChatMemory(Object memoryId) {
+        return new RoundWindowChatMemory(memoryId, memoryStore,
+                AiLimits.CONTEXT_MAX_TURNS, AiLimits.CONTEXT_MAX_TOKENS,
+                new SummarizingContextCompactor(
+                        new LlmContextSummarizer(llmProviderRegistry, LlmRole.AGENT),
+                        new CharRatioTokenEstimator()));
     }
 
     private String safeMessage(Throwable error) {

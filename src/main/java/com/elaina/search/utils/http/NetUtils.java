@@ -14,6 +14,17 @@ import java.util.Set;
  */
 public final class NetUtils {
 
+    /**
+     * 查询串里不允许落日志的参数名；其余参数保留短值，便于定位是哪个入口被拒绝。
+     */
+    private static final Set<String> SENSITIVE_QUERY_KEYS = Set.of(
+            "token", "access_token", "api_key", "apikey", "key", "auth", "authorization",
+            "password", "passwd", "secret", "sign", "signature", "session", "cookie");
+
+    private static final int QUERY_VALUE_MAX_CHARS = 40;
+
+    private static final int QUERY_MAX_CHARS = 200;
+
     private NetUtils() {
     }
 
@@ -46,6 +57,43 @@ public final class NetUtils {
         } catch (IllegalArgumentException e) {
             return "invalid-url";
         }
+    }
+
+    /**
+     * 查询串脱敏：保留参数名和非敏感参数的短值，敏感参数只保留参数名。
+     *
+     * 日志与失败信息需要区分 {@code /?s=关键词}、{@code /wp-json/posts?page=2} 这类入口，
+     * 但又不能把 API key、token 原样写进日志。
+     */
+    public static String maskQuery(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return "";
+        }
+        StringBuilder masked = new StringBuilder();
+        for (String pair : rawQuery.split("&")) {
+            if (pair.isBlank()) {
+                continue;
+            }
+            if (masked.length() > 0) {
+                masked.append('&');
+            }
+            int equals = pair.indexOf('=');
+            String key = equals < 0 ? pair : pair.substring(0, equals);
+            String value = equals < 0 ? "" : pair.substring(equals + 1);
+            if (SENSITIVE_QUERY_KEYS.contains(key.toLowerCase(Locale.ROOT))) {
+                masked.append(key).append("=***");
+                continue;
+            }
+            masked.append(key);
+            if (!value.isEmpty()) {
+                masked.append('=').append(value.length() > QUERY_VALUE_MAX_CHARS
+                        ? value.substring(0, QUERY_VALUE_MAX_CHARS) + "..." : value);
+            }
+            if (masked.length() > QUERY_MAX_CHARS) {
+                return masked.substring(0, QUERY_MAX_CHARS) + "...";
+            }
+        }
+        return masked.toString();
     }
 
     /**
