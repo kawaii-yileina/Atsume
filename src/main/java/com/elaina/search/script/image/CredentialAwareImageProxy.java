@@ -101,7 +101,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
         if (!supports(sourceUrl)) {
             return sourceUrl;
         }
-        return ScriptLimits.IMAGE_PROXY_URL_PREFIX + "/image/proxy?src="
+        return ScriptLimits.PROXY_URL_PREFIX + "/image/proxy?src="
                 + URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8);
     }
 
@@ -146,7 +146,7 @@ public class CredentialAwareImageProxy implements ImageProxy {
      */
     private String buildDisplayUrl(String sourceUrl, String credentialHost, String imageHost,
                                    String sourceName) {
-        String url = ScriptLimits.IMAGE_PROXY_URL_PREFIX + "/image/proxy?src="
+        String url = ScriptLimits.PROXY_URL_PREFIX + "/image/proxy?src="
                 + URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8);
         if (StringUtils.isNotBlank(credentialHost) && !credentialHost.equalsIgnoreCase(imageHost)) {
             url += "&referer=" + URLEncoder.encode(credentialHost, StandardCharsets.UTF_8);

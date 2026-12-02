@@ -40,14 +40,12 @@ public final class ScriptLimits {
     public static final int IMAGE_PROXY_MAX_BYTES = 8 * 1024 * 1024;
 
     /**
-     * 图片代理地址前缀。
+     * 图片与视频代理共用的地址前缀。
+     *
+     * 两者必须同源，Anime4K WebGPU 才能读取视频纹理；
+     * 桌面版固定挂在本机后端的 /api 下。
      */
-    public static final String IMAGE_PROXY_URL_PREFIX = "/api";
-
-    /**
-     * 视频代理地址前缀，和图片代理保持一致。
-     */
-    public static final String MEDIA_PROXY_URL_PREFIX = "/api";
+    public static final String PROXY_URL_PREFIX = "/api";
 
     /**
      * m3u8 播放列表最大读取字节数，防止异常源返回超大文本。

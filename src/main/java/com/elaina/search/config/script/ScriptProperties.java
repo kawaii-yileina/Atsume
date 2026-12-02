@@ -11,7 +11,8 @@ import lombok.Data;
  * 脚本沙箱的部署与用户配置（atsume.script.*）。
  *
  * 这里只保留入口路径、外部脚本目录、出站代理和功能开关；
- * 执行限制、白名单和生成预算见 {@link ScriptLimits}。
+ * 脚本域名白名单以此为最终来源，默认值见 {@link ScriptLimits}；
+ * 执行限制和生成预算同样见 {@link ScriptLimits}。
  *
  * @author elaina
  */

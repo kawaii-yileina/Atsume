@@ -11,6 +11,14 @@ package com.elaina.search.config.discover;
 public final class DiscoverLimits {
 
     /**
+     * 发现页后台刷新间隔（毫秒）。
+     *
+     * 缓存本身按天过期，这里只决定应用运行期间多久检查一次缓存；
+     * 用固定间隔而不是固定时刻，是因为桌面应用不保证凌晨开着。
+     */
+    public static final long REFRESH_INTERVAL_MILLIS = 3_600_000L;
+
+    /**
      * 本季热门展示数量。
      */
     public static final int HOT_SIZE = 200;

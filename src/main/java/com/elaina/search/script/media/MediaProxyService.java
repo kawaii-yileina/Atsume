@@ -291,8 +291,7 @@ public class MediaProxyService {
     }
 
     private String proxyUrl(URI target, String credentialHost, String sourceName) {
-        String prefix = StringUtils.defaultIfBlank(ScriptLimits.MEDIA_PROXY_URL_PREFIX, "/api")
-                .replaceAll("/+$", "");
+        String prefix = ScriptLimits.PROXY_URL_PREFIX;
         String url = prefix + "/media/proxy?src="
                 + URLEncoder.encode(target.toString(), StandardCharsets.UTF_8);
         url += "&referer=" + URLEncoder.encode(credentialHost, StandardCharsets.UTF_8);

@@ -63,7 +63,7 @@ class FfzyScriptHostsTest {
     void should_bypass_proxy_for_all_current_playback_hosts() {
         for (String host : PLAYBACK_HOSTS) {
             assertTrue(SafeHttpClientFactory.hostBypassed(host, ScriptLimits.PROXY_BYPASS_HOSTS),
-                    "atsume.script.proxy-bypass-hosts 缺少播放域名: " + host);
+                    "ScriptLimits.PROXY_BYPASS_HOSTS 缺少播放域名: " + host);
         }
     }
 }
