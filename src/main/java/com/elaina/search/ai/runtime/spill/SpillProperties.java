@@ -3,6 +3,7 @@ package com.elaina.search.ai.runtime.spill;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import lombok.Data;
@@ -28,11 +29,11 @@ public class SpillProperties {
      * 解析落盘根目录。
      */
     public Path resolveRoot() {
-        if (dir != null && !dir.isBlank()) {
+        if (StringUtils.isNotBlank(dir)) {
             return Paths.get(dir.trim()).toAbsolutePath().normalize();
         }
         String dataDir = System.getenv("ATSUME_DATA_DIR");
-        if (dataDir == null || dataDir.isBlank()) {
+        if (StringUtils.isBlank(dataDir)) {
             dataDir = "./data";
         }
         return Paths.get(dataDir, "tmp", "agent-spill").toAbsolutePath().normalize();

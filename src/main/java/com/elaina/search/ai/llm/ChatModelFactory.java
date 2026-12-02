@@ -8,6 +8,7 @@ import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
+import org.springframework.util.CollectionUtils;
 
 /**
  * OpenAI 兼容模型的统一构建工厂统一开启推理模型兼容（{@code returnThinking}/{@code sendThinking}）：
@@ -39,11 +40,15 @@ public final class ChatModelFactory {
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .modelName(model)
+                .returnThinking(returnThinking)
+                .sendThinking(sendThinking)
                 .temperature(temperature)
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .maxRetries(TRANSIENT_RETRIES);
-        applyOptional(builder, maxTokens, returnThinking, sendThinking);
-        if (listeners != null && !listeners.isEmpty()) {
+        if (maxTokens > 0) {
+            builder.maxTokens(maxTokens);
+        }
+        if (!CollectionUtils.isEmpty(listeners)) {
             builder.listeners(listeners);
         }
         return builder.build();
@@ -61,33 +66,16 @@ public final class ChatModelFactory {
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .modelName(model)
+                .returnThinking(returnThinking)
+                .sendThinking(sendThinking)
                 .temperature(temperature)
                 .timeout(Duration.ofSeconds(timeoutSeconds));
         if (maxTokens > 0) {
             builder.maxTokens(maxTokens);
         }
-        if (returnThinking) {
-            builder.returnThinking(true);
-        }
-        if (sendThinking) {
-            builder.sendThinking(true);
-        }
-        if (listeners != null && !listeners.isEmpty()) {
+        if (!CollectionUtils.isEmpty(listeners)) {
             builder.listeners(listeners);
         }
         return builder.build();
-    }
-
-    private static void applyOptional(OpenAiChatModel.OpenAiChatModelBuilder builder, int maxTokens,
-                                      boolean returnThinking, boolean sendThinking) {
-        if (maxTokens > 0) {
-            builder.maxTokens(maxTokens);
-        }
-        if (returnThinking) {
-            builder.returnThinking(true);
-        }
-        if (sendThinking) {
-            builder.sendThinking(true);
-        }
     }
 }

@@ -23,6 +23,7 @@ import dev.langchain4j.model.output.FinishReason;
 import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.util.CollectionUtils;
 
 /**
  * 可复用的 Agent 工具循环。
@@ -54,7 +55,7 @@ public class AgentLoop {
      */
     public AgentLoopResult run(AgentLoopRequest request) {
         if (request == null || request.getChatModel() == null
-                || request.getInitialMessages() == null || request.getInitialMessages().isEmpty()) {
+                || CollectionUtils.isEmpty(request.getInitialMessages())) {
             throw new IllegalArgumentException("Agent 循环缺少模型或初始消息");
         }
         List<ChatMessage> messages = new ArrayList<>(request.getInitialMessages());
@@ -73,8 +74,7 @@ public class AgentLoop {
 
         while (true) {
             messages = compact(request, messages, metrics);
-            boolean toolsAllowed = toolSteps < Math.max(request.getMaxToolSteps(), 0)
-                    && !specifications.isEmpty();
+            boolean toolsAllowed = toolSteps < Math.max(request.getMaxToolSteps(), 0);
             // 工具轮次用尽：关闭工具，追加一次明确的收尾请求
             if (!toolsAllowed) {
                 return finalize(request, messages, metrics);

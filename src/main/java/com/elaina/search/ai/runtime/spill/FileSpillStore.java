@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import lombok.extern.slf4j.Slf4j;
@@ -190,7 +191,7 @@ public class FileSpillStore implements SpillStore {
      * 生成安全文件名片段：只保留字母、数字、下划线和短横线。
      */
     private String safeSegment(String value, String fallback) {
-        if (value == null || value.isBlank()) {
+        if (StringUtils.isBlank(value)) {
             return fallback;
         }
         String safe = value.replaceAll("[^A-Za-z0-9_-]", "_");

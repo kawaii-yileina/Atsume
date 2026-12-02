@@ -6,8 +6,8 @@ import dev.langchain4j.model.output.TokenUsage;
 /**
  * 一次模型调用的真实用量。
  *
- * 框架的 {@link TokenUsage} 只保证输入、输出和总量；OpenAI 兼容实现额外提供缓存命中数量，
- * 这里统一收敛成与供应商无关的结构。供应商没有上报的字段保持 0，不猜测。
+ * langchain4j 的 {@link TokenUsage} 只保证输入、输出和总量；OpenAI 兼容实现额外提供缓存命中数量，
+ * 这里统一抽象成与供应商无关的结构。供应商没有上报的字段保持 0。
  *
  * @param inputTokens      输入 token（包含缓存命中部分）
  * @param outputTokens     输出 token

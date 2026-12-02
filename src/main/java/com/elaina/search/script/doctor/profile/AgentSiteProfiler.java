@@ -178,7 +178,7 @@ public class AgentSiteProfiler implements SiteProfiler {
                 Math.max(devLimits.probeMaxToolRounds(), 1),
                 Math.max(devLimits.exploreMaxCalls(), 1));
         return PromptTemplate.from(AgentPrompts.SITE_PROBE)
-                .apply(Map.<String, Object>of("probeBudgetRules", budgetRules))
+                .apply(Map.of("probeBudgetRules", budgetRules))
                 .text();
     }
 

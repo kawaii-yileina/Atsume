@@ -10,6 +10,8 @@ import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.agent.tool.ToolSpecifications;
 import dev.langchain4j.service.tool.DefaultToolExecutor;
 import dev.langchain4j.service.tool.ToolExecutor;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.util.CollectionUtils;
 
 /**
  * 把带 {@link Tool} 注解的普通对象转换成 Agent 循环可用的工具列表。
@@ -27,7 +29,7 @@ public final class AgentTools {
      * 构建工具列表；任何一个方法无法解析都直接失败，避免工具在运行期静默消失。
      */
     public static List<AgentTool> from(List<Object> toolObjects) {
-        if (toolObjects == null || toolObjects.isEmpty()) {
+        if (CollectionUtils.isEmpty(toolObjects)) {
             return List.of();
         }
         List<AgentTool> tools = new ArrayList<>();
@@ -59,7 +61,7 @@ public final class AgentTools {
      * @return 只包含允许工具的新列表
      */
     public static List<AgentTool> select(List<AgentTool> tools, Set<String> allowedNames) {
-        if (tools == null || tools.isEmpty() || allowedNames == null || allowedNames.isEmpty()) {
+        if (CollectionUtils.isEmpty(tools) || CollectionUtils.isEmpty(allowedNames)) {
             return List.of();
         }
         return tools.stream()
@@ -73,7 +75,7 @@ public final class AgentTools {
             if (annotation == null) {
                 continue;
             }
-            String name = annotation.name() == null || annotation.name().isBlank()
+            String name = StringUtils.isBlank(annotation.name())
                     ? method.getName() : annotation.name();
             if (name.equals(toolName)) {
                 return method;

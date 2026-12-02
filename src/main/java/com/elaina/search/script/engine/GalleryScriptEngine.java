@@ -412,6 +412,7 @@ public class GalleryScriptEngine {
     /**
      * 执行 search，并把本次请求的 HTTP 证据写入 evidence
      */
+    @SuppressWarnings("unchecked")
     public Map<String, Object> invokeSearch(ScriptDefinition definition, String keyword, long page,
                                             Map<String, Object> opts, SearchContext searchContext,
                                             ScriptHttpEvidence evidence) {
