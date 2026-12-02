@@ -278,9 +278,10 @@ public class GalleryScriptEngine {
     public GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,
                                ScriptCookieStore cookieStore,
                                EgressAllowlistService egressAllowlist,
+                               ScriptCredentialService credentialService,
                                AtsumeCacheManager cacheManager) {
         this(properties, browserPageFetcher, cookieStore, egressAllowlist,
-                ScriptExecutionLimits.DEFAULT, null, null, cacheManager);
+                ScriptExecutionLimits.DEFAULT, credentialService, null, cacheManager);
     }
 
     GalleryScriptEngine(ScriptProperties properties, BrowserPageFetcher browserPageFetcher,

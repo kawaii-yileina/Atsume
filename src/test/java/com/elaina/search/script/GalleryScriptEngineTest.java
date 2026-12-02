@@ -1,22 +1,27 @@
 package com.elaina.search.script;
+
+import java.lang.reflect.Constructor;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.elaina.search.cache.AtsumeCacheManager;
+import com.elaina.search.config.script.ScriptExecutionLimits;
+import com.elaina.search.config.script.ScriptProperties;
 import com.elaina.search.model.context.SearchContext;
 import com.elaina.search.script.engine.GalleryScriptEngine;
 import com.elaina.search.script.error.ScriptExecutionException;
 import com.elaina.search.script.error.ScriptNoDetailException;
 import com.elaina.search.script.model.ScriptDefinition;
 import com.elaina.search.script.model.ScriptMeta;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import com.elaina.search.config.script.ScriptExecutionLimits;
-import com.elaina.search.config.script.ScriptProperties;
+import com.elaina.search.service.script.ScriptCredentialService;
 
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,7 +44,19 @@ class GalleryScriptEngineTest {
         engine = new GalleryScriptEngine(properties);
     }
 
-
+    @Test
+    @DisplayName("Spring 生产构造器必须注入凭据服务，避免脚本请求丢失已保存的登录态")
+    void should_inject_credential_service_in_spring_constructor() {
+        Constructor<?> constructor = Arrays.stream(GalleryScriptEngine.class.getConstructors())
+                .filter(candidate -> candidate.isAnnotationPresent(Autowired.class))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺少 @Autowired 构造器"));
+        List<Class<?>> parameterTypes = Arrays.asList(constructor.getParameterTypes());
+        assertTrue(parameterTypes.contains(ScriptCredentialService.class),
+                "生产构造器缺少 ScriptCredentialService");
+        assertTrue(parameterTypes.contains(AtsumeCacheManager.class),
+                "生产构造器缺少 AtsumeCacheManager");
+    }
 
     @Test
     @DisplayName("沙箱 fetch 拒绝不支持的 method，而不是静默降级为 GET")
